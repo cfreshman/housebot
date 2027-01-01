@@ -544,21 +544,6 @@ dialog.bottomPanel{min-height:min(var(--parent-sheet-height,0px),calc(94dvh - en
 #tableView .top .close{margin-left:auto}
 #myVoice .top .stepBack,#workEdit .top #workBack{order:-1}
 
-/* A dedicated shelf beside Tasks. The outer app retains the home indicator inset. */
-#thread #tabs:has(#readerTab){grid-template-columns:40px auto auto minmax(43px,1fr) repeat(4,minmax(34px,40px));padding-inline:clamp(4px,2vw,18px)}
-#thread #tabs:has(#readerTab) :is(#attention,#tasksTab){padding-inline:clamp(5px,1.6vw,13px)}
-#thread #tabs #readerTab{padding-inline:6px;min-width:40px;justify-self:end}
-#thread #tabs:has(#ratings[hidden]):has(#readerTab){grid-template-columns:40px auto auto minmax(43px,1fr) 40px 0 40px 40px}
-@media(max-width:370px){
- #thread #tabs:has(#readerTab),#thread #tabs:has(#ratings[hidden]):has(#readerTab){grid-template-columns:35px auto auto minmax(36px,1fr) repeat(4,minmax(30px,34px));padding-inline:3px;gap:0}
- #thread #tabs:has(#readerTab) :is(#attention,#tasksTab,#readerTab,#all){min-width:0;padding-inline:4px;font-size:.82rem}
- #thread #tabs:has(#readerTab) .icon{min-width:0}
-}
-#thread[data-reader]>:not(#reader101,#tabs,#update,#nowPlayingFooter){display:none!important}
-#reader101{min-height:0;min-width:0;flex:1;display:flex;align-items:stretch;isolation:isolate;background:#fbf9f0}
-#reader101[hidden],#reader101 [hidden]{display:none!important}
-#readerWindow{display:block;flex:1;width:100%;min-height:0;height:100%;border:0}
-#readerNotice{font-size:.93rem;color:#15353a;margin:auto;background:none;min-height:44px}
 
 #scoreBody .scoreViews{grid-template-columns:1.24fr 1.12fr .85fr .76fr}
 #scoreBody .viewMode{white-space:nowrap;padding-inline:2px;min-width:0}

@@ -60,7 +60,6 @@ export async function originalDocument(reader,device,item){
    if(createHash('sha256').update(bytes).digest('hex')===item.sha256)return bytes
  }
  const dirs=[new URL('../work/',import.meta.url),new URL('../work/artifacts/',import.meta.url)]
- if(item.name==='reader.html')dirs.push(new URL('../../101GB-operations/1gb/cycle-01/',import.meta.url),new URL('../../101GB-operations/1gb/message-01/',import.meta.url))
  for(const base of dirs){
    const path=fileURLToPath(new URL(item.name,base))
    const src=await source({path,title:item.title}).catch(()=>null)

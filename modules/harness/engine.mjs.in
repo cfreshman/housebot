@@ -345,20 +345,6 @@ function workContext(work){
 }
 export async function generate(body,signal,send,project){
   const model=validate(body);
-  if(body.wordbaseSlots){
-    if(model.id!=='spark4'||body.files||body.team||body.think||project||body.interactive)throw Error('Expected isolated Spark requests.')
-    const {sparkSchema}=await import('./control/wordbase-spark.mjs')
-    const slots=body.wordbaseSlots
-    const start=Date.now()
-    const output=await runWorkerSlots(model.id,16384,slots.map(r=>r.prompt),signal,event=>{
-      if(event.stage)send(event)
-      if(event.windows)send({stage:'Writing '+slots.length+' independent Wordbase entries'})
-    },{schema:sparkSchema,temperature:.22})
-    const entries=output.map((row,i)=>({...row,word:slots[i].word}))
-    send({text:JSON.stringify(entries)})
-    send({done:true,seconds:(Date.now()-start)/1000,tokens:entries.reduce((t,r)=>t+(r.tokens||0),0)})
-    return
-  }
   if(project&&body.toolWorker){
     const {runWorker}=await import('./control/local-worker.mjs')
     const state=await start(model,body.context,signal,send)

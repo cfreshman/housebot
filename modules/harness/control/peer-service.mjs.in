@@ -42,16 +42,6 @@ export async function readShared({name,args,grant,assignment,device,readWork,his
    const hosts=await inventory()
    return {computers:hosts.computers.map(h=>({...take(h,['id','computer','online','mode','model','renderer','speech','version']),working:h.running?.status||'idle',models:h.chat?.targets?.map(m=>m.model).slice(0,15)}))}
  }
- if(name==='library_101'){
-   checked(root?.open&&['__HB_installation_label_df650b05e393c4__','__HB_installation_label_081a2c2dde42a4__'].includes(grant.name)&&['list','read','write','replace','status'].includes(args.op))
-   const {library101}=await import('./library101.mjs')
-   const result=await library101(take(args,['op','edition','path','offset','expected','key','text','find']))
-   if(typeof result.text==='string'&&Buffer.byteLength(result.text)>10000){
-     const first=result.text.slice(0,3000)
-     result.text=first;result.next=(args.offset||0)+Buffer.byteLength(first)
-   }
-   return result
- }
  if(name==='agent_appearance'){
    checked(root?.open&&appearance&&(args.color!==undefined||args.prompt!==undefined))
    if(args.color!==undefined)checked(/^#[0-9a-f]{6}$/i.test(args.color))

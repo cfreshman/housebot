@@ -5,7 +5,6 @@ const bytes=s=>new TextEncoder().encode(s)
 const text=b=>new TextDecoder('utf-8',{fatal:true}).decode(b)
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const folder='turtle-hares/board/v1/'
-export const libraryPlan=deploymentProfile.libraryPlan
 export const lanes={todo:'To do',doing:'Doing',review:'Review',done:'Done'}
 export const defaultPriority=50
 export function cleanPriority(value=defaultPriority){

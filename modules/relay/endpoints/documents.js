@@ -17,17 +17,12 @@ const frame=`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewpo
  window.parent.postMessage('th-viewer-ready',new URL(location.href).origin,[link.port2]);
 })();
 </script></body></html>`
-export function viewerResponse(reader=false){
- // The opaque reader runs only its bootstrap and the paired PC's app.
- const nonce=reader?crypto.randomUUID():''
- const page=reader?frame.replace('th-viewer-ready','101:boot')
-   .replace('<script>','<script nonce="'+nonce+'">')
-   .replace('document.write(event.data);','document.write(event.data.replaceAll("<script ","<script nonce='+nonce+' ").replaceAll("<script>","<script nonce='+nonce+'>"));'):frame
- return new Response(page,{headers:{
+export function viewerResponse(){
+ return new Response(frame,{headers:{
    'Content-Type':'text/html;charset=UTF-8','Cache-Control':'private, no-store',
    'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
    'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=(), clipboard-write=()',
-   'Content-Security-Policy':"sandbox allow-scripts"+(reader?" allow-popups allow-popups-to-escape-sandbox":"")+"; default-src 'none'; base-uri 'none'; frame-ancestors 'self'; script-src "+(reader?"'nonce-"+nonce+"'":"'unsafe-inline'")+"; style-src 'unsafe-inline'; img-src data: blob:"+(reader?"":" https:")+"; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; object-src 'none'; worker-src 'none'"
+   'Content-Security-Policy':"sandbox allow-scripts; default-src 'none'; base-uri 'none'; frame-ancestors 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; object-src 'none'; worker-src 'none'"
  }})
 }
 export async function writeDocument(req,env,{check,token,hash,equal,config,reply}){

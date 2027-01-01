@@ -1,7 +1,7 @@
 import {showPanel,closePanels} from './panels.mjs'
 import {createTablePane} from './table-pane.mjs'
 import {readTableCatalog,tableView} from './table-wire.mjs'
-import {lanes,clean,cleanPriority,applyEdit,unpackRows,packRow,issueInvite,connectionLabel,claimChange,taskIndex,taskNotes,libraryPlan,timelineKinds,requireGoalSupport,verifyGoalReceipt,trackRows,packTrack,packTrackNote,unpackTrackNotes,trackClaimedBy} from './board-data.mjs'
+import {lanes,clean,cleanPriority,applyEdit,unpackRows,packRow,issueInvite,connectionLabel,claimChange,taskIndex,taskNotes,timelineKinds,requireGoalSupport,verifyGoalReceipt,trackRows,packTrack,packTrackNote,unpackTrackNotes,trackClaimedBy} from './board-data.mjs'
 const $=id=>document.getElementById(id)
 const el=(tag,cls='',label='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=label;return n}
 const button=(label,cls,fn)=>{const n=el('button',cls,label);n.type='button';n.onclick=fn;return n}
@@ -19,7 +19,6 @@ const priorityIndicator=value=>{
  mark.append(icon('lightning'),number);return mark
 }
 const columns=Object.keys(lanes)
-const libraryCard=c=>c.plan===libraryPlan||c.linked&&c.plan==='reviews'&&c.title.startsWith('101GB · ')
 const names=new Map(Object.entries({qwen4:'Turtle',spark4:'Hares',spark17:'Spark 1.7B',astra:'Astra',luna:'Luna',sol:'Sol',terra:'Terra'}))
 const owner=o=>names.get(o)||o||'Unassigned'
 const clock=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
@@ -47,7 +46,7 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
  let lastTaskView='cards'
  try{const saved=localStorage.getItem('th.tasks.view');if(taskViews.has(saved))lastTaskView=saved}catch{}
  function rememberTaskView(which){
-   const next=which==='libraryTasks'?'cards':which
+   const next=which
    if(!taskViews.has(next))return
    lastTaskView=next
    try{localStorage.setItem('th.tasks.view',next)}catch{}
@@ -187,7 +186,7 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
    }
    $('thread').toggleAttribute('data-board',!!page)
    $('tasksTab').setAttribute('aria-pressed',String(!!page))
-   for(const id of ['cards','plans','table','tables'])$(id+'Tab').setAttribute('aria-pressed',String(page===id||id==='cards'&&page==='libraryTasks'))
+   for(const id of ['cards','plans','table','tables'])$(id+'Tab').setAttribute('aria-pressed',String(page===id))
    if(page){
      $('all').setAttribute('aria-pressed','false')
      $('attention').setAttribute('aria-pressed','false')
@@ -196,7 +195,7 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
      $('workAdd').hidden=isTablePage()
      $('scopeClear').hidden=isTablePage()
      $('workSummary').hidden=isTablePage()
-     $('planFilter').hidden=which==='libraryTasks'
+     $('planFilter').hidden=false
      $('workFind').value=''
      $('taskScope').value=agentFilter?'agent':''
      render(true)
@@ -298,10 +297,9 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
    if(node)content.scrollTo({left:node.offsetLeft-content.firstElementChild.offsetLeft,behavior:smooth?'smooth':'instant'})
  }
  function choosePlan(id,target){
-   const library=id===libraryPlan
-   if(!library)chosen=id
-   setView(library?'libraryTasks':'cards')
-   const rows=board.cards.filter(c=>library?libraryCard(c):c.plan===id)
+   chosen=id
+   setView('cards')
+   const rows=board.cards.filter(c=>c.plan===id)
    switchLane(target||['doing','todo','review','done'].find(k=>rows.some(c=>c.state===k))||'todo',false)
    void sync()
  }
@@ -447,10 +445,10 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
      return
    }
    info.hidden=false
-   const library=page==='libraryTasks',plans=board.plans.filter(p=>p.id!==libraryPlan&&(!agentFilter||board.cards.some(c=>c.plan===p.id&&trackClaimedBy(agentFilter.row,agentFilter.roster,c))))
+   const plans=board.plans.filter(p=>(!agentFilter||board.cards.some(c=>c.plan===p.id&&trackClaimedBy(agentFilter.row,agentFilter.roster,c))))
    if(!plans.some(p=>p.id===chosen))chosen=''
    select($('planFilter'),plans,'All plans',chosen)
-   const rows=board.cards.filter(c=>(library?libraryCard(c):!libraryCard(c)&&(!chosen||c.plan===chosen))&&(!agentFilter||trackClaimedBy(agentFilter.row,agentFilter.roster,c))&&(!query||[c.title,c.owner,c.claimedBy,c.notes].join(' ').toLowerCase().includes(query))&&
+   const rows=board.cards.filter(c=>(!chosen||c.plan===chosen)&&(!agentFilter||trackClaimedBy(agentFilter.row,agentFilter.roster,c))&&(!query||[c.title,c.owner,c.claimedBy,c.notes].join(' ').toLowerCase().includes(query))&&
     (!scope||scope==='agent'||scope==='ready'&&index.available(c)&&c.state!=='review'&&!index.children.has(c.id)||scope==='claimed'&&c.claimedBy||scope==='mine'&&c.mine||scope==='waiting'&&(c.blocked||index.unfinished(c).length)))
    const {counts}=summary(rows)
    if((force||query)&&!counts[lane])lane=['doing','todo','review','done'].find(k=>counts[k])||'todo'
@@ -467,7 +465,7 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
      if(!bucket.length)panel.append(el('p','boardEmpty',query||scope?'No matching tasks.':({todo:'Capture the next task.',doing:'Nothing in progress.',review:'Nothing waiting for review.',done:'Finished tasks appear here.'})[k]))
      for(const c of bucket)panel.append(card(c))
      if(!query&&!scope){
-       const add=button('Add task','laneAdd',()=>edit({kind:'card',plan:library?libraryPlan:chosen,state:k}))
+       const add=button('Add task','laneAdd',()=>edit({kind:'card',plan:chosen,state:k}))
        add.prepend(icon('plus'));panel.append(add)
      }
      content.append(panel)
@@ -489,9 +487,8 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
    const item=index.byId.get(goTo)
    goTo=''
    if(!item){notice('This task is no longer on the board.');return}
-   const library=libraryCard(item)
-   if(!library)chosen=item.plan||''
-   lane=item.state;setView(library?'libraryTasks':'cards');edit(item)
+   chosen=item.plan||''
+   lane=item.state;setView('cards');edit(item)
  }
  function followLink(){
    const target=window.location.hash.match(/^#task\/([\da-f-]{36})$/i)?.[1]
@@ -777,7 +774,7 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
  $('taskScope').onchange=()=>{if($('taskScope').value!=='agent')clearAgentFilter();render(true)}
  $('scopeClear').onclick=()=>{clearAgentFilter();$('taskScope').value='';render(true)}
   $('workRefresh').onclick=()=>{state('Refreshing…');void sync()}
- $('workAdd').onclick=()=>edit(page==='plans'?{kind:'plan'}:{kind:'card',plan:page==='libraryTasks'?libraryPlan:chosen,state:'todo'})
+ $('workAdd').onclick=()=>edit(page==='plans'?{kind:'plan'}:{kind:'card',plan:chosen,state:'todo'})
  $('workForm').onsubmit=e=>{e.preventDefault();void save()}
  $('workArchive').onclick=()=>{if($('workArchive').textContent==='Archive')$('workArchive').textContent='Confirm archive';else void save(true)}
  $('planFilter').onchange=e=>{chosen=e.target.value;render(true)}
@@ -796,7 +793,7 @@ export function createWorkspace({api,channel,store,load,notice,chat,canOpen,kick
    $('thread').setAttribute('data-board','');$('tasksTab').setAttribute('aria-pressed','true')
    schedule()
  }
- $('cardsTab').onclick=()=>{if(page==='libraryTasks')chosen='';open('cards')}
+ $('cardsTab').onclick=()=>{open('cards')}
  $('plansTab').onclick=()=>open('plans')
  $('tableTab').onclick=()=>open('table')
  $('tablesTab').onclick=()=>open('tables')

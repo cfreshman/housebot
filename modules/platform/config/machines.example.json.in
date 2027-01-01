@@ -23,7 +23,6 @@
   "voiceArchivePathWindows": "C:\\TurtleHaresData\\voice",
   "legacySiteOrigin1": "https://legacy-1.example.invalid",
   "legacySiteHost1": "legacy-1.example.invalid",
-  "libraryPlan": "00000000-0000-4000-8000-000000000000",
   "stationArchiveRoot": "C:/dev/turtle-hares-local/gallery",
   "stationWeatherPoints": "https://api.weather.gov/points/CONFIGURE",
   "stationWeatherObservations": "https://api.weather.gov/stations/CONFIGURE",

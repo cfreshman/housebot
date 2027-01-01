@@ -189,7 +189,6 @@
     "control/dispatch.mjs": "T/control/dispatch.mjs",
     "control/fleet.mjs": "T/control/fleet.mjs",
     "control/ingress-safety.mjs": "T/control/ingress-safety.mjs",
-    "control/library101.mjs": "T/control/library101.mjs",
     "control/mac-dream.mjs": "T/control/mac-dream.mjs",
     "control/nightly-functional.mjs": "T/control/nightly-functional.mjs",
     "control/peer-service.mjs": "T/control/peer-service.mjs",

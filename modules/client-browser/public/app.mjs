@@ -3,7 +3,6 @@ import {createRecipientCheck,chooseRecipient,eligibleManualCheck,directRecipient
 import {automationPanel} from './automations.mjs?v=2026.12.27.232'
 import {recallPanel} from './recall.mjs'
 import {installPanels,showPanel,closePanels} from './panels.mjs'
-import {referenceReader} from './reader101.mjs'
 import {gallery} from './outputs.mjs'
 import {readRecording} from './recording-data.mjs'
 import {recordings,capturePart,annotatePart,finalizeRecordingParts,uploadParts,parallelCapture} from './recordings.mjs?v=2026.12.26.220'
@@ -583,7 +582,6 @@ async function disconnectHere(){
  if(trail.open)trail.close();readings.reset();agents.reset();notes.reset();recorded.reset();markVoice(null);clearSpoken();parallelMic?.cancel()
  reports.reset()
  outputs.reset()
- reference.reset()
  pictures.reset()
  computerApprovals.reset()
  clearTimeout(loop);controller?.abort()
@@ -981,7 +979,6 @@ $('savedFilter').onclick=()=>{
 $('openSearch').onclick=()=>{
  if(dictating)return
  navigation?.visit('all')
- if(reference.visible())reference.close()
  if(workspace.visible())workspace.park()
  returnTo={filter,top:$('conversation').scrollTop}
  recall.open()
@@ -1370,7 +1367,7 @@ function draw(force=false){
  chatActionCount=unanswered.length
  $('count').textContent=unanswered.length+computerApprovals.count()||''
  if(navigation)navigation.paint()
- else{$('all').setAttribute('aria-pressed',String(!reference.visible()&&!workspace.visible()&&!filter));$('attention').setAttribute('aria-pressed',String(!reference.visible()&&!workspace.visible()&&filter))}
+ else{$('all').setAttribute('aria-pressed',String(!workspace.visible()&&!filter));$('attention').setAttribute('aria-pressed',String(!workspace.visible()&&filter))}
  // Keep exact-message receipts in the encrypted history. Only the actionable
  // prompt belongs in the conversation, never its protocol messages.
  const merged=filter?unanswered:pictures.merge(all.filter(m=>m.kind!=='voiceProfile'&&!(m.author==='system'&&m.voiceProfiles)&&
@@ -1497,16 +1494,10 @@ function draw(force=false){
  restoreReading(b,position)
  navigation?.mark()
 }
-const reference=referenceReader({
- channel:()=>linked?keys:null,load:get,save:put,
- enter:()=>{if(!linked||dictating){if(dictating)toast('Finish dictating first.');return false}
-   workspace.park();$('text').blur();return true},
- send:async env=>{await api('live',env,AbortSignal.timeout(6500));controller?.abort();idle(30)}
-})
 const workspace=createWorkspace({
  api,channel:()=>linked?keys:null,load:get,store:put,notice:toast,attachTable:attachFromTable,resolveTableImage,
  kick:()=>{controller?.abort();idle(30)},
- canOpen:()=>{reference.close();if(dictating){toast('Finish dictating first.');return false}return linked},
+ canOpen:()=>{if(dictating){toast('Finish dictating first.');return false}return linked},
  chat:(item,discuss)=>{
    navigation?.visit('all')
    draw(true);sizeDock()
@@ -1990,7 +1981,6 @@ async function sync(){
       if(['agentList','agentPortrait','agentStopResult','publicToolResult','agentPublicActivity'].includes(item.kind)){await agents.receive(item,packet);continue}
       if(item.kind==='meter'){await readings.apply(item);continue}
       if(item.kind==='recall'){recall.receive(item);continue}
-      if(item.kind==='reader101'){await reference.receive(item,packet);continue}
       if(item.kind==='pcUsage'){usage.receive(item);continue}
       if(item.kind==='settingsHealth'){settingsHealth.receive(item);continue}
       if(item.kind==='receiptBatch'){await restoreReceipts(item);continue}
@@ -2042,7 +2032,7 @@ async function sync(){
   idle(r.more||socketWake?0:(liveInput||voiceReply)?140:realtime.ready()?30000:cursor?220:2000)
  }catch(e){
   if(e.status===401||e.status===409){
-    if(trail.open)trail.close();readings.reset();agents.reset();notes.reset();recorded.reset();markVoice(null);clearSpoken();parallelMic?.cancel();reports.reset();outputs.reset();reference.reset();pictures.reset();computerApprovals.reset();realtime.stop();earlyVoiceDrafts.clear();settledVoiceRequests.clear();linked=false;history=[];forkRequests.clear();pending=[];tableAttachments=[];paintTableAttachments();recentDirectRoutes.clear();cursor=lastRead=0;keys=null;earlier.clear()
+    if(trail.open)trail.close();readings.reset();agents.reset();notes.reset();recorded.reset();markVoice(null);clearSpoken();parallelMic?.cancel();reports.reset();outputs.reset();pictures.reset();computerApprovals.reset();realtime.stop();earlyVoiceDrafts.clear();settledVoiceRequests.clear();linked=false;history=[];forkRequests.clear();pending=[];tableAttachments=[];paintTableAttachments();recentDirectRoutes.clear();cursor=lastRead=0;keys=null;earlier.clear()
     for(const urls of photos.values())for(const url of urls)URL.revokeObjectURL(url)
     navigation?.reset();photos.clear();$('conversation').replaceChildren();$('text').value=''
     document.querySelectorAll('dialog[open]').forEach(d=>d.close())
@@ -2907,7 +2897,7 @@ setInterval(()=>checkVersion(),90000)
 // switching tabs are different operations. Parking a root never runs close().
 function installWorkspaceTabs(){
  const nav=$('tabs'),thread=$('thread')
- const ids=['all','attention','tasksTab','readerTab','openAgents','ratings','outputs','settings']
+ const ids=['all','attention','tasksTab','openAgents','ratings','outputs','settings']
  const roots={openAgents:$('agents'),ratings:$('scores'),outputs:$('outputGallery'),settings:$('preferences')}
  const enter=Object.fromEntries(ids.map(id=>[id,$(id).onclick]))
  const mounted=new Set(['all']),positions=new Map(),positionKey='th-panel-scroll-v1'
@@ -2994,9 +2984,7 @@ function installWorkspaceTabs(){
    if(workspace.visible())workspace.park()
    if(reference.visible())reference.close()
    $('workspace').hidden=true
-   $('reader101').hidden=true
    thread.removeAttribute('data-board')
-   thread.removeAttribute('data-reader')
    filter=id==='attention'
    if(activeFeed!==id){
      // Move the existing rows as a unit so expanded details and player
@@ -3029,7 +3017,6 @@ function installWorkspaceTabs(){
    remember(current);pendingPosition=null
    if(roots[current])roots[current].open=false
    if(current==='tasksTab')workspace.park()
-   if(current==='readerTab')reference.close()
    if(thread.contains(document.activeElement))document.activeElement.blur()
  }
  function present(id){
@@ -3051,8 +3038,7 @@ function installWorkspaceTabs(){
    else if(id==='tasksTab'){
      if(refresh)workspace.close()
      enter[id]()
-   }else if(id==='readerTab')enter[id]()
-   else if(!returning){
+   }else if(!returning){
      if(refresh&&id==='outputs')outputs.reset()
      enter[id]()
    }else{
@@ -3068,7 +3054,6 @@ function installWorkspaceTabs(){
  }
  function choose(id){
    if(current!==id){visit(id);return}
-   if(id==='readerTab'){enter.readerTab();return}
    const node=scroller(id)
    if(!node)return
    const home=id==='all'?Math.max(0,node.scrollHeight-node.clientHeight):0

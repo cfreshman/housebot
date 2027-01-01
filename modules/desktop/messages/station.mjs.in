@@ -2,7 +2,6 @@ import {machine as thMachineConfig} from "../config/machines.mjs"
 import {stationUtilities,handleUtility} from './station-utilities.mjs'
 import {localDream,validWriter,installWriter,writerDownloads,failureClass} from './local-dream.mjs'
 import {asrModel,transcribeOnMac} from './mac-transcription.mjs'
-import {filesAt} from './library-files.mjs'
 // User-started, outbound-only receiver. Pin the desktop public key in the
 // download. There is no inbound network listener or remote shell interface.
 import {random,hash,identity,channel} from './public/keys.mjs'
@@ -160,7 +159,7 @@ const origin=(thMachineConfig.hubOrigin+"/v1/board-")
 const label=details=>[details.system,details.os,details.arch,details.ramGiB+' GiB RAM',details.codex?'Codex '+details.codex:'Codex CLI not detected',
   details.local.length?'Local models '+details.local.map(m=>m.model).join(', '):'No local models detected'].filter(Boolean).join(' · ')
 const harmless=s=>s.replace(/(?:\bsk-[\w-]{16,}|\bgithub_pat_[\w-]+|\bgh[pousr]_[\w]{20,}|\bBearer\s+\S{10,}|-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----)/gi,'[redacted]')
-export async function receiver(connection,profile,details,{client=fetch,publicKey,generate,direct,verifyWorkspace,readTools,imageEngine,speechEngine,utilityRoot,utilityRunner,dreamEngine=localDream,installEngine=installWriter,recognize=transcribeOnMac,personalRenderer=personalSpeech,nativePeer,libraryRoot,report=()=>{},signal=new AbortController().signal,interval=8000}={}){
+export async function receiver(connection,profile,details,{client=fetch,publicKey,generate,direct,verifyWorkspace,readTools,imageEngine,speechEngine,utilityRoot,utilityRunner,dreamEngine=localDream,installEngine=installWriter,recognize=transcribeOnMac,personalRenderer=personalSpeech,nativePeer,report=()=>{},signal=new AbortController().signal,interval=8000}={}){
  const user=await identity(),agent=connection.id,session=random(32),actor=await hash('station/'+session)
  const keys=await channel(user,publicKey,'phone','station/'+agent)
  const canTranscribe=connection.label?.toLowerCase()==='__HB_installation_label_df650b05e393c4__'&&profile.mode==='codex'&&profile.chat?.access==='full'&&(recognize!==transcribeOnMac||process.platform==='darwin'&&process.arch==='arm64')
@@ -211,12 +210,12 @@ export async function receiver(connection,profile,details,{client=fetch,publicKe
      const packet=JSON.parse(offer.request)
      if(packet.id!==order||packet.from!=='pc')throw Error()
      message=await keys.open(packet)
-     if(message.kind!=='stationRequest'||!(chat?['message','speech','library','dictation','dream','utility'].includes(message.action):['work','check','workspace-check'].includes(message.action))||message.mode!==profile.mode||profile.mode==='check'||
+     if(message.kind!=='stationRequest'||!(chat?['message','speech','dictation','dream','utility'].includes(message.action):['work','check','workspace-check'].includes(message.action))||message.mode!==profile.mode||profile.mode==='check'||
         message.task!==task||message.agent!==agent||message.epoch!==epoch||message.revision!==revision||message.body.length>(offer.background&&message.action==='dream'?21000:5600)||
         !Number.isSafeInteger(message.issuedAt)||Math.abs(clock-message.issuedAt)>120000)throw Error()
      if(message.action==='workspace-check'&&(!verifyWorkspace||!['workspace-write','full'].includes(profile.chat?.access)))throw Error()
      if(message.peer&&(!nativePeer||profile.mode!=='codex'||!profile.chat?.nativeTools||message.peer.conversation!==profile.chat.link||
-        message.peer.device!==packet.peer||!['message','work','library'].includes(message.action)||message.target&&message.target.provider!=='codex'))throw Error()
+        message.peer.device!==packet.peer||!['message','work'].includes(message.action)||message.target&&message.target.provider!=='codex'))throw Error()
      if(chat){
        if(!profile.chat?.link||message.conversation!==profile.chat.link)throw Error()
        if(message.action==='utility'){
@@ -228,9 +227,7 @@ export async function receiver(connection,profile,details,{client=fetch,publicKe
             !(message.action==='dream'&&dreamTools==='idea'&&validWriter(message.target)&&!packet.speech&&(!message.installWriter||writerDownloads.includes(message.target.model))&&(!message.installWriter||!message.benchmark&&!message.explore)||
               message.action==='speech'&&dreamTools==='voice'&&message.performance?.voice!=='owner'))throw Error()
        }else if(message.action==='dream'||message.dream||packet.dream)throw Error()
-       if(message.action==='library'){
-         if(!message.peer||!packet.library||message.target||!libraryRoot||!['workspace-write','full'].includes(profile.chat.access))throw Error()
-       }else if(message.action==='dictation'){
+       if(message.action==='dictation'){
          if(!canTranscribe||message.target||!packet.transcription||packet.personal||!packet.speech||packet.speech!==message.device)throw Error()
        }else if(message.action==='speech'){
          if(!speech||message.target||!packet.speech||packet.speech!==message.device)throw Error()
@@ -305,14 +302,6 @@ export async function receiver(connection,profile,details,{client=fetch,publicKe
      }catch(e){if(message.warm)reason='setup '+String(e.code||e.name||'failed').slice(0,40)}
      finally{pcm?.fill(0)}
      const result=await keys.seal({kind:'stationResult',body:state==='answered'?body:'No transcript',task,state,reason,asr:asrModel,elapsedMs:Date.now()-start},order)
-     await reliable('station-reply',{id:order,op:id(),result,status:state})
-     return {id:order,state}
-   }
-   if(message.action==='library'){
-     let file
-     try{file=await filesAt(libraryRoot).apply(message.file)}catch{}
-     const state=file?'answered':'failed'
-     const result=await keys.seal({kind:'stationResult',body:'101GB replica',task,state,file},order)
      await reliable('station-reply',{id:order,op:id(),result,status:state})
      return {id:order,state}
    }
@@ -512,7 +501,7 @@ export async function listen(connection,publicKey,mode='local',chosen,folder,ful
      return native.ask(prompt,signal,elicit,target.effort)
    }
    worker=await receiver(connection,profile,details,{publicKey,signal:stop.signal,report:console.log,
-     direct,nativePeer,utilityRoot:native&&fullAccess?join(folder,'recall'):undefined,libraryRoot:native&&fullAccess?join(homedir(),'dev','101GB'):undefined,imageEngine:installedRenderer(),speechEngine:native?await installedSpeech():undefined,
+     direct,nativePeer,utilityRoot:native&&fullAccess?join(folder,'recall'):undefined,imageEngine:installedRenderer(),speechEngine:native?await installedSpeech():undefined,
      verifyWorkspace:native?signal=>proveWorkspace(fullAccess?homedir():workspace,askPrimary,native.tools,signal,{outside:fullAccess}):undefined,
      readTools:native?.tools,
      generate:native?(_profile,message,signal,elicit)=>askPrimary(message,signal,elicit):undefined})

@@ -13,7 +13,6 @@ const tools=[
  tool('work_status','Check what is running, queued or awaiting review across the shared PC workspace.'),
  tool('read_local_task','Read the original shared request and progress without taking it over. Leave id out for the current assignment or pass a specific task UUID.',{id:uuid}),
  tool('computers','Check computers, current workers, model inventory and availability.'),
- tool('library_101','Read or edit 101GB working files on an assigned library job. Read the current SHA-256 first. Supply expected (hash or null for creation) and a stable UUID key on edits. Files replicate to Windows and both Macs.',{op:{enum:['list','read','write','replace','status']},edition:{enum:['1gb','100gb']},path:{type:'string'},expected:{type:['string','null']},key:uuid,text:{type:'string'},find:{type:'string'},offset:{type:'integer'}},['op','edition'],false),
  tool('agent_appearance','Choose your own Mac icon. Include a brief non-sensitive image prompt and stable UUID id to request a portrait, or a color, or both.',{color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},id:uuid,prompt:{type:'string',minLength:1,maxLength:900}},[],false),
  tool('phone_activity','Show a short, factual work update on the assigned phone request. Avoid private reasoning, secrets or repeated announcements.',{summary:{type:'string',minLength:1,maxLength:200},phase:{type:'string',enum:['working','checking']}},['summary'],false)
 ]
@@ -27,7 +26,7 @@ const valueOf=(raw,max)=>{
 }
 export function openPeerCall({agent,assignment,device,keys,post,cancel}){
  return async(name,args={})=>{
-   if(!names.has(name)||Buffer.byteLength(JSON.stringify(args))>(['library_101','ask_peer'].includes(name)?2350:640))throw Error('Unsupported tool or input.')
+   if(!names.has(name)||Buffer.byteLength(JSON.stringify(args))>(name==='ask_peer'?2350:640))throw Error('Unsupported tool or input.')
    cancel.throwIfAborted()
    const id=randomUUID(),request={assignment,device,id}
    const packet=await keys.seal({body:'Shared context request',kind:'workerTool',assignment,name,args,deviceId:device,source:agent},id)
@@ -81,7 +80,6 @@ export async function nativeBridge(file){
    ...setting('tools.board_save.approval_mode','approve'),
    ...setting('tools.board_notes.approval_mode','approve'),
    ...setting('tools.board_hold.approval_mode','approve'),
-   ...setting('tools.library_101.approval_mode','approve'),
    ...setting('tools.ask_peer.approval_mode','approve'),
    ...setting('tools.phone_activity.approval_mode','approve')],
    path,

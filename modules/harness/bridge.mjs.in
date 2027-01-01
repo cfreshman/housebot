@@ -17,7 +17,6 @@ import {stationTalkProjection} from './control/station-talk-projection.mjs'
 import {pictureKey} from './control/windows-standby.mjs'
 import {requestPriority,activityGuidance,peerGuidance} from './control/request-guidance.mjs'
 import {dictated,dictationHint} from './control/dictation.mjs'
-import {routineDictionary,ordinaryTask} from './control/dictionary-queue.mjs'
 import {isLunaLight,workerName,namedDesktopWorker,localAgentName,desktopLabel} from './control/models.mjs'
 // Durable queue for explicitly shared work. Ordinary browser chats never enter this database.
 import {createRecall} from './control/recall.mjs';
@@ -126,13 +125,6 @@ export function createBridge({execute,models,root,notify=alertPhone,mobile,makeD
       if(!m)throw Error('Requested model is unavailable.');
       if(typeof args.prompt!=='string'||!args.prompt.trim()||args.prompt.length>16000000)throw Error('Provide a non-empty task within 16 million characters.');
       const trial=op==='trial'?createTrial(args):undefined;
-      if(args.wordbaseSlots!==undefined){
-        const slots=args.wordbaseSlots
-        if(op!=='submit'||id||m.id!=='spark4'||args.team!==false||args.isolatedContext!==true||args.think!==false||
-           args.allowResearch||args.files||args.allowJev||args.review||!Array.isArray(slots)||slots.length<1||slots.length>3||
-           slots.some(item=>typeof item?.word!=='string'||!/^[a-z]{2,24}$/.test(item.word)||typeof item.prompt!=='string'||!item.prompt.trim()||item.prompt.length>8000)||
-           new Set(slots.map(r=>r.word)).size!==slots.length)throw Error('Expected one to three distinct, isolated Spark dictionary requests.')
-      }
       if(args.toolWorker&&(!id||!args.sourceRequest||!args.contextMessages?.length))throw Error('A tool worker needs a project, an acknowledged source request and scoped messages.')
       const title=typeof args.title==='string'&&args.title.trim()?args.title.trim().slice(0,88):args.prompt.slice(0,88);
       const j={id:id||randomUUID(),project:id?args.project:undefined,title,model:m.id,type:'local',status:'queued',stage:'Queued',reviewRequested:!!trial||args.review===true,quiet:args.quiet===true,
@@ -141,18 +133,16 @@ export function createBridge({execute,models,root,notify=alertPhone,mobile,makeD
         body:{model:m.id,retainLead:args.workerBriefOnly===true||!!id&&!args.teamEdits&&(!args.model||args.model==='auto'),context:m.windows.includes(args.context)?args.context:m.windows[0],system:'',
           shareDiff:!!trial||args.review===true,trial,
           ...(args.toolWorker?{toolWorker:true,contextMessages:args.contextMessages}:{}),
-          ...(args.wordbaseSlots?{wordbaseSlots:args.wordbaseSlots,context:16384}:{}),
           team:args.team!==false,workers:[1,2,3].includes(args.workers)?args.workers:3,
           workerModel:args.workerModel,workerContext:args.workerContext,workerBriefOnly:!id&&args.workerBriefOnly===true,allowJev:!id&&!trial&&args.allowJev===true,allowResearch:args.allowResearch===true,think:m.think&&args.think!==false,
           files:!!trial||args.files===true||!!(id&&args.teamEdits),selectedFiles:trial?[trial.target]:args.files?args.selectedFiles:[],testEntry:id&&args.checkCount?'fixed project checks':trial?.entry??(args.files?args.testEntry:null),
           autoCompact:true,compactionAt:400000,temperature:args.think===false?.6:1,
           messages:[{role:'user',content:args.prompt}]}};
-      if(op==='submit'&&routineDictionary(args))j.workflow='dictionary'
       write(j);return {...brief(j),cursor:cursor(),url:'http://127.0.0.1:3210/#task/'+j.id};
     }
   const recall=createRecall(db);
   const projects=createProjects({db,read,write,submit});
-  list=db.prepare(`SELECT data FROM jobs WHERE ${ordinaryTask(db)} ORDER BY CASE json_extract(data,'$.status') WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
+  list=db.prepare(`SELECT data FROM jobs ORDER BY CASE json_extract(data,'$.status') WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
     CASE WHEN json_extract(data,'$.status')='queued' THEN modified ELSE -modified END,rowid LIMIT 100`);
   db.exec('CREATE TABLE IF NOT EXISTS phone_receipts(device TEXT,message TEXT,job TEXT,PRIMARY KEY(device,message))');
   const continuity=createContinuity({db,read,write,mobile,inspect});
@@ -760,17 +750,6 @@ export function createBridge({execute,models,root,notify=alertPhone,mobile,makeD
       const agent=scheduled?scheduled.actor:j.desktop?.worker?.actor||j.desktop?.actor||'Coordinator';
       const model=scheduled?j.model:j.desktop?.worker?.model||j.model||'unknown';
       return publishArtwork({id:args.id,source:args.svg,agent,model,job:j.id},{active,signal})
-    }
-    if(op==='library_101'){
-      const caller=args.caller
-      const piCaller=scheduled||caller&&db.prepare("SELECT 1 FROM jobs WHERE json_extract(data,'$.desktop.worker.threadId')=? AND json_extract(data,'$.desktop.worker.kind')='pi' AND json_extract(data,'$.status')='needs_controller'").get(caller)
-      if(!owner&&(!caller||!desk?.pool||caller!==desk.pool.primary()&&!desk.pool.profiles().some(p=>p.threadId===caller)&&!piCaller))throw Error('Open your registered agent chat.')
-      if(args.action==='navigate'){
-        const {navigate101}=await import('./control/navigate101.mjs')
-        return navigate101({edition:args.edition,node:args.node,query:args.query})
-      }
-      const {library101}=await import('./control/library101.mjs')
-      return library101({...args,op:args.action})
     }
     if(op==='automation_manage'){
       const actor=owner||scheduled||args.caller&&(args.caller===desk?.pool?.primary()||desk?.pool?.profiles().some(p=>p.threadId===args.caller)||db.prepare("SELECT 1 FROM jobs WHERE json_extract(data,'$.desktop.worker.threadId')=? AND json_extract(data,'$.desktop.worker.kind')='pi' AND json_extract(data,'$.status')='needs_controller'").get(args.caller))

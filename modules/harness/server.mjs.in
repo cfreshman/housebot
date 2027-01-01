@@ -425,7 +425,6 @@ async function launch(){
   }
   server.listen(port,host,()=>{
     void import('./work/dot-kiosk-archive/kiosk-archive-start.mjs').then(m=>m.startKioskArchive()).catch(()=>console.warn('Kiosk archive startup deferred.'));
-    void import('./control/library101.mjs').then(({library101})=>library101({op:'list',edition:'1gb'})).catch(()=>console.warn('101GB replication could not start.'))
     // Only the process owning the listening port can recover work or run the
     // queue. Starting a second launcher must never touch the running worker.
     loadStandingTalkAtStartup();

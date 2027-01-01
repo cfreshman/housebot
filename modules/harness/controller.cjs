@@ -157,14 +157,6 @@ async function main(){
       else {const t=tools.find(t=>t.name===arg);if(!t)throw Error('Unknown tool.');out(t)}
       return;
     }
-    if(op==='library-plan'){
-      const {manage}=await import('./control/library-plan.mjs')
-      return out(await manage(call,body(arg)))
-    }
-    if(op==='library-author'){
-      const {localRevision}=await import('./control/library-author.mjs')
-      return out(await localRevision(call,body(arg),{importFiles,waitForTask}))
-    }
     if(op==='delegate'){
       const {delegate}=await import('./control/delegate.mjs')
       return out(await delegate(call,body(arg),arg?.startsWith('@')?dirname(resolve(arg.slice(1))):process.cwd(),{importFiles,waitForTask}))

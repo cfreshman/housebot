@@ -129,7 +129,7 @@ export async function fleet(op,args={},test){
  const install=op==='dream_install',benchmark=op==='dream_benchmark',explore=op==='dream_explore'
  const dream=install||benchmark||explore||op==='dream_idea'||op==='dream_voice'
  if(dream)op=op==='dream_voice'?'worker_voice':'worker_chat'
- if(!['send_to_computer','worker_chat','worker_history','worker_voice','library_file','dictation'].includes(op))throw Error('Unknown computer operation.')
+ if(!['send_to_computer','worker_chat','worker_history','worker_voice','dictation'].includes(op))throw Error('Unknown computer operation.')
  const {task,computer,id,objective,kind='work'}=args
  const matches=computers.filter(h=>h.computer===computer||h.id===computer)
  if(matches.length!==1)throw Error('Select a single linked computer by name or ID.')
@@ -168,28 +168,6 @@ export async function fleet(op,args={},test){
      return {computer:'__HB_installation_label_df650b05e393c4__',model:reply.asr,text:reply.body,ms:reply.elapsedMs}
    }
    throw Error('Mac transcription timed out.')
- }
- if(op==='library_file'){
-   if(!uuid(id)||!selected.online||selected.running||!selected.chat?.link||selected.mode!=='codex'||!selected.chat?.nativeTools||!device)throw Error('Replica busy or unavailable.')
-   const peer=await peerGrant(selected,device,test?.registry)
-   if(!peer||!['__HB_installation_label_081a2c2dde42a4__','__HB_installation_label_df650b05e393c4__'].includes(selected.computer))throw Error('No approved library replica.')
-   const keys=await session(selected.session,selected.id),agent=selected.id,task='chat/'+id
-   const packet=await keys.seal({kind:'stationRequest',body:'101GB file operation',action:'library',file:args.file,task,agent,mode:'codex',epoch:0,revision:0,conversation:selected.chat.link,issuedAt:now,peer},id)
-   packet.peer=device;packet.library=true
-   await post('letter',{id,agent,pk:selected.session,request:packet})
-   for(let i=0;i<48;i++){
-     await delay(i<3?550:1000)
-     const row=await post('order-status',{id})
-     if(row.agent!==agent||row.pk!==selected.session||row.task!==task)throw Error('Wrong replica.')
-     if(['offered','running'].includes(row.status))continue
-     if(!row.result)throw Error('Replica did not accept the request.')
-     const signed=JSON.parse(row.result)
-     if(signed.id!==id||signed.from!=='phone')throw Error('Unexpected replica response.')
-     const reply=await keys.open(signed)
-     if(reply.kind!=='stationResult'||reply.task!==task||reply.state!==row.status||!reply.file||row.status!=='answered')throw Error('Replica rejected the file operation.')
-     return reply.file
-   }
-   throw Error('Replica readback timed out.')
  }
  if(op==='worker_history'){
    const {entries}=await post('mailbox',{agent:selected.id,limit:args.limit||5})

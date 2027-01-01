@@ -1031,12 +1031,6 @@ const api=(name,body={},signal)=>realtime.ready()&&realtime.supports(name)?
                 await deliver(await session.seal({kind:'recall',reply:msg.id,body:'Search temporarily unavailable.',failed:true}))
               }).catch(()=>{})
             }
-            if(msg.kind==='reader101Request'){
-              const channel=keys,connected=()=>registered&&!stopped&&!rotating&&channel===keys&&peer?.code===startDevice
-              void import('../control/reader101.mjs').then(({send101})=>send101({message:msg,keys:channel,connected,
-                send:env=>api('live',env,AbortSignal.timeout(8000))
-              })).catch(()=>{})
-            }
             if(msg.kind==='workspaceRequest'&&board){
               const channel=keys,connected=()=>registered&&!stopped&&!rotating&&channel===keys&&peer?.code===startDevice
               void import('../control/board.mjs').then(({sendBoard})=>sendBoard({message:msg,keys:channel,connected,

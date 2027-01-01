@@ -38,7 +38,6 @@ async function handle(req,env,path){
   if(path==='/v1/board-image-put')return uploadRender({req,env,check,token,validId,hash,hashBytes,now,reply})
   if(path==='/v1/board-speech-source-put')return stageSpeech({req,env,check,token,validId,hash,hashBytes,now,reply,pcHash:config.hash,equal})
   if(path==='/v1/board-speech-put')return acceptSpeech({req,env,check,token,validId,hash,hashBytes,now,reply})
-  if(path==='/v1/reader-frame'&&req.method==='GET')return viewerResponse(true)
   if(path==='/v1/document-frame'&&req.method==='GET')return viewerResponse()
   if(path==='/v1/document-write')return writeDocument(req,env,{check,token,hash,equal,config,reply})
   if(path==='/v1/upload'){

@@ -1,5 +1,4 @@
 import {machine as thMachineConfig} from "../config/machines.mjs"
-import {ordinaryTask} from './dictionary-queue.mjs'
 import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {loadDesk} from '../messages/credentials.mjs'
@@ -35,7 +34,6 @@ function organize({db,read,continuity},command){
  const {id,related=[],owner='',stage=''}=command
  if(!idPattern.test(id)||!Array.isArray(related)||related.length>20||related.includes(id)||typeof owner!=='string'||owner.length>42||!['','todo','doing','review'].includes(stage))throw Error('Invalid tracking details.')
  const job=read(id)
- if(job.workflow==='dictionary'||!db.prepare('SELECT 1 FROM jobs WHERE id=? AND '+ordinaryTask(db)).get(id))throw Error('Routine work stays in Dictionary.')
  if(!continuity.owns(job)||job.desktop?.state==='withdrawn'||job.status==='cancelled')throw Error('That job is no longer available.')
  const local=job.type==='local'
  if(local){
@@ -61,7 +59,7 @@ export function jobCards({db,read,mobile,continuity}){
  init(db)
  const work=continuity.snapshot({limit:180,includeFacts:false})
  const add=db.prepare('INSERT INTO board_jobs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title WHERE title<>excluded.title')
- const visible=db.prepare('SELECT 1 FROM jobs WHERE id=? AND '+ordinaryTask(db))
+ const visible=db.prepare('SELECT 1 FROM jobs WHERE id=?')
  const active=new Map()
  for(const item of [...work.active,...work.attention]){
    if(!item.id||!item.title||!visible.get(item.id))continue
@@ -69,7 +67,6 @@ export function jobCards({db,read,mobile,continuity}){
    add.run(item.id,item.title.slice(0,110),Date.now())
  }
  const result=[]
- const libraryJob="json_extract(j.data,'$.type')='local' AND b.title GLOB '101GB · *'"
  const priority="CASE WHEN json_extract(j.data,'$.status') IN ('answered','completed','cancelled') THEN 1 ELSE 0 END, j.modified DESC"
  const items=db.prepare(`SELECT * FROM (SELECT b.id,b.title,b.created,l.parent,l.owner,l.stage as placement,
        json_extract(j.data,'$.reviews[#-1].verdict') verdict,json_extract(j.data,'$.reviews[#-1].feedback') feedback,
@@ -79,9 +76,9 @@ export function jobCards({db,read,mobile,continuity}){
        json_extract(j.data,'$.desktop.worker.actor') worker,json_extract(j.data,'$.work') work,
        json_extract(j.data,'$.phone.device') device,json_extract(j.data,'$.phone.message') message,
        json_extract(j.data,'$.sourceRequest') sourceRequest,json_extract(j.data,'$.answeredBy') answeredBy
-       ,(${libraryJob}) as library,ROW_NUMBER() OVER (PARTITION BY (${libraryJob}) ORDER BY ${priority}) AS positionInBoard
+       ,ROW_NUMBER() OVER (ORDER BY ${priority}) AS positionInBoard
        FROM board_jobs b JOIN jobs j ON b.id=j.id LEFT JOIN board_links l ON l.id=b.id
-       WHERE ${ordinaryTask(db,'b.id')}) WHERE positionInBoard<=180 ORDER BY positionInBoard`).all()
+       ) WHERE positionInBoard<=180 ORDER BY positionInBoard`).all()
  for(const j of items){
    if(j.parent&&active.has(j.parent)||j.answeredBy||j.delivery==='withdrawn'||j.status==='cancelled')continue
    if(j.device){
@@ -103,7 +100,7 @@ export function jobCards({db,read,mobile,continuity}){
    const notes=rejected?'Changes requested · '+j.feedback:j.work?.next||({answered:'Answered',completed:'Completed',failed:'Check the local task',needs_input:'Waiting for input',waiting_for_research:'Waiting for research',awaiting_review:'Report ready for review.',queued:position?'Queue position '+position:'Waiting for the local model.'})[j.status]||j.stage||''
    const progress=j.status==='running'&&current?.progress?.total>0?[current.progress.processed,current.progress.total]:null
    result.push({id:j.id,kind:'card',linked:true,version:0,title:j.title,owner,state,notes:cutoff?'Output stopped at the answer limit. The report is incomplete.':notes.slice(0,260),
-      plan:j.library?thMachineConfig.libraryPlan:j.type==='local'?'reviews':'desk',status:rejected?'changes_requested':cutoff?'incomplete':j.status,blocked:!!cutoff||j.work?.state==='blocked',message:j.message||undefined,updated:j.updated,progress,position})
+      plan:j.type==='local'?'reviews':'desk',status:rejected?'changes_requested':cutoff?'incomplete':j.status,blocked:!!cutoff||j.work?.state==='blocked',message:j.message||undefined,updated:j.updated,progress,position})
  }
  return result
 }
