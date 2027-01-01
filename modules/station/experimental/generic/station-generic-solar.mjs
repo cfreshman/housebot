@@ -1,3 +1,4 @@
+import {currentStationSummary} from './station-generic-summary.mjs';
 // Extracted existing Station procedural Sun renderer. No personalized services.
 const stationSuspended=()=>document.documentElement.dataset.crtSuspended==='true';
 /* BEGIN SHARED SOLAR RENDERER */
@@ -194,7 +195,18 @@ function createSolarPalette(){
  }`;
 
 // Shared Station and mobile lifecycle. WebGL objects must be rebuilt after context restoration.
-function createSolarRenderer(c,{active=()=>true,onFallback=()=>{},onReady=()=>{}}={}){
+function normalizeSolarTheme(value){
+ if(!value||!['fluctuating','sun','custom'].includes(value.mode))return null;
+ if(value.mode==='custom'&&(!Number.isFinite(value.hue)||value.hue<0||value.hue>360))return null;
+ return {mode:value.mode,hue:value.mode==='custom'?Math.round(value.hue):null};
+}
+function solarThemeAngle(theme,wanderAngle){
+ const value=normalizeSolarTheme(theme);if(!value||value.mode==='fluctuating')return wanderAngle;
+ if(value.mode==='sun')return 0;
+ const [,a,b]=solarRgbToLab(solarBasePalette[1]);return value.hue*Math.PI/180-Math.atan2(b,a);
+}
+
+function createSolarRenderer(c,{active=()=>true,onFallback=()=>{},onReady=()=>{},theme=()=>null}={}){
  let gl,pr,buf,vsObj,fsObj,raf=0,last=-1000,solarStart=null,stopped=false,contextReady=false,needsReady=true,ut,up;
  const wander=createSolarHueWander(undefined,{transitionScale:Math.max(1,SOLAR_HUE_TIME_SCALE*.15)}),palette=createSolarPalette();
  const cancel=()=>{cancelAnimationFrame(raf);raf=0};
@@ -202,7 +214,7 @@ function createSolarRenderer(c,{active=()=>true,onFallback=()=>{},onReady=()=>{}
  const fallback=()=>{if(stopped)return;contextReady=false;cancel();onFallback()};
  const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error('Solar shader failed');return s};
  const resize=()=>{if(!contextReady||stopped||!gl||gl.isContextLost())return;const w=Math.min(960,innerWidth);c.width=w;c.height=Math.round(w*innerHeight/innerWidth);gl.viewport(0,0,c.width,c.height);gl.uniform2f(gl.getUniformLocation(pr,'res'),c.width,c.height)};
- function frame(ms){raf=0;if(!usable())return;raf=requestAnimationFrame(frame);if(ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE)));gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(needsReady){needsReady=false;onReady()}}
+ function frame(ms){raf=0;if(!usable())return;raf=requestAnimationFrame(frame);if(ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(solarThemeAngle(theme(),wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE))));gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(needsReady){needsReady=false;onReady()}}
  function sync(){if(!usable()){cancel();return}if(!raf)raf=requestAnimationFrame(frame)}
  function init(){if(stopped)return;cancel();contextReady=false;try{gl=c.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'});if(!gl||gl.isContextLost()){fallback();return}
   pr=gl.createProgram();vsObj=compile(gl.VERTEX_SHADER,vs);fsObj=compile(gl.FRAGMENT_SHADER,fs);gl.attachShader(pr,vsObj);gl.attachShader(pr,fsObj);gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('Solar shader failed');gl.useProgram(pr);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);ut=gl.getUniformLocation(pr,'time');up=gl.getUniformLocation(pr,'palette[0]');contextReady=true;needsReady=true;resize();sync()
@@ -211,9 +223,22 @@ function createSolarRenderer(c,{active=()=>true,onFallback=()=>{},onReady=()=>{}
  return {sync,close(){if(stopped)return;stopped=true;cancel();c.removeEventListener('webglcontextlost',lost);c.removeEventListener('webglcontextrestored',restored);removeEventListener('resize',resize);document.removeEventListener('visibilitychange',sync);if(gl&&!gl.isContextLost())try{if(buf)gl.deleteBuffer(buf);if(pr)gl.deleteProgram(pr);if(vsObj)gl.deleteShader(vsObj);if(fsObj)gl.deleteShader(fsObj);gl.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}}
 }
 /* END SHARED SOLAR RENDERER */
+let selectedSolarTheme={mode:'fluctuating',hue:null};
 (function installSolarSim(){
  if(document.body.dataset.stationSolarSim!=='true')return;
  const c=document.createElement('canvas');c.id='solar-sim';c.setAttribute('aria-hidden','true');document.body.prepend(c);
- const renderer=createSolarRenderer(c,{active:()=>!stationSuspended(),onFallback(){c.hidden=true;document.body.dataset.stationSolarSim='false';document.body.dataset.stationSun='true'},onReady(){c.hidden=false;document.body.dataset.stationSolarSim='true';delete document.body.dataset.stationSun}});
+ const renderer=createSolarRenderer(c,{active:()=>!stationSuspended(),theme:()=>selectedSolarTheme,onFallback(){c.hidden=true;document.body.dataset.stationSolarSim='false';document.body.dataset.stationSun='true'},onReady(){c.hidden=false;document.body.dataset.stationSolarSim='true';delete document.body.dataset.stationSun}});
  document.addEventListener('station-display-power',renderer.sync);
+})();
+
+(function mountSolarThemeSettings(){
+ const control=document.getElementById('station-color-mode'),slider=document.getElementById('station-color-hue'),row=document.getElementById('station-color-custom'),status=document.getElementById('station-color-status'),swatch=document.getElementById('station-color-swatch');
+ if(!control||!slider||!row||!status||!swatch)return;
+ let saved={mode:'fluctuating',hue:null},queue=Promise.resolve(),seq=0,editing=false,loaded=false;
+ function show(value){selectedSolarTheme=value;document.body.toggleAttribute('data-station-theme-custom',value.mode==='custom');document.body.style.setProperty('--station-theme-fallback-angle',(solarThemeAngle(value,0)*180/Math.PI)+'deg');control.value=value.mode;row.hidden=value.mode!=='custom';if(value.hue!==null)slider.value=String(value.hue);swatch.style.background=value.mode==='custom'?'hsl('+slider.value+' 70% 55%)':value.mode==='sun'?'#FA8619':'linear-gradient(90deg,#FA8619,#E84F8E,#7655D0)';status.textContent='';}
+ function proposed(){return normalizeSolarTheme({mode:control.value,hue:Number(slider.value)});}
+ function receive(value){const x=normalizeSolarTheme(value);if(x&&!editing){saved=x;show(x);loaded=true;control.disabled=false;slider.disabled=false}else if(!loaded)status.textContent='Color setting unavailable';}
+ function commit(){const value=proposed();if(!value||!loaded)return;const n=++seq;editing=true;show(value);queue=queue.catch(()=>{}).then(async()=>{try{const response=await fetch('/api/station-theme',{method:'POST',headers:{'Content-Type':'application/json','X-Station-Theme':'1'},body:JSON.stringify(value)});if(!response.ok)throw Error();const result=normalizeSolarTheme(await response.json());if(!result)throw Error();saved=result;if(n===seq){editing=false;show(result)}}catch{if(n===seq){editing=false;show(saved);status.textContent='Color not saved. Try again.'}}});}
+ control.addEventListener('change',commit);slider.addEventListener('input',()=>{const value=proposed();if(value){editing=true;show(value)}});slider.addEventListener('change',commit);
+ control.disabled=true;slider.disabled=true;document.addEventListener('station-theme-summary',e=>receive(e.detail));receive(currentStationSummary()?.theme);
 })();

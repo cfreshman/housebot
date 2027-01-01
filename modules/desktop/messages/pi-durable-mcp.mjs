@@ -41,10 +41,45 @@ export async function listScopedThTools(client,{signal}={}){
  return [...items.values()];
 }
 
+// Station preview is projected from the actual typed invocation, never from the private journal.
+// Only explicit semantic selectors, enum values and bounded numbers are displayed.
+export function publicToolArgumentPreview(name,args){
+ if(!args||typeof args!=='object'||Array.isArray(args))return null;
+ const own=k=>Object.hasOwn(args,k),preview={};let omitted=false;
+ const label=v=>typeof v==='string'&&v.length<=48&&/^[a-zA-Z][a-zA-Z0-9 ._'-]*$/.test(v)&&!/(?:password|secret|token|credential|authorization|bearer|api[ _-]?key|sk-|gh[pousr]_|github_pat_|[0-9a-f]{16})/i.test(v)?v:undefined;
+ const number=v=>Number.isFinite(v)&&Math.abs(v)<=1e7?v:undefined;
+ const bool=v=>typeof v==='boolean'?v:undefined;
+ const en=values=>v=>values.includes(v)?v:undefined;
+ const field=(key,fn)=>{if(!own(key))return;const value=fn(args[key]);if(value===undefined)omitted=true;else preview[key]=value;};
+ const known=new Set(['get_housebot_prompt','sense_capabilities','sense_reference','sense_segment','sense_graph','sense_history','trigraph_state','get_knowledge','trigraph_update','trigraph_define','ask_decision','tool_search']);
+ if(!known.has(name))return null;
+ const paging=()=>{field('offset',number);field('limit',number);};
+ if(name==='get_housebot_prompt')field('full',bool);
+ if(name==='sense_reference'){field('format',en(['original','overlay','crop','map','structured']));paging();}
+ if(name==='sense_segment'){field('method',en(['instances','libreyolo-instances','box-regions']));field('source',label);}
+ if(name==='sense_graph'||name==='sense_history'){paging();field('source',label);field('frameSet',en(['sampled','native']));}
+ if(name==='trigraph_state'||name==='get_knowledge'){field('kind',en(['page','inventory','relation-path','room-place-evidence','registration-graph-evidence']));field('query',label);field('full',bool);paging();}
+ if(name==='trigraph_update'||name==='trigraph_define'){field('entity',label);field('predicate',label);field('relationTarget',label);field('entityType',en(['physical','nonphysical']));field('relationTargetType',en(['physical','nonphysical']));field('expectedDurationSeconds',number);}
+ if(name==='ask_decision'){
+  field('source',label);field('questions',v=>{
+   if(!Array.isArray(v))return undefined;
+   const items=v.slice(0,3).map(q=>{const a={};if(['noul','choice','score','box','temporal_grounding'].includes(q?.type))a.type=q.type;if(Number.isSafeInteger(q?.imageIndex)&&q.imageIndex>=0)a.imageIndex=q.imageIndex;return a;});
+   if(v.length>3||v.some(q=>Object.keys(q||{}).some(k=>!['type','imageIndex'].includes(k))))omitted=true;
+   return items;
+  });
+ }
+ if(name==='tool_search')field('limit',number);
+ if(Object.keys(args).some(k=>!Object.hasOwn(preview,k)))omitted=true;
+ if(omitted)preview['…']='omitted';
+ while(JSON.stringify(preview).length>160){const key=Object.keys(preview).filter(k=>k!=='…').at(-1);if(!key)return null;delete preview[key];preview['…']='omitted';}
+ return JSON.stringify(preview);
+}
+function stationCall(name,args){return {callId:randomUUID(),argumentPreview:publicToolArgumentPreview(name,args)};}
+
 export async function createScopedDurableMcp({sdk,pi,client,profile,owner,isCurrent,currentJobs,authorizeJob,search=searchToolCatalog,signal,observe,automationRun,authorizeAutomation,selectClient,freshContext=false,markStartupPhase=()=>{}}){
  if(!uuid(profile?.id)||!validPiProvider(profile)||!owner?.device||typeof isCurrent!=='function'||typeof currentJobs!=='function'||typeof authorizeJob!=='function'||!sdk?.createRegistry||!sdk.defineTool||!sdk.defineExtension)throw Error('Existing paired identity and authorization required.');
  const check=()=>{if(!isCurrent())throw Error('Pairing changed.')};check();
- const note=(name,state,ok,progress)=>{try{observe?.({stationTool:{name,state,...(typeof ok==='boolean'?{ok}:{})},...(progress===undefined?{}:{publicProgress:progress})})}catch{}};
+ const note=(name,state,ok,progress,call)=>{try{observe?.({stationTool:{name,state,...(typeof ok==='boolean'?{ok}:{}),...(call||{})},...(progress===undefined?{}:{publicProgress:progress})})}catch{}};
  markStartupPhase('mcp-catalog');const catalog=await listScopedThTools(client,{signal});check();
  const preferredDirect=new Set(Array.isArray(profile.directTools)?profile.directTools:[]);
  async function authorized(args){
@@ -87,8 +122,8 @@ export async function createScopedDurableMcp({sdk,pi,client,profile,owner,isCurr
    name:thModelToolName(def.name),description:def.description,parameters:def.inputSchema,...((directThTool(def.name)||preferredDirect.has(def.name))?{}:{deferred:true}),callers:['model'],replay:'unsafe',
    async execute(args,api,context){
      context.abortSignal?.throwIfAborted();await authorized(args);
-     note(def.name,'running');let result;const archiveStart=Date.now();
-     try{const selected=selectClient?await selectClient(def.name,args):client;if(!selected)throw Error('No current tool route.');result=await selected.callTool({name:def.name,arguments:args},undefined,{signal:context.abortSignal,timeout:1800000});note(def.name,'complete',result.isError!==true,def.name==='phone_activity'&&!result.isError?args.summary:undefined);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:def.name,arguments:args,result,ok:result.isError!==true,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart})}catch(error){note(def.name,'complete',false);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:def.name,arguments:args,ok:false,errorType:error?.name,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart});throw error}
+     const call=stationCall(def.name,args);note(def.name,'running',undefined,undefined,call);let result;const archiveStart=Date.now();
+     try{const selected=selectClient?await selectClient(def.name,args):client;if(!selected)throw Error('No current tool route.');result=await selected.callTool({name:def.name,arguments:args},undefined,{signal:context.abortSignal,timeout:1800000});note(def.name,'complete',result.isError!==true,def.name==='phone_activity'&&!result.isError?args.summary:undefined,call);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:def.name,arguments:args,result,ok:result.isError!==true,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart})}catch(error){note(def.name,'complete',false,undefined,call);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:def.name,arguments:args,ok:false,errorType:error?.name,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart});throw error}
      check();context.abortSignal?.throwIfAborted();
      if(!result.isError&&['memory_put','memory_forget'].includes(def.name))projectMemory.refreshCore();
      if(def.name==='read_local_task')result=projectMemory.omitDuplicateCore(result);
@@ -109,8 +144,8 @@ export async function createScopedDurableMcp({sdk,pi,client,profile,owner,isCurr
    name:tool.name,description:tool.description,parameters:tool.parameters,callers:['model'],replay:'unsafe',
    async execute(args,api,context){
      context.abortSignal?.throwIfAborted();await authorized(args);
-     note(tool.name,'running');let result;const archiveStart=Date.now();
-     try{result=await tool.execute(randomUUID(),args,context.abortSignal);note(tool.name,'complete',result.isError!==true);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:tool.name,arguments:args,result,ok:result.isError!==true,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart})}catch(error){note(tool.name,'complete',false);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:tool.name,arguments:args,ok:false,errorType:error?.name,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart});throw error}
+     const call=stationCall(tool.name,args);note(tool.name,'running',undefined,undefined,call);let result;const archiveStart=Date.now();
+     try{result=await tool.execute(randomUUID(),args,context.abortSignal);note(tool.name,'complete',result.isError!==true,undefined,call);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:tool.name,arguments:args,result,ok:result.isError!==true,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart})}catch(error){note(tool.name,'complete',false,undefined,call);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:tool.name,arguments:args,ok:false,errorType:error?.name,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart});throw error}
      check();context.abortSignal?.throwIfAborted();
      return {output:result.content,details:result.details,isError:result.isError===true};
    }
@@ -122,8 +157,8 @@ export async function createScopedDurableMcp({sdk,pi,client,profile,owner,isCurr
      const deferred=(await api.agent(context)).deferred;
      const allowed=new Set(deferred.map(t=>t.name));
      const docs=catalog.map(d=>({...d,name:thModelToolName(d.name)})).filter(d=>allowed.has(d.name));
-     note('tool_search','running');let found;const archiveStart=Date.now();
-     try{found=await search(docs,{query,limit},{signal:context.abortSignal});note('tool_search','complete',true);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:'tool_search',arguments:{query,limit},result:found,ok:true,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart})}catch(error){note('tool_search','complete',false);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:'tool_search',arguments:{query,limit},ok:false,errorType:error?.name,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart});throw error}check();
+     const call=stationCall('tool_search',{query,limit});note('tool_search','running',undefined,undefined,call);let found;const archiveStart=Date.now();
+     try{found=await search(docs,{query,limit},{signal:context.abortSignal});note('tool_search','complete',true,undefined,call);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:'tool_search',arguments:{query,limit},result:found,ok:true,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart})}catch(error){note('tool_search','complete',false,undefined,call);archivePiBehavior(profile,automationRun,{kind:'tool-call',tool:'tool_search',arguments:{query,limit},ok:false,errorType:error?.name,startedAt:new Date(archiveStart).toISOString(),elapsedMs:Date.now()-archiveStart});throw error}check();
      const top=docs.find(d=>d.name===found.definition?.name);
      const matches=(found.matches||[]).filter(m=>docs.some(d=>d.name===m.name)).map(m=>({name:m.name,description:m.description,score:m.score,readOnly:m.readOnly}));
      return {output:[{type:'text',text:JSON.stringify({mode:found.mode,matches,...(top?{definition:top}:{})})}],details:{loaded:top?[top.name]:[]},...(top?{control:{addTools:[top.name]}}:{})};

@@ -27,5 +27,11 @@ export async function readHomeStationSummary({origin,fetchImpl=fetch}){
  const data=await response.json(),volumes=(Array.isArray(data?.volumes)?data.volumes:[]).filter(v=>acceptedVolumeLabel(v?.label)&&Number.isSafeInteger(v.total)&&v.total>0&&Number.isSafeInteger(v.free)&&v.free>=0&&v.free<=v.total).map(({label,total,free})=>({label:acceptedVolumeLabel(label),total,free}));
  const sample=data?.providers?.codex,w=Array.isArray(sample?.value?.windows)?sample.value.windows.find(x=>x.minutes===10080):null,providers={};
  if(Number.isFinite(sample?.at)&&w&&Number.isFinite(w.remaining)&&w.remaining>=0&&w.remaining<=100&&Number.isFinite(w.resetsAt))providers.codex={at:sample.at,value:{windows:[{minutes:10080,remaining:w.remaining,resetsAt:w.resetsAt}]}};
- return {providers,volumes};
+ const theme=normalizeSolarTheme(data?.theme);return {providers,volumes,...(theme?{theme}:{})};
+}
+
+function normalizeSolarTheme(value){
+ if(!value||!['fluctuating','sun','custom'].includes(value.mode))return null;
+ if(value.mode==='custom'&&(!Number.isFinite(value.hue)||value.hue<0||value.hue>360))return null;
+ return {mode:value.mode,hue:value.mode==='custom'?Math.round(value.hue):null};
 }

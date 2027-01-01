@@ -1,5 +1,6 @@
 // Existing configured Housebot storage paths and cached provider receipts. Never publish a mount path.
-import {stat,statfs} from 'node:fs/promises';
+import {stat,statfs,readFile,writeFile,rename,unlink} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 import {join,win32,posix} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -104,4 +105,17 @@ export function createStationWeather({readConfig,fetchImpl=fetch,now=Date.now}){
   return {configured:true,location:config.label,source:'NWS',value:weather,error,loading:!weather&&!error};
  }
  return {snapshot};
+}
+
+export function normalizeSolarTheme(value){
+ if(!value||!['fluctuating','sun','custom'].includes(value.mode))return null;
+ if(value.mode==='custom'&&(!Number.isFinite(value.hue)||value.hue<0||value.hue>360))return null;
+ return {mode:value.mode,hue:value.mode==='custom'?Math.round(value.hue):null};
+}
+export async function readStationTheme(state){
+ try{const value=normalizeSolarTheme(JSON.parse(await readFile(join(state,'station-theme.json'),'utf8')));return value}catch(e){if(e.code==='ENOENT')return {mode:'fluctuating',hue:null};return null}
+}
+export async function writeStationTheme(state,input){
+ const value=normalizeSolarTheme(input);if(!value)throw Error('Invalid Station color');const target=join(state,'station-theme.json'),tmp=target+'.'+randomUUID()+'.tmp';
+ try{await writeFile(tmp,JSON.stringify(value)+'\n',{flag:'wx',mode:0o600});await rename(tmp,target);return value}finally{await unlink(tmp).catch(()=>{})}
 }

@@ -1,0 +1,195 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "2f96739ce869bb0211e9caa2800888c68863456325a29ea22f666fd719ac1f23",
+    "after": "85f56c9dbe728af4bdda8e5d883165992523ed54588bbd10199602456ed59e12",
+    "patches": [
+      [
+        4668,
+        4873,
+        "let solarThemeLast=0,solarThemePending=false;\nfunction request(op,input){const bound=client;const pending=queue.then(()=>{if(bound!==client)throw Error('Connection replaced');return bound.request(op,input)});queue=pending.catch(()=>{});if(op==='home.summary')pending.then(x=>{if(bound===client&&x?.theme){solarThemeLast=Date.now();window.HousebotOwnerSun?.setTheme(x.theme)}}).catch(()=>{});return pending}\nasync function syncSharedSolarTheme(){if(solarThemePending||document.hidden||!client||ownerReconnect||$('views').hidden||Date.now()-solarThemeLast<12000)return;solarThemePending=true;try{await request('home.summary',{})}catch{}finally{solarThemePending=false}}\nsetInterval(syncSharedSolarTheme,12000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void syncSharedSolarTheme()});"
+      ],
+      [
+        24366,
+        24366,
+        "solarThemeLast=0;void syncSharedSolarTheme();"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "8f186b4b46978e4202f7efa9cd12babd72666dd8f7e5d0c2204f2260f7d906fc",
+    "after": "418ebef13948c571926b032cb314d68fc1b241a07e25d31693ff7a697a9d07ab",
+    "patches": [
+      [
+        4678,
+        4883,
+        "let solarThemeLast=0,solarThemePending=false;\nfunction request(op,input){const bound=client;const pending=queue.then(()=>{if(bound!==client)throw Error('Connection replaced');return bound.request(op,input)});queue=pending.catch(()=>{});if(op==='home.summary')pending.then(x=>{if(bound===client&&x?.theme){solarThemeLast=Date.now();window.HousebotOwnerSun?.setTheme(x.theme)}}).catch(()=>{});return pending}\nasync function syncSharedSolarTheme(){if(solarThemePending||document.hidden||!client||ownerReconnect||$('views').hidden||Date.now()-solarThemeLast<12000)return;solarThemePending=true;try{await request('home.summary',{})}catch{}finally{solarThemePending=false}}\nsetInterval(syncSharedSolarTheme,12000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void syncSharedSolarTheme()});"
+      ],
+      [
+        24376,
+        24376,
+        "solarThemeLast=0;void syncSharedSolarTheme();"
+      ]
+    ]
+  },
+  "site/public/housebot/housebot-sun-299.js": {
+    "before": null,
+    "after": "2dfa20b33c2aa0fa1b48f93c72e18fd37b42823ddacc257b465182bb6b328a86",
+    "patches": [
+      [
+        0,
+        0,
+        "/* The installed Station solar simulation, exact shader and palette/hue functions. */\n(()=>{\nconst SOLAR_HUE_TIME_SCALE=1; // Temporary visual review can use 100; texture clock is separate.\n\nfunction createSolarHueWander(seed=(Math.random()*4294967296)>>>0,{meanWait=240,transitionScale=1,onJump=null}={}){\n\n let rng=seed>>>0;\n\n const random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return (rng+.5)/4294967296};\n\n const wait=()=>-Math.log1p(-random())*meanWait;\n\n const speed=()=>(random()*2-1)*.045,duration=()=>26+18*random();\n\n const quickEase=x=>x*x*x*(x*(x*6-15)+10);\n\n const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));\n\n let azimuth=0,driftStart=0,v0=0,v1=speed(),span=duration(),nextEvent=wait(),jump=null;\n\n function driftAt(t){\n\n  while(t>=driftStart+span){azimuth=wrap(azimuth+span*(v0+v1)*.5);driftStart+=span;v0=v1;v1=speed();span=duration()}\n\n  const x=Math.max(0,Math.min(1,(t-driftStart)/span));\n\n  // Exact integral of smoothstep-interpolated signed velocity, no tether.\n\n  return azimuth+span*(v0*x+(v1-v0)*(x*x*x-.5*x*x*x*x));\n\n }\n\n return seconds=>{\n\n  const t=Math.max(0,seconds);\n\n  for(;;){\n\n   if(jump){\n\n    if(t<jump.end)return jump.from+(jump.to-jump.from)*quickEase(Math.max(0,(t-jump.start)/(jump.end-jump.start)));\n\n    azimuth=wrap(jump.to);driftStart=jump.end;v0=0;v1=speed();span=duration();\n\n    nextEvent=jump.end+wait();jump=null;\n\n   }else if(t<nextEvent)return driftAt(t);\n\n   else{\n\n    const from=driftAt(nextEvent),direction=random()<.5?-1:1;\n\n    const delta=direction*(Math.PI/2+random()*Math.PI/2);\n\n    jump={start:nextEvent,end:nextEvent+(2+random())*transitionScale,from,to:from+delta};\n\n    if(onJump)onJump({...jump});\n\n   }\n\n  }\n\n };\n\n}\n\nconst solarBasePalette=[[.12,.011,.002],[.85,.095,.008],[1.,.43,.026],[1.,.88,.42]];\n\nfunction solarRgbToLab(rgb){\n\n const [r,g,b]=rgb.map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);\n\n const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),\n\n       m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),\n\n       n=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);\n\n return [.2104542553*l+.793617785*m-.0040720468*n,1.9779984951*l-2.428592205*m+.4505937099*n,.0259040371*l+.7827717662*m-.808675766*n];\n\n}\n\nfunction solarLabToLinear(L,a,b){\n\n const l=(L+.3963377774*a+.2158037573*b)**3,\n\n       m=(L-.1055613458*a-.0638541728*b)**3,\n\n       n=(L-.0894841775*a-1.291485548*b)**3;\n\n return [4.0767416621*l-3.3077115913*m+.2309699292*n,-1.2684380046*l+2.6097574011*m-.3413193965*n,-.0041960863*l-.7034186147*m+1.707614701*n];\n\n}\n\nfunction solarMaxChroma(L,x,y){\n\n let low=0,high=.5;\n\n for(let i=0;i<15;i++){\n\n  const c=(low+high)*.5;\n\n  if(solarLabToLinear(L,x*c,y*c).every(v=>v>=0&&v<=1))low=c;else high=c;\n\n }\n\n return low;\n\n}\n\nfunction createSolarPalette(){\n\n const info=solarBasePalette.map(rgb=>{\n\n  const [L,a,b]=solarRgbToLab(rgb),C=Math.hypot(a,b),x=a/C,y=b/C;\n\n  return {L,x,y,relative:Math.min(1,C/solarMaxChroma(L,x,y))};\n\n });\n\n const result=new Float32Array(12);\n\n const encode=v=>{const x=Math.min(1,Math.max(0,v));return x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055};\n\n return angle=>{\n\n  if(Math.abs(angle)<1e-10){result.set(solarBasePalette.flat());return result}\n\n  const cs=Math.cos(angle),sn=Math.sin(angle);\n\n  for(let i=0;i<4;i++){\n\n   const p=info[i],x=p.x*cs-p.y*sn,y=p.x*sn+p.y*cs;\n\n   // Fixed perceptual lightness and same proportion of available sRGB chroma\n\n   // preserve punch without clipping hues that have a narrower gamut.\n\n   const C=p.relative*solarMaxChroma(p.L,x,y),rgb=solarLabToLinear(p.L,x*C,y*C).map(encode);\n\n   result.set(rgb,i*3);\n\n  }\n\n  return result;\n\n };\n\n}\n\n const vs='attribute vec2 position;void main(){gl_Position=vec4(position,0.,1.);}';\n\n const fs=`precision highp float;\n\n uniform vec2 res;uniform float time;uniform vec3 palette[4];\n\n float hash(vec2 q){vec3 p=fract(vec3(q.xyx)*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}\n\n float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}\n\n float fbm(vec2 p){float v=0.,a=.52;mat2 rot=mat2(.86,.51,-.51,.86);for(int k=0;k<5;k++){v+=a*noise(p);p=rot*p*2.03+vec2(11.7,9.2);a*=.51;}return v;}\n\n void main(){\n\n vec2 xy=(gl_FragCoord.xy-.5*res)/res.x;vec2 disk=xy*.66;\n\n float t=time*.0672;vec2 p=xy*13.0+vec2(t*.14,-t*.08);\n\n vec2 flow=vec2(fbm(p*.72+vec2(t*.12,4.)),fbm(p*.77+vec2(7.,-t*.14)));\n\n vec2 q=p+3.2*(flow-.5);\n\n vec2 whorl=vec2(fbm(q*1.47+vec2(t*.08,8.)),fbm(q*1.55+vec2(16.,-t*.10)));\n\n vec2 f=q+3.2*(whorl-.5);\n\n float broad=fbm(f*.62+vec2(t*.035,0.));\n\n float fil=1.-abs(2.*noise(f*3.2+t*.03)-1.);\n\n float fine=fbm(f*6.0+vec2(t*.06,t*.04));\n\n float strands=pow(clamp(fil,0.,1.),5.)*.15;\n\n float density=clamp(.21+broad*.62+strands+(fine-.5)*.27,0.,1.);\n\n vec3 dark=palette[0],red=palette[1],orange=palette[2],hot=palette[3];\n\n vec3 color=mix(dark,red,smoothstep(.18,.55,density));color=mix(color,orange,smoothstep(.47,.74,density));color=mix(color,hot,smoothstep(.76,.92,density));\n\n color*=1.-.10*dot(disk,disk);gl_FragColor=vec4(color,1.);\n\n }`;\n\n// Shared Station and mobile lifecycle. WebGL objects must be rebuilt after context restoration.\nfunction normalizeSolarTheme(value){\n if(!value||!['fluctuating','sun','custom'].includes(value.mode))return null;\n if(value.mode==='custom'&&(!Number.isFinite(value.hue)||value.hue<0||value.hue>360))return null;\n return {mode:value.mode,hue:value.mode==='custom'?Math.round(value.hue):null};\n}\nfunction solarThemeAngle(theme,wanderAngle){\n const value=normalizeSolarTheme(theme);if(!value||value.mode==='fluctuating')return wanderAngle;\n if(value.mode==='sun')return 0;\n const [,a,b]=solarRgbToLab(solarBasePalette[1]);return value.hue*Math.PI/180-Math.atan2(b,a);\n}\n\nfunction createSolarRenderer(c,{active=()=>true,onFallback=()=>{},onReady=()=>{},theme=()=>null}={}){\n let gl,pr,buf,vsObj,fsObj,raf=0,last=-1000,solarStart=null,stopped=false,contextReady=false,needsReady=true,ut,up;\n const wander=createSolarHueWander(undefined,{transitionScale:Math.max(1,SOLAR_HUE_TIME_SCALE*.15)}),palette=createSolarPalette();\n const cancel=()=>{cancelAnimationFrame(raf);raf=0};\n const usable=()=>!stopped&&active()&&!document.hidden&&contextReady&&gl&&!gl.isContextLost();\n const fallback=()=>{if(stopped)return;contextReady=false;cancel();onFallback()};\n const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error('Solar shader failed');return s};\n const resize=()=>{if(!contextReady||stopped||!gl||gl.isContextLost())return;const w=Math.min(960,innerWidth);c.width=w;c.height=Math.round(w*innerHeight/innerWidth);gl.viewport(0,0,c.width,c.height);gl.uniform2f(gl.getUniformLocation(pr,'res'),c.width,c.height)};\n function frame(ms){raf=0;if(!usable())return;raf=requestAnimationFrame(frame);if(ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(solarThemeAngle(theme(),wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE))));gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(needsReady){needsReady=false;onReady()}}\n function sync(){if(!usable()){cancel();return}if(!raf)raf=requestAnimationFrame(frame)}\n function init(){if(stopped)return;cancel();contextReady=false;try{gl=c.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'});if(!gl||gl.isContextLost()){fallback();return}\n  pr=gl.createProgram();vsObj=compile(gl.VERTEX_SHADER,vs);fsObj=compile(gl.FRAGMENT_SHADER,fs);gl.attachShader(pr,vsObj);gl.attachShader(pr,fsObj);gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('Solar shader failed');gl.useProgram(pr);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);ut=gl.getUniformLocation(pr,'time');up=gl.getUniformLocation(pr,'palette[0]');contextReady=true;needsReady=true;resize();sync()\n }catch{fallback()}}\n const lost=e=>{e.preventDefault();fallback()},restored=()=>init();c.addEventListener('webglcontextlost',lost);c.addEventListener('webglcontextrestored',restored);addEventListener('resize',resize,{passive:true});document.addEventListener('visibilitychange',sync);init();\n return {sync,close(){if(stopped)return;stopped=true;cancel();c.removeEventListener('webglcontextlost',lost);c.removeEventListener('webglcontextrestored',restored);removeEventListener('resize',resize);document.removeEventListener('visibilitychange',sync);if(gl&&!gl.isContextLost())try{if(buf)gl.deleteBuffer(buf);if(pr)gl.deleteProgram(pr);if(vsObj)gl.deleteShader(vsObj);if(fsObj)gl.deleteShader(fsObj);gl.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}}\n}\n\nconst root=document.documentElement,key='housebot:owner-sun-background-v1',meta=document.querySelector('meta[name=\"theme-color\"]'),guest=root.classList.contains('hb-visit'),purple=guest?'#130D21':'#1B142D';\nlet enabled=true,layer=null,stopRenderer=null,bodyObserver=null;\nlet selectedSolarTheme={mode:'fluctuating',hue:null};\ntry{enabled=localStorage.getItem(key)!=='false'}catch{}\nfunction paintMode(){root.toggleAttribute('data-hb-owner-sun',enabled);root.toggleAttribute('data-hb-sun-purple',!enabled);const tint=guest||selectedSolarTheme.mode==='fluctuating'?null:selectedSolarTheme.mode==='sun'?'hsl(30 42% 13%)':'hsl('+selectedSolarTheme.hue+' 42% 13%)';root.toggleAttribute('data-hb-owner-shared-color',!!tint);if(tint){root.style.setProperty('--hb-owner-shared-color',tint);root.style.setProperty('--hb-owner-solar-fallback-angle',(solarThemeAngle(selectedSolarTheme,0)*180/Math.PI)+'deg')}else{root.style.removeProperty('--hb-owner-shared-color');root.style.removeProperty('--hb-owner-solar-fallback-angle')}if(meta)meta.content=enabled?'#000000':tint||purple}\nfunction stop(){bodyObserver?.disconnect();bodyObserver=null;stopRenderer?.();stopRenderer=null;layer?.remove();layer=null;root.removeAttribute('data-hb-owner-sun-fallback')}\nfunction start(){\n if(!enabled||layer)return;\n if(!document.body){bodyObserver??=new MutationObserver(()=>{if(document.body){bodyObserver.disconnect();bodyObserver=null;start()}});bodyObserver.observe(root,{childList:true,subtree:true});return}\n const c=document.createElement('canvas');c.id='hb-owner-solar';c.setAttribute('aria-hidden','true');document.body.prepend(c);layer=c;\n let renderer=null,stopped=false,edgeObserver=null,edgeBoot=null,edgeFrame=0;\n const headerNode=()=>document.querySelector(guest?'body>header.housebot-header':'#shell.hb-home header.housebot-header'),navNode=()=>document.querySelector(guest?'#actions':'#shell.hb-home #views>nav');\n const edge=()=>{if(stopped||!enabled)return;const header=headerNode(),nav=navNode();if(!header||!nav)return;const h=header.getBoundingClientRect(),n=nav.getBoundingClientRect();if(!h.height)return;const top=parseFloat(getComputedStyle(root).getPropertyValue('--hb-owner-sun-top-clip'))||0,gutter=h.top-(c.hidden?0:c.getBoundingClientRect().top)-top,gap=gutter>0?gutter:7;const value=gap+'px';if(root.style.getPropertyValue('--hb-owner-sun-edge-gap')!==value){root.style.setProperty('--hb-owner-sun-edge-gap',value);cancelAnimationFrame(edgeFrame);edgeFrame=requestAnimationFrame(edge);return}const bottom=c.hidden?Math.max(innerHeight,root.clientHeight):c.getBoundingClientRect().bottom;if(!n.height){root.style.removeProperty('--hb-owner-sun-mask-bottom');return}const mask=Math.max(0,bottom-(n.bottom+gap))+'px';if(root.style.getPropertyValue('--hb-owner-sun-mask-bottom')!==mask)root.style.setProperty('--hb-owner-sun-mask-bottom',mask)};\n const bindEdge=()=>{const header=headerNode(),nav=navNode(),shell=document.querySelector(guest?'body':'#shell.hb-home'),views=document.querySelector(guest?'#app':'#views');if(!header||!nav||!shell||!views)return;edgeBoot?.disconnect();edgeBoot=null;if(globalThis.ResizeObserver){edgeObserver=new ResizeObserver(edge);for(const e of [root,shell,header,views,nav,c])edgeObserver.observe(e)}edge()};\n edgeBoot=new MutationObserver(bindEdge);edgeBoot.observe(root,{childList:true,subtree:true});bindEdge();addEventListener('resize',edge,{passive:true});\n stopRenderer=()=>{stopped=true;renderer?.close();cancelAnimationFrame(edgeFrame);edgeObserver?.disconnect();edgeBoot?.disconnect();removeEventListener('resize',edge);root.style.removeProperty('--hb-owner-sun-edge-gap');root.style.removeProperty('--hb-owner-sun-mask-bottom')};\n renderer=createSolarRenderer(c,{active:()=>enabled&&!stopped,theme:()=>selectedSolarTheme,onFallback(){if(stopped||!enabled)return;root.setAttribute('data-hb-owner-sun-fallback','');c.hidden=true;edge()},onReady(){if(stopped||!enabled)return;c.hidden=false;root.removeAttribute('data-hb-owner-sun-fallback');edge()}});\n}\nfunction set(value){enabled=value===true;try{localStorage.setItem(key,String(enabled))}catch{}paintMode();if(enabled)start();else stop()}\nfunction mountSetting(parent){const label=document.createElement('label');label.className='settings-row hb-owner-sun-setting';const text=document.createElement('span'),toggle=document.createElement('input');text.textContent='Sun background';toggle.type='checkbox';toggle.checked=enabled;toggle.addEventListener('change',()=>set(toggle.checked));label.append(text,toggle);parent.append(label);return label}\nwindow.HousebotOwnerSun={mountSetting,setTheme(value){if(guest)return;const next=normalizeSolarTheme(value);if(next){selectedSolarTheme=next;paintMode()}}};paintMode();if(enabled)start();\n})();\n"
+      ]
+    ]
+  },
+  "site/public/housebot/housebot-sun-299.css": {
+    "before": null,
+    "after": "9c810d180f8d649fbc4e29ddfed0728de95f6ed6453137348d6c58e05a7c494a",
+    "patches": [
+      [
+        0,
+        0,
+        "/* Station solar surface shared by owner and guest. */\n#hb-owner-solar{display:block;position:fixed;inset:0;width:100vw;height:100dvh;min-height:100%;z-index:0;pointer-events:none;clip-path:inset(env(safe-area-inset-top) 0 var(--hb-owner-sun-mask-bottom,var(--hb-safe-bottom,env(safe-area-inset-bottom,0px))) 0)}\n#hb-owner-solar[hidden]{display:none}\nhtml[data-hb-owner-sun],html[data-hb-owner-sun] body{background-color:#000!important}\nhtml[data-hb-owner-sun-fallback] body::before{content:\"\";display:block;position:fixed;inset:0;z-index:0;pointer-events:none;clip-path:inset(env(safe-area-inset-top) 0 var(--hb-owner-sun-mask-bottom,var(--hb-safe-bottom,env(safe-area-inset-bottom,0px))) 0);background:radial-gradient(circle at 50% 48%,#fffce9 0%,#fff1a8 13%,#ffbd4d 22%,#d9650f 36%,#742400 52%,#260900 69%,#000 94%)}\nhtml[data-hb-owner-sun] body #shell.hb-home{background:transparent!important;z-index:1}\nhtml[data-hb-owner-sun] body #shell.hb-home #views,html[data-hb-owner-sun] body #shell.hb-home #page,html[data-hb-owner-sun] body #shell.hb-home #content,html[data-hb-owner-sun] body #shell.hb-home .workspace-pane{background:transparent!important}\nhtml[data-hb-owner-sun] #shell.hb-home header.housebot-header,html[data-hb-owner-sun] #shell.hb-home #views>nav{background:#000!important}\nhtml[data-hb-owner-sun] #shell.hb-home .shared-room-camera-host{--workspace:transparent}\n#shell.hb-home .hb-owner-sun-setting{display:flex;align-items:center;justify-content:space-between;min-height:44px;gap:8px;margin:0;padding:0 12px;background:var(--surface);border-radius:var(--card-radius);font:550 13px var(--mono)}\n#shell.hb-home .hb-owner-sun-setting input{accent-color:var(--accent);margin:0}\n\n/* Match the header gutter below the nav, then black outside the adjusted system inset. */\nhtml:root[data-hb-owner-sun] body #shell.hb-home #views{padding-bottom:calc(max(0px,var(--hb-safe-bottom,env(safe-area-inset-bottom,0px))) + var(--hb-owner-sun-edge-gap,7px))!important}\n\nhtml:root[data-hb-owner-sun]{--hb-owner-sun-top-clip:env(safe-area-inset-top,0px)}\n\n/* Guest bento cards stay opaque; only the space between them shows the Sun. */\nhtml.hb-visit[data-hb-owner-sun] body>:is(header,#app,#actions,.call-strip){position:relative;z-index:1}\nhtml.hb-visit[data-hb-owner-sun] body>:is(header,#actions){background:#000}\nhtml.hb-visit[data-hb-owner-sun] #app{background:transparent}\nhtml.hb-visit[data-hb-owner-sun] .shared-room-camera-host{--workspace:transparent}\nhtml.hb-visit[data-hb-owner-sun] #app>.opening{background:#000;border-radius:var(--card-radius);padding:9px 12px;color:var(--text)}\n\nhtml[data-hb-owner-shared-color][data-hb-sun-purple],html[data-hb-owner-shared-color][data-hb-sun-purple] body,html[data-hb-owner-shared-color][data-hb-sun-purple] #shell.hb-home{background-color:var(--hb-owner-shared-color)!important}\n\nhtml[data-hb-owner-shared-color][data-hb-sun-purple]{--workspace:var(--hb-owner-shared-color)}\nhtml[data-hb-owner-shared-color][data-hb-owner-sun-fallback] body::before{filter:hue-rotate(var(--hb-owner-solar-fallback-angle,0deg))}\n"
+      ]
+    ]
+  },
+  "site/public/app.mjs": {
+    "before": "49bf77615d97634856610f0f85f859a776e4ff0e1c243dbe9791af9a8ca0c067",
+    "after": "e2e848d3aab7fbaaea11cae76e0de83e3418c5d7ac99a17fa101b9a43d6d276a",
+    "patches": [
+      [
+        94,
+        95,
+        "9"
+      ],
+      [
+        3320,
+        3321,
+        "9"
+      ]
+    ]
+  },
+  "site/public/harness-app.mjs": {
+    "before": "a4b8a78cc1a01f749ab73a14bd005c772a0285c310b466ea9c800d37e119e805",
+    "after": "22ac4662302e53de0fe3a652874adf27d49ac695805665f2084c7c974b546f5a",
+    "patches": [
+      [
+        94,
+        95,
+        "9"
+      ],
+      [
+        3328,
+        3329,
+        "9"
+      ]
+    ]
+  },
+  "site/public/harness-new-shell.html": {
+    "before": "e25af6bfde32adde71e122fd860a78ec5c92b72df7b4352b7b995370c9db5ec0",
+    "after": "7052dc12d117d14366dc7fc26dbbc7a61a15ff870d1dc57e209a69a86f8896de",
+    "patches": [
+      [
+        870,
+        1137,
+        "9\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.299\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.299"
+      ],
+      [
+        1405,
+        1406,
+        "9"
+      ]
+    ]
+  },
+  "site/public/host-layout-worker.js": {
+    "before": "5e646a36985a12654bb33a83e437359b1f5aa97b7cd47bc126c56cd4141f4bcc",
+    "after": "4ca8967de6fdd1a511280c8df0e912eee3923bcf1720a2bc8c839ba12e46a144",
+    "patches": [
+      [
+        4893,
+        4894,
+        "9"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "af4d45ad53636cf5e18a1935ed7dac4f7be771d58c01e16d4ce2120c54603290",
+    "after": "06d4b95d795acbb50c3190d34ef956f769e770d99f7030d30303bc3c77866688",
+    "patches": [
+      [
+        1509,
+        1826,
+        "99.css\"><script src=\"/housebot/housebot-sun-299.js\"></script><script src=\"/housebot/owner-video-startup-276.js\"></script><script type=\"module\" src=\"./app.mjs?v=2027.01.01.299\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.299"
+      ],
+      [
+        3176,
+        3177,
+        "9"
+      ],
+      [
+        5879,
+        6661,
+        "9#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.299#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.299#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.299"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "4a15fb3824f90d56306b290f3aa87c51facdaecd0a094092d7ecd8b2fcf61d8b",
+    "after": "c0baae5dfd9bc7aea0b3bf8e09bfbac6f6cfbb8df12c35ff1db96d6a20a04220",
+    "patches": [
+      [
+        1578,
+        1908,
+        "99.css\"><script src=\"/housebot/housebot-sun-299.js\"></script><script src=\"/housebot/owner-video-startup-276.js\"></script><script type=\"module\" src=\"/housebot/root-app.mjs?v=2027.01.01.299\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.299"
+      ],
+      [
+        3258,
+        3259,
+        "9"
+      ],
+      [
+        5969,
+        6751,
+        "9#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.299#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.299#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.299"
+      ]
+    ]
+  },
+  "site/public/release.json": {
+    "before": "fb6269098853b543723378d3e720b8a95402560c181f74975fbc020c448e4db3",
+    "after": "e7cf98c02c34ab383eb702fc9ba6e315a807c1c65bc46848f50640e17932f0bf",
+    "patches": [
+      [
+        25,
+        26,
+        "9"
+      ]
+    ]
+  },
+  "site/public/worker.js": {
+    "before": "c4237c3ecf8b26f0d0b6b86834625b708553078035c0b2a9c9de31a50b92aaa7",
+    "after": "12191e1f215019b61ad97d5f3170765eeca50328d8538da5360bf47f95be1f2e",
+    "patches": [
+      [
+        4799,
+        4800,
+        "9"
+      ]
+    ]
+  },
+  "site/shell.html": {
+    "before": "586cef53888fda0a197b6ae572a68ce0af12ba54d95d9f5a8e58a08508c90ce1",
+    "after": "ccbe35466437fcfa4cbd7bc9fa21f9ab4b6fb9937a00f8a32a1feafb86f243dd",
+    "patches": [
+      [
+        854,
+        1121,
+        "9\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.299\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.299"
+      ],
+      [
+        1389,
+        1390,
+        "9"
+      ]
+    ]
+  }
+}

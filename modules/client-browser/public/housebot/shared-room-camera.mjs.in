@@ -138,7 +138,12 @@ function tile(c){const wrap=el('div','','camera-media'),video=el('video'),empty=
  }
  function openDetail(title,body){detailSizer?.close();shadow.querySelector('#detailTitle').textContent=title;shadow.querySelector('#detailBody').replaceChildren(body);if(!detail.open)detail.showModal()}
 function openCamera(c){if(grant.fixture){const panel=el('div','','detail-panel');panel.append(el('p','No real video in demo.'));openDetail(label(c),panel);return}const t=tiles.find(t=>t.cap.op===c.op&&t.cap.resource===c.resource);if(!t)return;expanded=t;const panel=el('div','','detail-panel'),wrap=el('div','','camera-media expanded-video'),message=el('p',t.state.textContent,'detail-status');wrap.append(t.empty,t.video,t.freeze);panel.append(wrap,message);openDetail(label(c),panel);fitExpanded(wrap,()=>t.video.videoWidth&&t.video.videoHeight?t.video.videoWidth/t.video.videoHeight:!t.freeze.hidden&&t.freeze.width&&t.freeze.height?t.freeze.width/t.freeze.height:16/9);reconcileTiles();if(t.handle?.transport==='native')retryAllNativeVideos();else if(t.video.readyState>=2&&t.video.paused)void t.video.play().catch(()=>{});if(!t.handle){t.retryAt=0;startTile(t)}}
-shadow.querySelector('#closeDetail').onclick=()=>detail.close();detail.addEventListener('close',()=>{detailSizer?.close();if(debugView?.expanded){debugView.expanded=false;debugView.wrap.append(debugView.empty,debugView.image)}if(expanded){const t=expanded;expanded=null;t.wrap.append(t.empty,t.video,t.freeze);reconcileTiles()}});
+let backdropPress=false;
+function onDetailBackdrop(event){if(event.target!==detail)return false;const r=detail.getBoundingClientRect();return event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom}
+detail.addEventListener('pointerdown',event=>{backdropPress=detail.open&&onDetailBackdrop(event)});
+detail.addEventListener('pointercancel',()=>{backdropPress=false});
+detail.addEventListener('click',event=>{const dismiss=backdropPress&&detail.open&&onDetailBackdrop(event);backdropPress=false;if(dismiss)detail.close()});
+shadow.querySelector('#closeDetail').onclick=()=>detail.close();detail.addEventListener('close',()=>{backdropPress=false;detailSizer?.close();if(debugView?.expanded){debugView.expanded=false;debugView.wrap.append(debugView.empty,debugView.image)}if(expanded){const t=expanded;expanded=null;t.wrap.append(t.empty,t.video,t.freeze);reconcileTiles()}});
 
 function tick(){if(document.hidden||!grant||grant.fixture)return;debugView?.resume();detailSizer?.update();reconcileTiles();void refreshProjection();if(roomViewer&&projection)paintOverlay(roomViewer.project)}
 

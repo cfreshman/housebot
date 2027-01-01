@@ -230,3 +230,39 @@
 
 /* Loading or a genuinely lost room context never exposes a wireframe-only view. */
 :is(#hb-room-scene,#hb-mini-scene).hb-room-awaiting{background:#000!important}
+
+/* Generic Station uses the existing Housebot palette by actual role. */
+body.station-generic{--hb-nominal:var(--brand-primary,#098DEB);--hb-attention:var(--status-good,#F5D000);--hb-urgent:var(--status-bad,#FF343D)}
+body.station-generic .hb-sense-query-box{border-color:var(--hb-attention);background:color-mix(in srgb,var(--hb-attention) 14%,transparent)}
+body.station-generic .hb-sense-query-box[data-stale=true]{border-color:color-mix(in srgb,var(--hb-attention) 65%,transparent);background:color-mix(in srgb,var(--hb-attention) 8%,transparent)}
+body.station-generic #hb-mic-sense-range{fill:color-mix(in srgb,var(--hb-attention) 14%,transparent);stroke:var(--hb-attention)}
+body.station-generic #hb-mic-strip #hb-mic-path{stroke:var(--hb-nominal)}
+body.station-generic #hb-mic-strip #hb-mic-clean{stroke:var(--hb-attention);stroke-dasharray:4 2}
+body.station-generic #hb-mic-clean-caption{color:var(--hb-attention)}
+body.station-generic #hb-mic-strip #hb-mic-jarvis-heard{stroke:var(--hb-urgent)}
+body.station-generic #hb-jarvis-heard-caption{color:var(--hb-urgent)}
+body.station-generic .hb-jarvis-stop{border:0;background:linear-gradient(rgba(255,52,61,.16),rgba(255,52,61,.16)),#000;color:#FF343D;font-weight:700;font-family:var(--sans)}
+body.station-generic .hb-jarvis-stop[data-enabled=false]{border-color:var(--hb-nominal);background:color-mix(in srgb,var(--hb-nominal) 16%,#000);color:var(--hb-nominal)}
+body.station-generic #hb-full-status[data-availability=available],body.station-generic #hb-mini-status[data-availability=available]{color:var(--hb-nominal)}
+body.station-generic #hb-full-status[data-availability=unavailable],body.station-generic #hb-mini-status[data-availability=unavailable]{color:var(--hb-attention)}
+body.station-generic .hb-geometry-dot[data-state=unavailable],body.station-generic .hb-geometry-status[data-state=unavailable]::before{background:var(--hb-attention)}
+
+body.station-generic #hb-mic-strip :is(#hb-mic-wake-raw,#hb-mic-wake-gated,#hb-mic-wake-threshold){stroke:var(--hb-urgent)}
+body.station-generic :is(#hb-mic-strip,#housebot-mini) .hb-wake-feedback[data-state=detected]{color:var(--hb-urgent);text-shadow:0 0 12px var(--hb-urgent)}
+body.station-generic #hb-mic-strip:has(.hb-wake-feedback[data-state=detected]){box-shadow:inset 0 0 0 1px var(--hb-urgent),0 0 19px #FF343D55}
+
+/* One shared time/dB graph, independently measured raw/AEC output paths. */
+body.station-generic #hb-mic-strip{flex-basis:60px}
+body.station-generic #hb-mic-strip #hb-mic-raw-caption,
+body.station-generic #hb-mic-strip #hb-mic-clean-caption,
+body.station-generic #hb-mic-strip #hb-jarvis-heard-caption{position:absolute;left:0;right:0;max-width:none;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:10px var(--sans);text-shadow:0 1px 3px #080c0d;background:transparent}
+body.station-generic #hb-mic-strip #hb-mic-raw-caption{top:2px;color:var(--hb-nominal)}
+body.station-generic #hb-mic-strip #hb-mic-clean-caption{top:13px;color:var(--hb-attention)}
+body.station-generic #hb-mic-strip #hb-jarvis-heard-caption{bottom:2px;color:var(--hb-urgent)}
+body.station-generic #hb-mic-strip #hb-mic-clean{stroke-dasharray:4 2}
+
+/* Both independently measured path labels share one line and the exact plot origin. */
+body.station-generic #hb-mic-caption-row{position:absolute;top:2px;left:0;right:0;display:flex;align-items:center;gap:6px;pointer-events:none;overflow:hidden}
+body.station-generic #hb-mic-caption-row :is(#hb-mic-raw-caption,#hb-mic-clean-caption){position:static;transform:none;flex:none;padding:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+body.station-generic #hb-mic-clean-caption::before{content:"\00b7";margin-right:6px;color:var(--hb-attention)}
+body.station-generic #hb-mic-strip #hb-mic-unavailable{left:0;right:0;top:auto;bottom:2px;transform:none;padding:0;font:10px var(--sans)}

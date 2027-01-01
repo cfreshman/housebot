@@ -24,10 +24,10 @@ export function stationLocalStream({modelId='glimmer',path=stationProjectionPath
    return pending;
  }
  function mark(){if(!path||!projectionEnabled)return;dirty=true;if(!timer){timer=setTimeout(save,180);timer.unref?.()}}
- function emit(kind,text,batched=false){
-   if(!text)return;try{onPublicEvent?.({kind,text,at:clock()})}catch{};const prior=events.at(-1),batch=batched?String(++serial):null;let chunk=0;
+ function emit(kind,text,batched=false,metadata={}){
+   if(!text)return;try{onPublicEvent?.({kind,text,at:clock(),...metadata})}catch{};const prior=events.at(-1),batch=batched?String(++serial):null;let chunk=0;
    if(kind==='output'&&prior?.kind===kind&&prior.text.length<240){const count=240-prior.text.length;prior.text+=text.slice(0,count);prior.at=clock();text=text.slice(count)}
-   while(text){const slice=text.slice(0,240);events.push({id:batch?batch+':'+(chunk++):String(++serial),at:clock(),kind,text:slice});text=text.slice(240)}
+   while(text){const slice=text.slice(0,240);events.push({id:batch?batch+':'+(chunk++):String(++serial),at:clock(),kind,text:slice,...metadata});text=text.slice(240)}
    events=events.slice(-40);mark();
  }
  // Only the public content channel is supplied. Hold the unfinished word across
@@ -93,8 +93,13 @@ export function stationLocalStream({modelId='glimmer',path=stationProjectionPath
    const tool=event.stationTool||event.workerEvent;
    if(tool&&toolName.test(tool.name)){
      publicText('',true);
-     if(tool.state==='running')emit('tool',tool.name+' · running');
-     else if(typeof tool.ok==='boolean')emit('tool',tool.name+(tool.ok?' · complete':' · failed'));
+     const callId=typeof tool.callId==='string'&&/^[a-f0-9-]{36}$/i.test(tool.callId)?tool.callId:null;
+     const metadata={toolName:tool.name,toolState:tool.state,...(callId?{callId}:{})};
+     // Missing and omitted arguments are distinct from a genuine empty argument object.
+     let argumentPreview=null;
+     if(typeof tool.argumentPreview==='string'&&tool.argumentPreview.length<=160&&!/[\r\n]/.test(tool.argumentPreview))try{const value=JSON.parse(tool.argumentPreview);if(value&&typeof value==='object'&&!Array.isArray(value))argumentPreview=clean(tool.argumentPreview);}catch{}
+     if(tool.state==='running')emit('tool',tool.name+'('+(argumentPreview??'…')+') · running',false,{...metadata,argumentPreview});
+     else if(typeof tool.ok==='boolean')emit('tool',tool.name+(tool.ok?' · complete':' · failed'),false,metadata);
    }
    // The caller selects text for ephemeral display. It follows its source tool
    // receipt, then the next output, status or tool event supersedes it in Station.

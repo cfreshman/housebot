@@ -34,7 +34,7 @@ import {stationProjectionPath,selectStationProjection} from '../../control/stati
 import {readStationTalk} from '../../control/station-talk-projection.mjs';
 import {rainTimers} from '../../control/rain-timers.mjs';
 import {readCodex} from '../../control/provider-usage.mjs';
-import {localStorageVolumes,summaryProjection,existingRoomScanStatus,createStationWeather} from './generic/station-summary-read.mjs';
+import {localStorageVolumes,summaryProjection,existingRoomScanStatus,createStationWeather,readStationTheme,writeStationTheme} from './generic/station-summary-read.mjs';
 const stationWeather=createStationWeather({readConfig:async state=>JSON.parse(await readFile(join(state,'station-weather.json'),'utf8'))});
 import {makeStationKiosk3d} from './station-kiosk3d-read.mjs';
 import {makeStationObjects} from './station-object-read.mjs';
@@ -123,6 +123,11 @@ http.createServer(async(req,res)=>{
    reply(400,{error:'Unknown action'});
   }catch(e){reply(409,{error:String(e.message||e)})}return
  }
+ if(req.url==='/api/station-theme'){
+  const reply=(code,value)=>{res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
+  const host=req.headers.host||'';if(req.method!=='POST'||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||!/^(127\.0\.0\.1|localhost|\[::1\]):[0-9]+$/.test(host)||req.headers.origin!==`http://${host}`||req.headers['x-station-theme']!=='1'){reply(403,{error:'Local Station action required'});return}
+  try{let body='';for await(const chunk of req){body+=chunk.toString('utf8');if(body.length>1024){reply(413,{error:'Invalid color'});return}}const state=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state';reply(200,await writeStationTheme(state,JSON.parse(body)))}catch{reply(400,{error:'Color not saved'})}return;
+ }
  if(req.method!=='GET'){res.writeHead(405);res.end();return}
  try{const u=new URL(req.url,'http://127.0.0.1');let data,type;
  if(await livingStatsRoute(req,res,u,here))return;
@@ -146,7 +151,7 @@ http.createServer(async(req,res)=>{
  else if(u.pathname==='/api/station-summary'){
   if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)){res.writeHead(403);res.end();return}
   const state=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',volumes=await localStorageVolumes([{label:'Housebot',path:state},{label:'Workspace',path:thMachineConfig.windowsRepository},{label:'Archive',path:thMachineConfig.stationArchiveRoot}]);
-  data=Buffer.from(JSON.stringify({...summaryProjection({providerUsage,volumes,rainStorage,roomScanStatus:await existingRoomScanStatus(state)}),weather:await stationWeather.snapshot(state)}));type='application/json; charset=utf-8'
+  data=Buffer.from(JSON.stringify({...summaryProjection({providerUsage,volumes,rainStorage,roomScanStatus:await existingRoomScanStatus(state)}),weather:await stationWeather.snapshot(state),theme:await readStationTheme(state)}));type='application/json; charset=utf-8'
  }
  else if(u.pathname==='/api/reload-generation'){
   let generation='0';try{({generation}=JSON.parse(await readFile(join(here,'reload-generation.json'),'utf8')))}catch(error){if(error.code!=='ENOENT')throw error}

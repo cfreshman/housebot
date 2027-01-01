@@ -154,7 +154,7 @@ function placeSplat(target){
  }splatHost=target}
 }
 function updateSplatControls(target){
- try{const controls=splatFrame?.contentDocument?.getElementById('controls');if(controls){const display=target.id==='hb-mini-scene'?'none':'';if(controls.style.display!==display)controls.style.display=display}}catch{}
+ try{const controls=splatFrame?.contentDocument?.getElementById('controls');if(controls){const display='none';if(controls.style.display!==display)controls.style.display=display}}catch{}
 }
 function acceptedSplatDocument(){try{return !!splatAcceptedDocument&&splatFrame?.contentDocument===splatAcceptedDocument}catch{return false}}
 function splatStatus(target,failed=false,keepAccepted=false){
@@ -308,9 +308,9 @@ function paintSplatOverlay(target,d,viewer,stats,w,h){
  const s=svg('svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none',class:'hb-splat-overlay',role:'img','aria-label':'Camera axes and inferred tracked positions projected by the actual room viewer camera'})
  const measured=stats.geometryMode==='measured-only',span=measured?viewer.viewState().baseRadius*2:Math.max(...stats.bounds.max.map((v,i)=>v-stats.bounds.min[i]))
  if(d.room)drawProvisionalRoomPlanes(s,d,project);
+ drawSpatialPins(s,d,project)
  if(d.room)for(const cam of (d.mapCameras||d.cameras||[]).filter(c=>validVec(c.position)))drawCamera(s,cam,d.room,project,Math.max(.1,span*.095),true)
  if(d.room){drawMotionMarkers(s,d,project);drawDirectPoseHypotheses(s,d,project)}
- drawSpatialPins(s,d,project)
  for(const child of [...target.children])if(child!==splatFrame&&!child.classList.contains('glimmer-console')&&!child.classList.contains('hb-cloud-console'))child.remove()
  splatFrame.title=measured?'Local measured room reconstruction':'Local Gaussian reconstruction of the measured room';splatFrame.classList.add('hb-splat-ready');target.append(s);q(target.id==='hb-mini-scene'?'hb-mini-caption':'hb-scene-caption').textContent=(measured?'Measured room · '+stats.measuredFaces.toLocaleString()+' measured triangles':(stats.geometryMode==='measured-hybrid'?'Provisional measured geometry + Gaussian appearance':'Provisional Gaussian reconstruction')+' · '+stats.splats.toLocaleString()+' measured splats')+' · '+(stats.cutaway?'display-only cutaway · ':'')+'Unobserved areas remain incomplete · live camera axes and inferred positions use the same 3D camera'
  return true
@@ -356,9 +356,9 @@ function scene(target,d,compact){
   }
 
   drawProvisionalRoomPlanes(s,d,project)
+  drawSpatialPins(s,d,project)
   for(const cam of cameras)drawCamera(s,cam,d.room,project,directionLength)
   drawDirectPoseHypotheses(s,d,project)
-  drawSpatialPins(s,d,project)
  }else{
   const rows=d.pose2d||[],width=590/Math.max(rows.length,1)
   rows.forEach((row,i)=>{const left=24+i*width,w=width-12,top=40,h=272,aspect=row.frameWidth>0&&row.frameHeight>0?row.frameWidth/row.frameHeight:1
@@ -1005,7 +1005,7 @@ export function updateExternalRegistration(card,c){
    if(el.isConnected)updateExternalRegistration(card,c)
  },Math.ceil(remaining)+1)
  if(el.textContent!==label)el.textContent=label
- el.style.color=registered?'#b7d7ff':'#ffbd8a'
+ el.style.color=registered?'var(--hb-nominal,#098DEB)':'var(--hb-attention,#F5D000)'
  el.title=registered?'Camera position verified against the room scan. Person tracking is separate.':
    label==='Unverified'?'An earlier calibration exists. The current view has not been confirmed.':
    label==='Calibrating'?'Checking the current camera position.':'No accepted camera calibration.'
@@ -1039,7 +1039,7 @@ function renderCameraCards(d){
   else if(card.registrationPending?.registration!==registration){card.registrationPending={registration,at:performance.now()}}
   else if(performance.now()-card.registrationPending.at>=1500){card.registrationShown=registration;card.registrationPending=null}
   if(card.sceneRegistration.textContent!==card.registrationShown)card.sceneRegistration.textContent=card.registrationShown;
-  card.sceneRegistration.style.color=card.registrationShown==='Registered'?'#b7d7ff':'#ffbd8a';
+  card.sceneRegistration.style.color=card.registrationShown==='Registered'?'var(--hb-nominal,#098DEB)':'var(--hb-attention,#F5D000)';
   const angle=cameraTilt(c);card.angle.textContent=angle?'Optical axis '+angle:'';card.angle.hidden=!angle
   card.motion.textContent=c.motion?.status?'Last motion: '+c.motion.status:'';card.motion.hidden=!c.motion?.status
   if(card.videoFreshAt&&Date.now()-card.videoFreshAt>5000){stopNative(card,true);card.nextVideoRetry=Date.now()+1000}
@@ -1069,6 +1069,7 @@ function render(){
  const d=latest;const live=d.cameras.filter(c=>c.status==='live').length,cal=d.calibration?.state||'pending'
  q('hb-mini-status').textContent=d.available?live+' / '+d.cameras.length+' cameras live':'Sensing unavailable'
  q('hb-mini-caption').textContent=dense?(d.trackedPositions?.length?'Dense reconstruction · '+d.trackedPositions.length+' inferred position'+(d.trackedPositions.length===1?'':'s'):'Dense reconstruction · provisional'):d.room?.visibilityEnvelope?(d.trackedPositions?.length?'Visibility envelope · '+d.trackedPositions.length+' inferred position'+(d.trackedPositions.length===1?'':'s'):'Visibility envelope · provisional'):d.room?.floor?(d.trackedPositions?.length?(d.room.walls?.length?'Observed surfaces · estimated position':'Observed floor · estimated position'):(d.room.walls?.length?'Observed surfaces · no current position':'Observed floor · no current estimated position')):d.room?(cal==='verified'?'Calibrated room':'Provisional spatial map'):'Camera views · calibration pending'
+ for(const id of ['hb-full-status','hb-mini-status'])q(id).dataset.availability=d.available?'available':'unavailable';
  q('hb-full-status').textContent=(d.available?'Local sensing':'Sensing unavailable')+' · '+live+' cameras live'
  const registered=d.cameras.filter(c=>c.position&&cameraForward(c.orientation)&&!cameraRelocating(c)).length
  q('hb-calibration').textContent=cal==='verified'?'Verified calibration':cal==='registered'?registered+' / '+d.cameras.length+' cameras provisionally registered':'Calibration pending'
@@ -1113,19 +1114,26 @@ export function houseMicWakePaths(d){
  return {raw:path('wakeRawScore'),gated:path('wakeScore',true),threshold,title};
 }
 
+export function houseMicOutputLabel(d){
+ const points=(d?.points||[]).filter(p=>Number.isFinite(p.cleanRms)&&Number.isFinite(p.rms)&&['active','shadow'].includes(p.aecMode)&&Number.isFinite(p.at)&&d.at-p.at>=0&&d.at-p.at<1800);
+ const last=points.at(-1);if(!last)return 'AEC OUTPUT UNAVAILABLE';
+ const same=points.every(p=>p.cleanRms===p.rms);
+ return 'AEC OUTPUT'+(last.aecMode==='shadow'?' (SHADOW)':same?' (MATCHES RAW)':'');
+}
 function renderHouseMic(d){
  const line=q('hb-mic-path'),missing=q('hb-mic-unavailable');if(!line||!missing)return
  const path=houseMicPath(d);line.setAttribute('d',path)
  let clean=q('hb-mic-clean');if(!clean){clean=document.createElementNS('http://www.w3.org/2000/svg','path');clean.id='hb-mic-clean';clean.setAttribute('fill','none');line.parentElement.append(clean)}
  clean.setAttribute('d',houseMicPath(d,'cleanRms'));
- let label=q('hb-mic-clean-caption');if(!label){label=document.createElement('div');label.id='hb-mic-clean-caption';q('hb-mic-strip').append(label)}
- const last=(d?.points||[]).filter(p=>Number.isFinite(p.cleanRms)).at(-1);
- label.textContent=last&&d.at-last.at<1800?'RAW · ECHO CANCELLED'+(last.aecMode==='shadow'?' (SHADOW)':''):'RAW · AEC ALIGNING';
+ let row=q('hb-mic-caption-row');if(!row){row=document.createElement('div');row.id='hb-mic-caption-row';q('hb-mic-strip').append(row)}
+ let label=q('hb-mic-clean-caption');if(!label){label=document.createElement('span');label.id='hb-mic-clean-caption';row.append(label)}
+ let rawLabel=q('hb-mic-raw-caption');if(!rawLabel){rawLabel=document.createElement('span');rawLabel.id='hb-mic-raw-caption';row.prepend(rawLabel)}rawLabel.textContent='RAW';
+ label.textContent=houseMicOutputLabel(d);
  const heard=houseMicFallback?.housebotWake?.heard||d?.housebotWake?.heard;
  let heardPath=q('hb-mic-jarvis-heard');if(!heardPath){heardPath=document.createElementNS('http://www.w3.org/2000/svg','path');heardPath.id='hb-mic-jarvis-heard';heardPath.setAttribute('fill','none');line.parentElement.append(heardPath)}
  heardPath.setAttribute('d',heard?houseMicPath({...d,phase:'ready',metricFresh:true,points:heard.points}):'')
  let heardLabel=q('hb-jarvis-heard-caption');if(!heardLabel){heardLabel=document.createElement('div');heardLabel.id='hb-jarvis-heard-caption';q('hb-mic-strip').append(heardLabel)}
- heardLabel.hidden=!heard;heardLabel.textContent=heard?'HEARD: '+(heard.text||'No words recognized'):'';heardLabel.title=heard?.text||'';
+ heardLabel.hidden=!heard||!path;heardLabel.textContent=heard?'HEARD: '+(heard.text||'No words recognized'):'';heardLabel.title=heard?.text||'';
  const wake=houseMicWakePaths(d),parent=line.parentElement;
  // Draw only the actual returned, contiguous clip interval in the same 45-second time coordinates as the waveform. Metadata-only sense_audio calls have no clip.
  let region=q('hb-mic-sense-range');if(!region){region=document.createElementNS('http://www.w3.org/2000/svg','rect');region.id='hb-mic-sense-range';region.setAttribute('y','1.5');region.setAttribute('height','67');region.setAttribute('aria-hidden','true');parent.prepend(region)}
@@ -1140,7 +1148,12 @@ function renderHouseMic(d){
  missing.hidden=!!path;missing.textContent=d?.phase==='off'?'Mic off':'Mic unavailable'
 }
 let houseMicSource=null,houseMicTimer=null,houseMicPoints=[],houseMicLastAt=0,houseMicFallback=null
-const micHouseVisible=()=>!full.hidden&&document.documentElement.dataset.crtSuspended!=='true'
+const homeJarvisHost=q('hb-home-jarvis-host'),roomJarvisHost=q('hb-room-jarvis-host'),jarvisStrip=q('hb-jarvis-strip'),mainGrid=document.querySelector('.body-grid');
+function visibleJarvisHost(){if(document.documentElement.dataset.crtSuspended==='true')return null;return !full.hidden?roomJarvisHost:!mainGrid.hidden?homeJarvisHost:null}
+function placeJarvisStrip(){const host=visibleJarvisHost();if(host&&jarvisStrip.parentNode!==host)host.append(jarvisStrip)}
+function measureMainHeight(){if(mainGrid.hidden)return;const top=mainGrid.getBoundingClientRect().top,station=document.querySelector('.station'),bottom=parseFloat(getComputedStyle(station).paddingBottom)||0;mainGrid.style.setProperty('--station-main-available',Math.max(120,innerHeight-top-bottom)+'px')}
+addEventListener('resize',measureMainHeight,{passive:true});if(globalThis.ResizeObserver){const observer=new ResizeObserver(measureMainHeight);observer.observe(document.querySelector('.generic-header'))}
+const micHouseVisible=()=>!!visibleJarvisHost()
 function houseMicHighFresh(){return houseMicLastAt>0&&Date.now()-houseMicLastAt<1800&&!['off','error','unavailable'].includes(houseMicFallback?.phase)}
 function paintHouseMic(){
  if(!houseMicHighFresh()){renderHouseMic(houseMicFallback);return}
@@ -1151,6 +1164,7 @@ function paintHouseMic(){
  renderHouseMic({at,phase:houseMicFallback?.phase||'ready',metricFresh:true,points:houseMicPoints.filter(p=>p.at<=at)})
 }
 function syncHouseMic(){
+ placeJarvisStrip();measureMainHeight();
  if(!micHouseVisible()){
   houseMicSource?.close();houseMicSource=null;clearInterval(houseMicTimer);houseMicTimer=null;houseMicPoints=[];houseMicLastAt=0;return
  }

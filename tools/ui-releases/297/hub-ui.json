@@ -1,0 +1,167 @@
+{
+  "site/public/housebot-brand.css": {
+    "before": "133db140fd0cf026240b04daab921caaf51b7ed0a23822c62990a8d03dfcb046",
+    "after": "a733420f9c64d63e20468e2aca2293caa875bf5df861542c5b6c57c80a12576e",
+    "patches": [
+      [
+        50712,
+        50829,
+        "0;background:transparent;display:flex;flex:0 0 auto;flex-direction:column;gap:var(--harness-content-gap)"
+      ],
+      [
+        51301,
+        51327,
+        "0;background:var(--surface);border-radius:var(--card-radius)"
+      ],
+      [
+        51836,
+        51842,
+        "ard"
+      ],
+      [
+        54926,
+        54929,
+        "0"
+      ]
+    ]
+  },
+  "site/public/app.mjs": {
+    "before": "54a5e501fe408f2699979c88b01be1db623efe1fd11e80afa5c03d90fb7de491",
+    "after": "f7ac5b0ae3982433332581b6402ce326a3a798945a4ed6b97de07e55669de250",
+    "patches": [
+      [
+        94,
+        95,
+        "7"
+      ],
+      [
+        3320,
+        3321,
+        "7"
+      ]
+    ]
+  },
+  "site/public/harness-app.mjs": {
+    "before": "1aa5edbc1320f6174fbddbe53f878460fd67af7494aecc485e1149265f2330ab",
+    "after": "03fae392ebd5dbedf5fcd8c52f30c748326bbb9a6396ac25a81a155f10be3be4",
+    "patches": [
+      [
+        94,
+        95,
+        "7"
+      ],
+      [
+        3328,
+        3329,
+        "7"
+      ]
+    ]
+  },
+  "site/public/harness-new-shell.html": {
+    "before": "d6c8f5bc29fc8dabe790c4d89c88e1e6912fe355c785790567623cf5f0cdbc20",
+    "after": "287c74b359a624716ecac2410172812b09df171e2972e3815210ea720089c516",
+    "patches": [
+      [
+        870,
+        1137,
+        "7\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.297\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.297"
+      ],
+      [
+        1405,
+        1406,
+        "7"
+      ]
+    ]
+  },
+  "site/public/host-layout-worker.js": {
+    "before": "b7b45b4d0900f59237cda139af3607ef238b30bd657901146e76e52ae8347205",
+    "after": "8342834cf8441afb6b0e8a54d1b89207cf4afc6a6f53d8711d95a04a30d9c25d",
+    "patches": [
+      [
+        4893,
+        4894,
+        "7"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "5ebf50a2fb3ef58b73a698e5960e8a6a9eb8a95765847a213091484508db1af9",
+    "after": "1b673a06c56641a9512e235c8bf533cb1651fa23d15bdfc26018e8defd7596be",
+    "patches": [
+      [
+        1682,
+        1826,
+        "7\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.297"
+      ],
+      [
+        3176,
+        3177,
+        "7"
+      ],
+      [
+        5879,
+        6661,
+        "7#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.297#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.297#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.297"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "277467975e5c616b0e3e183dabde1bb3408f7927b0f730b3527ad4b8d59de3a9",
+    "after": "a9103365642b34c246349555c161a30d3316d9fa9ca8f3da521daa8afffb596d",
+    "patches": [
+      [
+        1764,
+        1908,
+        "7\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.297"
+      ],
+      [
+        3258,
+        3259,
+        "7"
+      ],
+      [
+        5969,
+        6751,
+        "7#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.297#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.297#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.297"
+      ]
+    ]
+  },
+  "site/public/release.json": {
+    "before": "b7c584967685c4c8b28caad82b63c81390565ad1e9f46d388b78ea86dd485f65",
+    "after": "b145ac273a3e1cdab937a14c76deb2f644f915c70cd68c374b15ac60c641e077",
+    "patches": [
+      [
+        25,
+        26,
+        "7"
+      ]
+    ]
+  },
+  "site/public/worker.js": {
+    "before": "d12e2c26e56b109d13cd73a3edde5f221720ea6908a9972f6425c9c78c56a264",
+    "after": "dbc0a1b2d8aa86021d43cc28a12c9f4a8aa02d2785a94678fbb124b77bd59870",
+    "patches": [
+      [
+        4799,
+        4800,
+        "7"
+      ]
+    ]
+  },
+  "site/shell.html": {
+    "before": "be0f92fcef46589036ae3a4070fd1816a266bf2c077d7f4a6a6d4d308d552c42",
+    "after": "00ef9218fec952c7492b623d3ad95ba7bf97c9fb6af76c967dcf110f4226c00b",
+    "patches": [
+      [
+        854,
+        1121,
+        "7\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.297\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.297"
+      ],
+      [
+        1389,
+        1390,
+        "7"
+      ]
+    ]
+  }
+}

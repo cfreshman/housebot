@@ -1,0 +1,174 @@
+{
+  "site/public/housebot/shared-room-camera.mjs": {
+    "before": "e8809a77b5d2868c829843d4d991ae186e7ed8061f95e45340a08c489e5bee23",
+    "after": "1bffd29c52b1cc17ed9ccda8fb7305d6154835280ca8396b1d30388df2508cc5",
+    "patches": [
+      [
+        48323,
+        48424,
+        "let backdropPress=false;\nfunction onDetailBackdrop(event){if(event.target!==detail)return false;const r=detail.getBoundingClientRect();return event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom}\ndetail.addEventListener('pointerdown',event=>{backdropPress=detail.open&&onDetailBackdrop(event)});\ndetail.addEventListener('pointercancel',()=>{backdropPress=false});\ndetail.addEventListener('click',event=>{const dismiss=backdropPress&&detail.open&&onDetailBackdrop(event);backdropPress=false;if(dismiss)detail.close()});\nshadow.querySelector('#closeDetail').onclick=()=>detail.close();detail.addEventListener('close',()=>{backdropPress=false;"
+      ]
+    ]
+  },
+  "site/public/housebot/app.mjs": {
+    "before": "85f56c9dbe728af4bdda8e5d883165992523ed54588bbd10199602456ed59e12",
+    "after": "e36346b52ad52cb95b80a6ec62a300a28892ef51b008f461de7afa5ef42c52c1",
+    "patches": [
+      [
+        327,
+        330,
+        "300"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "418ebef13948c571926b032cb314d68fc1b241a07e25d31693ff7a697a9d07ab",
+    "after": "5606472bfb7e4a7b36668ae5f414e43583f7db89d0cfcee5b63f1dea588a4853",
+    "patches": [
+      [
+        327,
+        330,
+        "300"
+      ]
+    ]
+  },
+  "site/public/app.mjs": {
+    "before": "e2e848d3aab7fbaaea11cae76e0de83e3418c5d7ac99a17fa101b9a43d6d276a",
+    "after": "6a733a656d50900a27b67cc68f452501e5772632a81bfa4076daceb80d681a3d",
+    "patches": [
+      [
+        92,
+        95,
+        "300"
+      ],
+      [
+        3318,
+        3321,
+        "300"
+      ]
+    ]
+  },
+  "site/public/harness-app.mjs": {
+    "before": "22ac4662302e53de0fe3a652874adf27d49ac695805665f2084c7c974b546f5a",
+    "after": "4740b754154c357261ce53bc894c6b3aa7e8054c1fb2985d6ccd9fa961ed89b6",
+    "patches": [
+      [
+        92,
+        95,
+        "300"
+      ],
+      [
+        3326,
+        3329,
+        "300"
+      ]
+    ]
+  },
+  "site/public/harness-new-shell.html": {
+    "before": "7052dc12d117d14366dc7fc26dbbc7a61a15ff870d1dc57e209a69a86f8896de",
+    "after": "6acae0cbebe986a64e231c367769a29cbf19022367bc6528d0733d56fe445720",
+    "patches": [
+      [
+        868,
+        1137,
+        "300\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.300\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.300"
+      ],
+      [
+        1403,
+        1406,
+        "300"
+      ]
+    ]
+  },
+  "site/public/host-layout-worker.js": {
+    "before": "4ca8967de6fdd1a511280c8df0e912eee3923bcf1720a2bc8c839ba12e46a144",
+    "after": "dd3d965a929790d28091770860e4042057d58639e40a10680858410a6e839722",
+    "patches": [
+      [
+        4891,
+        4894,
+        "300"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "06d4b95d795acbb50c3190d34ef956f769e770d99f7030d30303bc3c77866688",
+    "after": "c29f3a1dbca51b5720e71717955958eb80fdc04ce9050bebbb2727b4d994f4b4",
+    "patches": [
+      [
+        1680,
+        1826,
+        "300\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.300"
+      ],
+      [
+        3174,
+        3177,
+        "300"
+      ],
+      [
+        5877,
+        6661,
+        "300#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.300#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.300#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.300"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "c0baae5dfd9bc7aea0b3bf8e09bfbac6f6cfbb8df12c35ff1db96d6a20a04220",
+    "after": "1e810337e9cde6cc2e6dd0c215b179d86c27e6b33383a176c760b3d591a3ef6b",
+    "patches": [
+      [
+        1762,
+        1908,
+        "300\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.300"
+      ],
+      [
+        3256,
+        3259,
+        "300"
+      ],
+      [
+        5967,
+        6751,
+        "300#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.300#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.300#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.300"
+      ]
+    ]
+  },
+  "site/public/release.json": {
+    "before": "e7cf98c02c34ab383eb702fc9ba6e315a807c1c65bc46848f50640e17932f0bf",
+    "after": "4bb3a6f4f3fe30d6fd625f5a47e52b179bc4800eadba9f98cc4e7d0cd6cd5cb3",
+    "patches": [
+      [
+        23,
+        26,
+        "300"
+      ]
+    ]
+  },
+  "site/public/worker.js": {
+    "before": "12191e1f215019b61ad97d5f3170765eeca50328d8538da5360bf47f95be1f2e",
+    "after": "12f825ac59aec22e4c47c88e5b929cb30c974ee714ddef862cf65e2f55919e11",
+    "patches": [
+      [
+        4797,
+        4800,
+        "300"
+      ]
+    ]
+  },
+  "site/shell.html": {
+    "before": "ccbe35466437fcfa4cbd7bc9fa21f9ab4b6fb9937a00f8a32a1feafb86f243dd",
+    "after": "b84e70b25906a3c169002aa9c8e6fd2de4c7c674a70af973fffe963181b93809",
+    "patches": [
+      [
+        852,
+        1121,
+        "300\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.300\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.300"
+      ],
+      [
+        1387,
+        1390,
+        "300"
+      ]
+    ]
+  }
+}

@@ -1,62 +1,86 @@
-import {readFile,stat,readdir} from 'node:fs/promises'
-import {fileURLToPath} from 'node:url'
-import {readSelectedCloudAgent} from './housebot-cloud-selection.mjs'
-const projectionPaths=Object.freeze({'gpt-6.2-sol':fileURLToPath(new URL('../../work/housebot-sol-station-events.json',import.meta.url)),'gpt-6.1-terra':fileURLToPath(new URL('../../work/housebot-terra-station-events.json',import.meta.url)),'gpt-6-luna':fileURLToPath(new URL('../../work/housebot-cloud-station-events.json',import.meta.url))})
-const labels=Object.freeze({'gpt-6.2-sol':'Housebot Sol','gpt-6.1-terra':'Housebot Terra','gpt-6-luna':'Housebot Luna'}),allowedKinds=new Set(['output','tool','status'])
+import {readFile,stat,readdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {readSelectedCloudAgent} from './housebot-cloud-selection.mjs';
+const labels=Object.freeze({'gpt-6.2-sol':'Housebot Sol','gpt-6.1-terra':'Housebot Terra','gpt-6-luna':'Housebot Luna'}),localLabels=Object.freeze({'glimmer':'Housebot Glimmer','neutrino-2':'Housebot Neutrino'});
+const tools=Object.freeze({sense_camera:'Camera checks',sense_reference:'Reference observations',sense_segment:'Object segmentation',sense_events:'Event checks',sense_history:'History queries',ask_decision:'Decision calls',trigraph_state:'World model reads',propose_knowledge:'Graph update calls',get_knowledge:'History reads',best_position_object:'Object position checks',get_scene:'Room scene reads',pin_spatial_thing:'Spatial placements'});
+const configPath=fileURLToPath(new URL('../../work/housebot-sensing/neutrino-decision-config.json',import.meta.url));
 const wakeRoot='__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage/wake-outcomes';
-let cache={agent:null,at:0,value:null};
+const uuid=s=>typeof s==='string'&&/^[a-f0-9-]{36}$/.test(s),count=v=>Number.isSafeInteger(v)&&v>=0?v:0,short=s=>typeof s==='string'&&/^[\p{L}\p{N}][\p{L}\p{N} ._()-]{0,70}$/u.test(s)?s.replaceAll('_',' '):null;
+let wakeCache={agent:null,at:0,value:null},claimCache={key:null,at:0,rows:[]};
 async function latestWake(now){
- const selected=await readSelectedCloudAgent();if(!selected)return null;const housebotAgent=selected.slice(3);
- if(housebotAgent===cache.agent&&now-cache.at<2500)return cache.value;
+ const selected=await readSelectedCloudAgent();if(!selected)return null;const agent=selected.slice(3);
+ if(agent===wakeCache.agent&&now-wakeCache.at<2500)return wakeCache.value;
  let latest=null;try{
-  const entries=(await readdir(wakeRoot,{withFileTypes:true})).filter(e=>e.isFile()&&/^[a-f0-9-]{36}\.json$/.test(e.name));
-  const meta=[];
+  const entries=(await readdir(wakeRoot,{withFileTypes:true})).filter(e=>e.isFile()&&/^[a-f0-9-]{36}\.json$/.test(e.name));const meta=[];
   for(let i=0;i<entries.length;i+=48)await Promise.all(entries.slice(i,i+48).map(async e=>{const p=wakeRoot+'/'+e.name;try{const x=await stat(p);if(x.mtimeMs>now-1800000&&x.size<65536)meta.push({p,t:x.mtimeMs})}catch{}}));
-  for(const row of meta.sort((a,b)=>b.t-a.t)){
-   try{const x=JSON.parse(await readFile(row.p,'utf8'));if(x.agent===housebotAgent&&/^[a-f0-9-]{36}$/.test(x.run)&&Number.isFinite(Date.parse(x.updatedAt))){latest=x;break}}catch{}
-  }
+  for(const row of meta.sort((a,b)=>b.t-a.t)){try{const x=JSON.parse(await readFile(row.p,'utf8'));if(x.schema===1&&x.agent===agent&&uuid(x.run)&&Number.isFinite(Date.parse(x.updatedAt))){latest=x;break}}catch{}}
  }catch{}
- cache={agent:housebotAgent,at:now,value:latest};return latest;
+ wakeCache={agent,at:now,value:latest};return latest;
 }
-async function wakeActivity(meta,now,wake=latestWake){
- const x=await wake(now);if(!x)return meta;
- const at=Date.parse(x.updatedAt),events=[];
- const add=(id,kind,text)=>events.push({id,at,kind,text:text.slice(0,240)});
- const recorded=typeof x.modelId==='string'&&Object.hasOwn(labels,x.modelId)?x.modelId:typeof x.model==='string'&&Object.hasOwn(labels,x.model)?x.model:null;const label=recorded?labels[recorded]:'Housebot (model not recorded)';add('wake','status',label+' - '+(meta.active?'Exploring':'Last exploration'));
- for(const [name,count] of Object.entries(x.completed||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('done-'+name,'tool',name+' — '+count+' complete');
- for(const [name,count] of Object.entries(x.inFlight||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('busy-'+name,'tool',name+' — running');
- for(const [name,count] of Object.entries(x.failed||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('fail-'+name,'tool',name+' — '+count+' failed');
- for(const [name,count] of Object.entries(x.unavailable||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('unavail-'+name,'tool',name+' — '+count+' unavailable');
- add('receipt','status',(x.newNamedClaims||0)+' new claims · '+(x.pinReceipts||0)+' placements');
- return {...meta,source:recorded||'housebot-profile',label,active:meta.active&&(!recorded||recorded===meta.configuredModel),run:x.run,events:events.slice(-40)};
+// Only the exact canonical claims witnessed by this registered scheduled run.
+// Never read model logs, prompts, decision reasoning, raw history text or arbitrary value prose.
+export async function readPublicClaims(wake,{configFile=configPath}={}){
+ const ids=Array.isArray(wake.claimIds)?wake.claimIds.filter(x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)).slice(-8).reverse():[];
+ if(!ids.length||!uuid(wake.run)||!uuid(wake.agent))return [];
+ const key=wake.run+':'+ids.join(','),now=Date.now();if(claimCache.key===key&&now-claimCache.at<5000)return claimCache.rows;
+ let db,rows=[];try{
+  const config=JSON.parse((await readFile(configFile,'utf8')).replace(/^\uFEFF/,''));if(typeof config.knowledgeDb!=='string')return [];
+  db=new DatabaseSync(config.knowledgeDb,{readOnly:true});db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=100');
+  const query=db.prepare(`SELECT e.label,a.predicate,a.status,a.semantics,json_extract(a.value_json,'$.count') AS countValue,json_extract(a.value_json,'$.countEstimate') AS estimateValue,json_type(a.value_json,'$.presenceInFrame') AS presenceType,json_extract(a.value_json,'$.probability') AS probabilityValue FROM assertion a JOIN entity e ON e.id=a.entity_id WHERE a.id=? AND a.semantics IN ('model-consolidation-hypothesis','entity-relation-hypothesis') AND EXISTS(SELECT 1 FROM proposal_submission s WHERE s.assertion_id=a.id AND json_extract(s.actor_json,'$.kind')='scheduled' AND json_extract(s.actor_json,'$.run')=? AND json_extract(s.actor_json,'$.agent')=?)`);
+  for(const id of ids){const r=query.get(id,wake.run,wake.agent),subject=short(r?.label),predicate=short(r?.predicate);if(!subject||!predicate||!['proposed','accepted','rejected','withdrawn'].includes(r.status))continue;
+   let detail='';if(typeof r.countValue==='number'&&Number.isFinite(r.countValue))detail=' \u2014 count '+r.countValue;else if(typeof r.estimateValue==='number'&&Number.isFinite(r.estimateValue))detail=' \u2014 estimate '+r.estimateValue;else if(r.presenceType==='true'||r.presenceType==='false')detail=r.presenceType==='true'?' \u2014 present in sample':' \u2014 not present in sample';else if(typeof r.probabilityValue==='number'&&r.probabilityValue>=0&&r.probabilityValue<=1)detail=' \u2014 '+Math.round(r.probabilityValue*100)+'% reported confidence';
+   rows.push({kind:'result',text:({proposed:'Recorded proposal',accepted:'Accepted graph update',rejected:'Rejected proposal',withdrawn:'Withdrawn proposal'}[r.status])+': '+subject+' · '+predicate+detail});if(rows.length===4)break;
+  }
+ }catch{}finally{db?.close()}
+ claimCache={key,at:now,rows};return rows;
 }
-export async function readCloudActivity(roster,{now=Date.now(),read=readFile,info=stat,path,paths=projectionPaths,wake=latestWake}={}){
- const verified=!!roster&&!roster.error&&Number.isFinite(roster.at)&&roster.at<=now+5000&&now-roster.at<35000&&Array.isArray(roster.value)
- const row=verified?roster.value.find(r=>r?.stationCloud===true):null
- const configuredModel=row&&Object.hasOwn(labels,row.stationCloudModel)?row.stationCloudModel:null
- const meta={source:configuredModel||'housebot-profile',configuredModel,available:!!row,active:row?.state==='active',label:row?.name||null,events:[]}
- if(!row)return meta
- async function projection(modelId,projectionPath){
-  try{
-   if(!projectionPath)return null
-   const s=await info(projectionPath);if(!s.isFile()||s.size>65536)return null
-   const raw=await read(projectionPath);if(raw.length>65536)return null
-   const v=JSON.parse(raw.toString('utf8'));if(v.modelId!==modelId||!Array.isArray(v.events))return null
-   const run=typeof v.run==='string'&&/^[\w.:-]{1,160}$/.test(v.run)?v.run:null
-   const events=v.events.slice(-40).filter(e=>e&&typeof e.id==='string'&&/^[\w.:-]{1,160}$/.test(e.id)&&Number.isFinite(e.at)&&e.at>now-1800000&&e.at<=now+5000&&allowedKinds.has(e.kind)&&typeof e.text==='string'&&e.text.trim()).map(e=>({id:e.id,at:e.at,kind:e.kind,text:e.text.replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'').slice(0,240)}))
-   if(!events.length)return null
-   return {...meta,source:modelId,label:modelId===configuredModel?row.name||labels[modelId]:labels[modelId]+' (prior model)',active:modelId===configuredModel&&meta.active&&!!run,run,events}
-  }catch{return null}
+const event=(id,at,kind,text)=>({id,at,kind,text});
+// The existing Station projector is the public output/tool/status channel.
+// Never read progress, private thought, internal trace, prompts, or raw arguments.
+const publicProjectionFiles=Object.freeze({'gpt-6-luna':'housebot-cloud-station-events.json','gpt-6.2-sol':'housebot-sol-station-events.json','gpt-6.1-terra':'housebot-terra-station-events.json',glimmer:'glimmer-station-events.json','neutrino-2':'neutrino-station-events.json'});
+export async function readStationPublicProjection(modelId,now=Date.now()){
+ const name=publicProjectionFiles[modelId];if(!name)return null;
+ const stateRoot=process.env.TH_HOUSEBOT_STATE;
+ const path=stateRoot?resolve(stateRoot,'..','..','turtle-hares','work',name):fileURLToPath(new URL('../../work/'+name,import.meta.url));
+ try{const s=await stat(path);if(!s.isFile()||s.size>65536||s.mtimeMs>now+5000||now-s.mtimeMs>1800000)return null;return JSON.parse(await readFile(path,'utf8'));}catch{return null}
+}
+export function stationPublicEvents(projection,modelId,now){
+ if(projection?.modelId!==modelId||!uuid(projection.run)||!Array.isArray(projection.events))return null;
+ const events=[];
+ for(const e of projection.events.slice(-40)){
+  if(!e||typeof e.id!=='string'||!/^\d+(?::\d+)?$/.test(e.id)||!Number.isFinite(e.at)||e.at>now+5000||now-e.at>1800000||typeof e.text!=='string'||e.text.length>240||!e.text.trim())continue;
+  if(e.kind==='tool'){
+   const match=/^([a-z][a-z0-9_]{0,63}) \u00b7 (running|complete|failed)$/.exec(e.text);
+   const typed=typeof e.toolName==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(e.toolName)&&['running','complete','failed'].includes(e.toolState);
+   if(typed){
+    const toolName=e.toolName;
+    // The authenticated producer's terminal public text is the observed outcome.
+    // Its toolState can be complete even when ok is false.
+    const toolState=e.toolState==='running'?'running':match&&match[1]===toolName&&match[2]!=='running'?match[2]:null;
+    if(!toolState)continue;
+    let argumentPreview=null;
+    if(toolState==='running'&&typeof e.argumentPreview==='string'&&e.argumentPreview.length<=160&&!/[\r\n]/.test(e.argumentPreview))try{const value=JSON.parse(e.argumentPreview);if(value&&typeof value==='object'&&!Array.isArray(value))argumentPreview=e.argumentPreview}catch{}
+    const callId=typeof e.callId==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(e.callId)?e.callId:null;
+    const text=(toolState==='running'?'Running ':toolState==='failed'?'Failed ':'')+toolName+'('+(argumentPreview??'\u2026')+')';
+    events.push({...event(e.id,e.at,'tool',text),toolName,toolState,argumentPreview,...(callId?{callId}:{})});continue;
+   }
+   if(!match)continue;
+   // Old public events have no call identity. Keep each one independent.
+   events.push(event(e.id,e.at,'tool',(match[2]==='running'?'Running ':match[2]==='failed'?'Failed ':'')+match[1]+'(\u2026)'));
+  }else if(e.kind==='output'||e.kind==='status')events.push(event(e.id,e.at,e.kind,e.text));
  }
- const current=await projection(configuredModel,path||paths[configuredModel]);
- // Prefer the current model's actual matching run state. A prior model projection
- // remains labeled by its own recorded model, never the renamed profile.
- if(current&&((meta.active&&current.run)||(!meta.active&&!current.run)))return current
- const fallback=await wakeActivity(meta,now,wake)
- if(fallback.events.length)return fallback
- if(current)return current
- if(path)return meta
- const previous=(await Promise.all(Object.keys(labels).filter(m=>m!==configuredModel).map(m=>projection(m,paths[m])))).filter(Boolean).sort((a,b)=>b.events.at(-1).at-a.events.at(-1).at)[0]
- return previous||meta
+ return {run:projection.run,events};
 }
-
+export async function readCloudActivity(roster,{now=Date.now(),projection=readStationPublicProjection}={}){
+ const verified=!!roster&&!roster.error&&Number.isFinite(roster.at)&&roster.at<=now+5000&&now-roster.at<35000&&Array.isArray(roster.value);
+ const cloud=verified?roster.value.find(r=>r?.stationCloud===true&&Object.hasOwn(labels,r.stationCloudModel)):null;
+ const local=verified?roster.value.find(r=>r?.state==='active'&&Object.hasOwn(localLabels,r.stationModel)):null;
+ const selected=cloud?.state==='active'?{model:cloud.stationCloudModel,active:true,label:labels[cloud.stationCloudModel]}:local?{model:local.stationModel,active:true,label:localLabels[local.stationModel]}:cloud?{model:cloud.stationCloudModel,active:false,label:labels[cloud.stationCloudModel]}:null;
+ if(!selected)return {schema:'station-public-activity-v2',source:'housebot-profile',available:false,active:false,label:'Housebot',events:[]};
+ const meta={schema:'station-public-activity-v2',source:selected.model,available:true,active:selected.active,label:selected.label};
+ const snapshot=stationPublicEvents(await projection(selected.model,now),selected.model,now);
+ if(!snapshot||snapshot.events.length===0)return {...meta,events:[event('status',roster.at,'status',selected.label+(selected.active?' active':' idle')+'; no recent public events.')]};
+ return {...meta,...snapshot};
+}

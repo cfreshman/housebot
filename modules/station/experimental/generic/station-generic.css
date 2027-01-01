@@ -233,3 +233,20 @@ body.station-generic #station-housebot-view .hb-sensing{--hb-camera-outer-radius
 
 /* Generic Station uses its shared flex gap; do not double it with legacy header margin. */
 body.station-generic .station .generic-header{margin-bottom:0}
+
+/* Main and Housebot share one physical Jarvis strip, never duplicate the audio source. */
+body.station-generic .generic-middle-stack{grid-area:visualizer;display:flex;flex-direction:column;min-width:0;min-height:0;gap:var(--station-panel-gap)}
+body.station-generic .generic-middle-stack>.generic-visualizer-hero{display:flex;flex:0 0 auto;width:100%;aspect-ratio:1;padding:0;min-height:0;position:relative;overflow:hidden;background:#000;border-radius:var(--station-panel-radius)}
+body.station-generic .generic-middle-stack>.generic-visualizer-hero #art-frame{height:100%;width:100%;flex:1;min-height:0}
+@media(min-width:851px){body.station-generic .generic-dashboard{grid-template-columns:minmax(0,1fr) minmax(0,min(calc((100% - 2 * var(--station-panel-gap)) * .523809524),calc(var(--station-main-available,100dvh) - 80px - var(--station-panel-gap)))) calc((100% - 2 * var(--station-panel-gap)) * .214285714)}}
+body.station-generic .hb-room-stack{display:flex;flex-direction:column;min-height:0;min-width:0;gap:var(--station-panel-gap)}
+body.station-generic .hb-room-stack>.hb-main{position:relative;flex:1 1 0;min-height:0}
+body.station-generic .hb-room-stack>.hb-main>.hb-head{position:absolute;top:18px;right:18px;z-index:8;pointer-events:none}
+body.station-generic .hb-jarvis-strip{height:80px;flex:0 0 80px;box-sizing:border-box;display:flex;align-items:center;gap:var(--station-panel-gap);padding:10px 14px;background:#000;border:0;border-radius:var(--station-panel-radius);overflow:hidden;min-width:0}
+body.station-generic .hb-jarvis-strip #hb-mic-strip{height:60px;flex:1 1 0;min-width:0}
+body.station-generic .hb-jarvis-strip #hb-jarvis-control{flex:0 0 auto}
+@media(max-width:850px){body.station-generic .hb-room-stack>.hb-main{min-height:40dvh}}
+
+.station-color-select{display:flex;align-items:center;gap:10px}.station-color-select select{flex:1;min-width:0}#station-color-swatch{width:32px;height:32px;border-radius:6px;flex:none}#station-color-custom{display:grid;gap:6px}#station-color-custom[hidden]{display:none}#station-color-hue{width:100%;accent-color:var(--brand-primary);cursor:pointer}
+
+body.station-generic[data-station-theme-custom][data-station-sun=true]::before{filter:hue-rotate(var(--station-theme-fallback-angle,0deg))}
