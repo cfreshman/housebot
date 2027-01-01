@@ -1,0 +1,16 @@
+/* Owner-only optional Station solar surface; leave the default workspace unchanged. */
+#hb-owner-solar{display:block;position:fixed;inset:0;width:100vw;height:100dvh;min-height:100%;z-index:0;pointer-events:none;clip-path:inset(env(safe-area-inset-top) 0 var(--hb-owner-sun-mask-bottom,var(--hb-safe-bottom,env(safe-area-inset-bottom,0px))) 0)}
+#hb-owner-solar[hidden]{display:none}
+html[data-hb-owner-sun],html[data-hb-owner-sun] body{background-color:#000!important}
+html[data-hb-owner-sun-fallback] body::before{content:"";display:block;position:fixed;inset:0;z-index:0;pointer-events:none;clip-path:inset(env(safe-area-inset-top) 0 var(--hb-owner-sun-mask-bottom,var(--hb-safe-bottom,env(safe-area-inset-bottom,0px))) 0);background:radial-gradient(circle at 50% 48%,#fffce9 0%,#fff1a8 13%,#ffbd4d 22%,#d9650f 36%,#742400 52%,#260900 69%,#000 94%)}
+html[data-hb-owner-sun] body #shell.hb-home{background:transparent!important;z-index:1}
+html[data-hb-owner-sun] body #shell.hb-home #views,html[data-hb-owner-sun] body #shell.hb-home #page,html[data-hb-owner-sun] body #shell.hb-home #content,html[data-hb-owner-sun] body #shell.hb-home .workspace-pane{background:transparent!important}
+html[data-hb-owner-sun] #shell.hb-home header.housebot-header,html[data-hb-owner-sun] #shell.hb-home #views>nav{background:#000!important}
+html[data-hb-owner-sun] #shell.hb-home .shared-room-camera-host{--workspace:transparent}
+#shell.hb-home .hb-owner-sun-setting{display:flex;align-items:center;justify-content:space-between;min-height:44px;gap:8px;margin:0;padding:0 12px;background:var(--surface);border-radius:var(--card-radius);font:550 13px var(--mono)}
+#shell.hb-home .hb-owner-sun-setting input{accent-color:var(--accent);margin:0}
+
+/* Match the header gutter below the nav, then black outside the adjusted system inset. */
+html:root[data-hb-owner-sun] body #shell.hb-home #views{padding-bottom:calc(max(0px,var(--hb-safe-bottom,env(safe-area-inset-bottom,0px))) + var(--hb-owner-sun-edge-gap,7px))!important}
+
+html:root[data-hb-owner-sun]{--hb-owner-sun-top-clip:env(safe-area-inset-top,0px)}

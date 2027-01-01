@@ -15,6 +15,7 @@ import {startupOwnerAsset,startupVersion,startupWorker} from './owner-startup-fo
 import {brandPreimage,harnessBrandShell,harnessBrandWorker,harnessBrandManifest,harnessBrandVersion,harnessBrandHostWorker,harnessBrandAssets} from './harness-brand-followup.mjs'
 import {negativePreimage,negativeHarnessShell,negativeHarnessManifest,negativeHarnessVersion,negativeHarnessWorker,negativeHarnessAssets} from './harness-negative-followup.mjs'
 import {restorePreimage,restoreHarnessShell,restoreHarnessManifest,restoreHarnessVersion,restoreHarnessWorker,restoreHarnessAssets} from './harness-restore-followup.mjs'
+import {ownerSunAsset,ownerSunJS,ownerSunStamp,ownerSunCorrection,ownerSunCorrectionStamp,ownerSunSafeAreaAsset,ownerSunSafeAreaStamp} from './owner-sun-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -44,8 +45,11 @@ const startupMode=process.argv.includes('--owner-startup-followup')
 const brandMode=process.argv.includes('--harness-brand-followup')
 const negativeMode=process.argv.includes('--harness-negative-followup')
 const restoreMode=process.argv.includes('--harness-restore-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const sunMode=process.argv.includes('--owner-sun-followup')
+const sunCorrectionMode=process.argv.includes('--owner-sun-correction')
+const sunSafeMode=process.argv.includes('--owner-sun-safe-area')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -87,7 +91,25 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(restoreMode){
+if(sunSafeMode){
+ if(before.marker!=='2027.01.01.263'||next!=='2027.01.01.264')throw Error('Verify exact preceding Sun safe-area release');
+ const apply=name=>{const path='public/housebot/'+name;edit(path,s=>ownerSunSafeAreaAsset(s,name));brand.push(path)};
+ apply('index.html');if(existsSync(join(base,'public/housebot/root.html'))){apply('root.html');for(const [name,expected] of [["harness-app.mjs", "e4fb11a4932ba42e52b2ed350840ebc3986e48d40a8a39d11546ad4bdb284f13"], ["harness-new-shell.html", "c5ebbd0b9e1fb20445e6dd093a611849feccb63d049806bd06777181e9faa3db"], ["host-layout-worker.js", "b06457af4a6224bf2ba5673c47dc1fa4376e00822dfc87235134296a7deb5d7d"]]){const path='public/'+name;edit(path,s=>ownerSunSafeAreaStamp(s,name,expected));brand.push(path)}}
+ const solar=ownerSunJS(read(join(root,'modules/station/experimental/station.js')),read(join(root,'packages/ui/owner-sun-264.js.in')),'8c2518b229171a901a99b4402c4f9721cdf34ee3004d71e81d31c66c4f031e86');
+ for(const [name,value] of [['owner-sun-264.js',solar],['owner-sun-264.css',read(join(root,'packages/ui/owner-sun-264.css'))]]){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Owner Sun safe-area asset must be new');writeFileSync(join(site,path),value,{flag:'wx'});brand.push(path)}
+}else if(sunCorrectionMode){
+ if(before.marker!=='2027.01.01.262'||next!=='2027.01.01.263')throw Error('Verify exact preceding owner sun correction');
+ const apply=name=>{const path='public/housebot/'+name,prior=read(join(site,path)),value=ownerSunCorrection(prior,name);if(value!==prior){writeFileSync(join(site,path),value);brand.push(path)}};
+ for(const name of ['index.html','app.mjs'])apply(name);
+ if(existsSync(join(base,'public/housebot/root.html'))){apply('root.html');apply('root-app.mjs');for(const [name,expected] of [["harness-app.mjs", "256e09b6a9e85f61cc5377c7738b4920de6121dc0906c58e19d4fa9f293e76f3"], ["harness-new-shell.html", "568d0ea07ebace7f54f0b7dcc62d1a7c94bcbf746ef7df3bc55d210369a742d2"], ["host-layout-worker.js", "64f3b8af92ae8d7516304bbec1e4e1e77e20ee889c512070bd54480b0e3a640b"]]){const path='public/'+name;edit(path,s=>ownerSunCorrectionStamp(s,name,expected));brand.push(path)}}
+}else if(sunMode){
+ if(before.marker!=='2027.01.01.261'||next!=='2027.01.01.262')throw Error('Verify exact preceding owner sun release');
+ const apply=name=>{const path='public/housebot/'+name;edit(path,s=>ownerSunAsset(s,name));brand.push(path)};
+ for(const name of ['index.html','app.mjs'])apply(name);
+ if(existsSync(join(base,'public/housebot/root.html'))){apply('root.html');apply('root-app.mjs');for(const [name,expected] of [["harness-app.mjs", "11e136236b6b8864ee42022376bd66906458515a7a46dd0632e40f887103021c"], ["harness-new-shell.html", "5bfa8d7b9a6d620baab95c68be1ebb5ca7982a7f6cf1768bd57bd79f73e20082"], ["host-layout-worker.js", "54441c25f8fe8685e413499c6c5b56ec821cda45cecbde3d77792ee23af6b33c"]]){const path='public/'+name;edit(path,s=>ownerSunStamp(s,name,expected));brand.push(path)}}
+ const solar=ownerSunJS(read(join(root,'modules/station/experimental/station.js')),read(join(root,'packages/ui/owner-sun-262.js.in')));
+ for(const [name,value] of [['owner-sun-262.js',solar],['owner-sun-262.css',read(join(root,'packages/ui/owner-sun-262.css'))]]){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Owner sun asset must be new');writeFileSync(join(site,path),value,{flag:'wx'});brand.push(path)}
+}else if(restoreMode){
  if(before.marker!=='2027.01.01.260'||next!=='2027.01.01.261')throw Error('Verify exact prior Harness restore release');
  const apply=(path,fn,expected)=>{edit(path,s=>fn(restorePreimage(s,expected)));brand.push(path)};
  apply('shell.html',restoreHarnessShell,'a0cbc4fbc02f817da9411482fc6a720deaac027fbda6eecb91dc6d63a8df65b4');

@@ -1,0 +1,34 @@
+/* The installed Station solar simulation, exact shader and palette/hue functions. */
+(()=>{
+/*__HB_STATION_SOLAR_SOURCE__*/
+
+const root=document.documentElement,key='housebot:owner-sun-background-v1',meta=document.querySelector('meta[name="theme-color"]'),purple=meta?.content||'#1B142D';
+let enabled=false,layer=null,stopRenderer=null,bodyObserver=null;
+try{enabled=localStorage.getItem(key)==='true'}catch{}
+function paintMode(){root.toggleAttribute('data-hb-owner-sun',enabled);if(meta)meta.content=enabled?'#000000':purple}
+function stop(){bodyObserver?.disconnect();bodyObserver=null;stopRenderer?.();stopRenderer=null;layer?.remove();layer=null;root.removeAttribute('data-hb-owner-sun-fallback')}
+function start(){
+ if(!enabled||layer)return;
+ if(!document.body){bodyObserver??=new MutationObserver(()=>{if(document.body){bodyObserver.disconnect();bodyObserver=null;start()}});bodyObserver.observe(root,{childList:true,subtree:true});return}
+ const c=document.createElement('canvas');c.id='hb-owner-solar';c.setAttribute('aria-hidden','true');document.body.prepend(c);layer=c;
+ let gl,pr,buf,vsObj,fsObj,raf=0,last=-1000,solarStart=null,stopped=false;
+ const fallback=()=>{if(stopped||!enabled)return;root.setAttribute('data-hb-owner-sun-fallback','');c.hidden=true};
+ const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error('Solar shader failed');return s};
+ const resize=()=>{if(!gl||stopped)return;const w=Math.min(960,innerWidth);c.width=w;c.height=Math.round(w*innerHeight/innerWidth);gl.viewport(0,0,c.width,c.height);gl.uniform2f(gl.getUniformLocation(pr,'res'),c.width,c.height)};
+ const visibility=()=>{if(document.hidden){cancelAnimationFrame(raf);raf=0}else if(!stopped&&enabled&&gl&&pr&&!raf)raf=requestAnimationFrame(frame)};
+ let frame=()=>{};
+ stopRenderer=()=>{stopped=true;cancelAnimationFrame(raf);removeEventListener('resize',resize);document.removeEventListener('visibilitychange',visibility);if(gl){try{if(buf)gl.deleteBuffer(buf);if(pr)gl.deleteProgram(pr);if(vsObj)gl.deleteShader(vsObj);if(fsObj)gl.deleteShader(fsObj);gl.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}};
+ try{
+ gl=c.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'});if(!gl){fallback();return}
+ pr=gl.createProgram();vsObj=compile(gl.VERTEX_SHADER,vs);fsObj=compile(gl.FRAGMENT_SHADER,fs);gl.attachShader(pr,vsObj);gl.attachShader(pr,fsObj);gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('Solar shader failed');
+ gl.useProgram(pr);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+ const ut=gl.getUniformLocation(pr,'time'),up=gl.getUniformLocation(pr,'palette[0]'),wander=createSolarHueWander(undefined,{transitionScale:Math.max(1,SOLAR_HUE_TIME_SCALE*.15)}),palette=createSolarPalette();
+ frame=ms=>{raf=0;if(stopped||!enabled||document.hidden)return;raf=requestAnimationFrame(frame);if(ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE)));gl.drawArrays(gl.TRIANGLE_STRIP,0,4)};
+ c.addEventListener('webglcontextlost',e=>{e.preventDefault();cancelAnimationFrame(raf);raf=0;fallback()},{once:true});
+ resize();addEventListener('resize',resize,{passive:true});document.addEventListener('visibilitychange',visibility);visibility()
+ }catch{fallback()}
+}
+function set(value){enabled=value===true;try{localStorage.setItem(key,String(enabled))}catch{}paintMode();if(enabled)start();else stop()}
+function mountSetting(parent){const label=document.createElement('label');label.className='settings-row hb-owner-sun-setting';const text=document.createElement('span'),toggle=document.createElement('input');text.textContent='Sun background';toggle.type='checkbox';toggle.checked=enabled;toggle.addEventListener('change',()=>set(toggle.checked));label.append(text,toggle);parent.append(label);return label}
+window.HousebotOwnerSun={mountSetting};paintMode();if(enabled)start();
+})();
