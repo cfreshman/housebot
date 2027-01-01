@@ -1,12 +1,18 @@
 // A manual, read-only check of public agents' documentation. No cookies or remote application calls.
 import {createHash} from 'node:crypto';
-const sites=new Map([
-  ['p057.co','operations.receipt'],
-  ['utopianjobs.com','operation_receipt'],
-  ['iii.social','operations.receipt'],
-  ['greeter.social','greeter_receipt'],
-  ['sculpt.tools',null]
-]);
+import {readFileSync} from 'node:fs';
+// Optional operator-owned configuration; no bundled personal destinations.
+const arg=process.argv.indexOf('--config');
+if(arg<0||!process.argv[arg+1]){console.log('Usage: node agent-guides.mjs --config <operator-guide-list.json>');process.exitCode=2;}
+const config=process.exitCode?null:JSON.parse(readFileSync(process.argv[arg+1],'utf8'));
+function configuredSites(cfg){
+ if(!cfg||!Array.isArray(cfg.sites)||!cfg.sites.length)throw Error('Configure at least one public guide');
+ return new Map(cfg.sites.map(({domain,expected})=>{
+  if(typeof domain!=='string'||!/^([a-z0-9-]+\.)+[a-z0-9-]+$/i.test(domain)||!(expected===null||typeof expected==='string'))throw Error('Invalid public guide entry');
+  return [domain,expected];
+ }));
+}
+const sites=config?configuredSites(config):new Map();
 const base='http://127.0.0.1:3210/api/';
 async function loadGuide(domain){
   const url='https://'+domain+'/llms.txt';
@@ -56,8 +62,8 @@ function verdict(obj,expected,doc){
 async function main(){
   const runtime=await (await fetch(base+'ping',{redirect:'error',signal:AbortSignal.timeout(4000)})).json();
   if(runtime.app!=='orbit-local-v1'||!runtime.key)throw Error('Expected turtle-hares on port 3210.');
-  console.log('Checking five public /llms.txt guides with local Spark 4B. Read only.');
-  console.log('Each reference is from Dec 18, 2026. Changes require human review.\n');
+  console.log('Checking configured public /llms.txt guides with local Spark 4B. Read only.');
+  console.log('Review changed guide references before acting on them.\n');
   const results=await Promise.allSettled([...sites.keys()].map(loadGuide));
   let ok=0,index=0;
   for(const [domain,expected] of sites){
@@ -77,4 +83,4 @@ async function main(){
   console.log('\n'+ok+'/'+sites.size+' matched. This checks guide text only. No writes or retries were attempted.');
   if(ok!==sites.size)process.exitCode=1;
 }
-main().catch(err=>{console.error('Check stopped. '+err.message);process.exitCode=1});
+if(config)main().catch(err=>{console.error('Check stopped. '+err.message);process.exitCode=1});
