@@ -410,6 +410,13 @@ if(ownerCli&&process.env.TH_HOUSEBOT_SENSING==='1'){
   const result=await response.json();if(!response.ok)throw Error(result.error||'Snapshot unavailable.');return result
  },z)
 }
+// Interactive Housebot owner location only. Ordinary/scheduled agents and guests do not list it.
+if(ownerCli&&!automationRun&&process.env.TH_HOUSEBOT_SENSING==='1'){
+ const name='home_location',description='Read the owner configured home city/locality, region, approximate postal area and local IANA timezone. No live geolocation or exact coordinates. Use locality or postal area for local-information search; if unavailable ask the owner. Use timestamp_to_date without arguments for the current local clock.',inputSchema={};
+ mcp.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async(input,extra)=>{
+  try{const key=await connect(true);const response=await fetch(address+'bridge',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Orbit-Key':key},body:JSON.stringify({op:'housebot_owner_context',kind:'location',input,ownerCli:true}),signal:extra.signal});const value=await response.json();if(!response.ok)throw Error('Owner context unavailable.');return {content:[{type:'text',text:JSON.stringify(value)}]}}catch{return {isError:true,content:[{type:'text',text:'Owner context unavailable.'}]}}
+ });catalogDefinitions.push({name,description,inputSchema,readOnly:true});
+}
 // Discovery is metadata only: no bridge request, tool invocation, or agent wake.
 const searchDescription='Semantic tool and capability search: describe the task in your own words (for example choose a specific persistent model conversation, inspect a table region, or find chat history). Returns ranked tool names/descriptions and only the top full callable definition. Use tool_catalog_definition for another exact name. Supply capability terms only, no private content or secrets.'
 const lookupDescription='Fetch the full callable definition (name, description and input schema) of one exact MCP tool returned by tool_catalog_search. Read-only; never calls that tool.'

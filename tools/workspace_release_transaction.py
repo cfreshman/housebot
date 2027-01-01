@@ -10,9 +10,10 @@ SCOPE=frozenset({
 'T/control/receiver-transaction.mjs','T/control/conversation-principal.mjs','T/control/owner-grant-reader.mjs','T/control/owner-device-storage.mjs','T/control/owner-device-ingress.mjs','T/control/paired-device-ingress.mjs',
 'H/research/housebot-app-stage/publisher-entry.mjs','H/research/housebot-app-stage/housebot-publisher.intercom-integrated.candidate.mjs','H/research/housebot-app-stage/harness-owner-provider.mjs','H/research/housebot-app-stage/incumbent-workspace.mjs','H/research/housebot-app-stage/merge-workspace-history.mjs','H/research/housebot-app-stage/owner-device-approval-provider.mjs'})
 SCORE_RETIRE_SCOPE=frozenset({'T/messages/meters.mjs'})
+JARVIS_OWNER_CONTEXT_SCOPE=frozenset({'T/bridge.mjs','T/mcp.cjs','T/HousebotConversation/owner-context.mjs'})
 def owner_names(scope):
  if set(scope)==SCOPE:return ('receiver','publisher')
- if set(scope)==SCORE_RETIRE_SCOPE:return ('receiver',)
+ if set(scope) in (SCORE_RETIRE_SCOPE,JARVIS_OWNER_CONTEXT_SCOPE):return ('receiver',)
  raise ValueError('Exact reviewed workspace or score component scope required')
 ROOTS={'H':'housebot','T':'turtle-hares'}
 def digest(data):return hashlib.sha256(data).hexdigest()
@@ -29,7 +30,7 @@ def atomic(p,data):
   if Path(temp).exists():Path(temp).unlink()
 def encoded(x):return (json.dumps(x,sort_keys=True,indent=2)+'\n').encode()
 def target(stage,key):
- if key not in SCOPE|SCORE_RETIRE_SCOPE:raise ValueError('Unexpected workspace component')
+ if key not in SCOPE|SCORE_RETIRE_SCOPE|JARVIS_OWNER_CONTEXT_SCOPE:raise ValueError('Unexpected workspace component')
  root=stage/ROOTS[key[0]];p=root/key[2:]
  if not p.resolve().is_relative_to(root.resolve()) or not root.resolve().is_relative_to(stage.resolve()):raise ValueError('Workspace component escapes private assembly')
  for part in [p,*p.parents]:

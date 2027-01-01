@@ -665,6 +665,11 @@ export function createBridge({execute,models,root,notify=alertPhone,mobile,makeD
     if(hibernateBlocked()&&['submit','trial','resume','retry_pending_worker','handoff_to_worker','ask_peer','peer_question','worker_chat','send_to_computer','dream_install','dream_benchmark','dream_explore','message_model'].includes(op))throw Error('System hibernating. Wake it in Settings before starting work.')
     const owner=ownerCliTools.ownerCliContext(ownerCli,args,mobile);
     const scheduled=resolveAutomationContext({args,read,mobile})
+    if(op==='housebot_owner_context'){
+      if(!owner?.active()||scheduled||Object.keys(args).some(k=>!['kind','input'].includes(k))||args.kind!=='location'||!args.input||typeof args.input!=='object'||Array.isArray(args.input))throw Error('Active paired owner context required.');
+      const {ownerContext}=await import('./HousebotConversation/owner-context.mjs');
+      return ownerContext({operation:args.kind,input:args.input,active:owner.active});
+    }
     if(op==='housebot_sense'){
       // Same existing registered agent / paired owner identity as agent_profiles.
       const worker=desk?.pool.profiles().find(p=>p.threadId===args.caller)
