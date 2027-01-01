@@ -22,6 +22,7 @@ import {promptPreimage,recoverVideoPrompt,promptSharedImport,promptEntry,promptV
 import {startupStabilityJS,startupStabilityHTML,startupStabilityStamp} from './owner-startup-stability-followup.mjs'
 import {ownerAudioEntry,ownerAudioModule,ownerAudioStamp} from './owner-audio-autosave-followup.mjs'
 import {stripPreimage,nativeRoomFilmstrip,nativeRoomFilmstripCSS,filmstripSharedImport,filmstripEntry,filmstripVersion,filmstripWorker} from './room-filmstrip-followup.mjs'
+import {sunDefaultAsset} from './sun-default-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -60,8 +61,9 @@ const promptMode=process.argv.includes('--video-prompt-followup')
 const stabilityMode=process.argv.includes('--owner-startup-stability')
 const ownerAudioMode=process.argv.includes('--owner-audio-autosave')
 const filmstripMode=process.argv.includes('--room-filmstrip-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const sunDefaultMode=process.argv.includes('--sun-default-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -103,7 +105,14 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(filmstripMode){
+if(sunDefaultMode){
+ if(before.marker!=='2027.01.01.270'||next!=='2027.01.01.271')throw Error('Verify exact prior Sun default release');
+ const apply=(path,key)=>{edit(path,s=>sunDefaultAsset(s,key));brand.push(path)};
+ for(const name of ['index.html','manifest.webmanifest'])apply('public/housebot/'+name,'owner/'+name);
+ if(existsSync(join(base,'public/housebot/root.html'))){for(const name of ['root.html','root-manifest.webmanifest'])apply('public/housebot/'+name,'owner/'+name);for(const name of ['harness-app.mjs','harness-new-shell.html','host-layout-worker.js'])apply('public/'+name,'hub/'+name)}
+ const solar=ownerSunJS(read(join(root,'modules/station/experimental/station.js')),read(join(root,'packages/ui/housebot-sun-271.js.in')),'d4e41d48a3d949e5f5208d9f36ed6b81595eb2c5b6dc09c081e14bd48d56e34f');
+ for(const [name,value] of [['housebot-sun-271.js',solar],['housebot-sun-271.css',read(join(root,'packages/ui/housebot-sun-271.css'))]]){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Shared Sun asset must be new');writeFileSync(join(site,path),value,{flag:'wx'});brand.push(path)}
+}else if(filmstripMode){
  if(before.marker!=='2027.01.01.269'||next!=='2027.01.01.270')throw Error('Verify exact prior filmstrip release');
  const apply=(path,fn,expected)=>{edit(path,s=>fn(stripPreimage(s,expected)));brand.push(path)};
  apply('public/housebot/shared-room-camera.mjs',nativeRoomFilmstrip,'eb0045c0de9afac4ebeadb717c435ff15c2b4ebb9af4b6e68358e6e8ce3a85ff');
