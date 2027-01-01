@@ -19,6 +19,8 @@ import workspace_release_transaction as workspace_release
 from installed_inputs import original,RAW_BROKER,broker_paths,OFFLOAD,offload_paths
 
 GUEST_CLOCK='H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs'
+GUEST_ENTRY='H/research/spectate/guest-full-stage/guest-read-worker.livekit-integration.candidate.mjs'
+GUEST_CATALOG={GUEST_ENTRY,'H/research/spectate/guest-full-stage/registered-camera-snapshot.mjs','H/research/housebot-app-stage/housebot-pairing.mjs'}
 GUEST_DIMENSIONS={'H/research/spectate/guest-full-stage/owner-livekit-runtime.candidate.mjs','H/research/spectate/guest-full-stage/guest-publishing-support.mjs'}
 SHARED_MAP={'H/research/guest-progressive-map-stage/real-reader.progressive-candidate.mjs','H/research/spectate/guest-full-stage/real-reader.progressive-candidate.mjs'}
 OWNER_PAIRING={'H/research/housebot-app-stage/housebot-pairing.mjs','H/research/housebot-app-stage/publisher-entry.mjs'}
@@ -80,7 +82,7 @@ def viewerSyntax(data,key):
 def syntax(data,key):
     if key in workspace_release.SCOPE:
         subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));return
-    if key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING or key in OWNER_HOME_MUSIC or key in OWNER_CAPTURE or key in OWNER_SENSOR_SETTINGS:
+    if key in GUEST_CATALOG or key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING or key in OWNER_HOME_MUSIC or key in OWNER_CAPTURE or key in OWNER_SENSOR_SETTINGS:
         subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return
@@ -127,10 +129,11 @@ def resolve_worker(identifier):
 def worker(mode,number):
     cmd=[sys.executable,'-B',str(ROOT/'tools/worker-route.py'),mode,'--stage',str(stage),'--home',str(args.home.resolve()),'--pid',number,'--wait',str(args.wait)]
     subprocess.run(cmd,check=True,stdout=sys.stderr,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-def guest(operation,folder=None,expected=None):
+def guest(operation,folder=None,expected=None,program_hash=None):
     cmd=['pwsh.exe','-NoProfile','-NonInteractive','-File',str(ROOT/'tools/guest-route.ps1'),
          '-Installation',str(stage),'-ExistingHome',str(args.home.resolve()),'-Backup',str(folder or stage.parent),'-Mode',operation]
     if expected:cmd+=['-ExpectedPid',str(expected)]
+    if program_hash:cmd+=['-ExpectedProgramHash',program_hash]
     # On Windows a detached long-lived child may inherit the reader of a
     # pipe opened by PowerShell. Use a private file so success depends only
     # on the launcher and its explicit ready receipt, never on child exit.
@@ -185,16 +188,19 @@ def plan():
     global route_khronos
     chosen={select(s) for s in args.modules}
     if chosen==workspace_release.SCOPE:return plan_workspace()
+    catalog=chosen==GUEST_CATALOG
+    if chosen & (GUEST_CATALOG-OWNER_PAIRING) and not catalog:raise ValueError('Release exact guest camera catalog scope together')
+    if catalog and args.owner:raise ValueError('Guest catalog owns only the guest reader lifecycle')
     if GUEST_CLOCK in chosen and (len(chosen)!=1 or args.owner):raise ValueError('Release the one guest clock module separately')
     if chosen & GUEST_DIMENSIONS and (chosen!=GUEST_DIMENSIONS or args.owner):raise ValueError('Release exactly both guest dimensions modules together')
     if chosen & SHARED_MAP and (chosen!=SHARED_MAP or args.owner):raise ValueError('Release both mapped copies of the shared map reader together')
     if chosen & OWNER_HOME_MUSIC and chosen!=OWNER_PAIRING and (chosen not in (OWNER_HOME_MUSIC,OWNER_HOME_HELPER) or args.owner):raise ValueError('Release exactly the owner Home pair or its mapped helper separately')
-    if chosen & OWNER_PAIRING and chosen!=OWNER_HOME_MUSIC and (chosen!=OWNER_PAIRING or args.owner):raise ValueError('Release exactly the two owner pairing modules together')
+    if chosen & OWNER_PAIRING and not catalog and chosen!=OWNER_HOME_MUSIC and (chosen!=OWNER_PAIRING or args.owner):raise ValueError('Release exactly the two owner pairing modules together')
     if chosen & OWNER_CAPTURE and (chosen!=OWNER_CAPTURE or args.owner):raise ValueError('Release exactly the two owner capture modules together')
     if chosen & OWNER_SENSOR_SETTINGS and (chosen!=OWNER_SENSOR_SETTINGS or args.owner):raise ValueError('Release exactly the owner sensor settings module separately')
     if not chosen:raise ValueError('Choose one or more canonical Python modules')
     for k in chosen:
-        if not (k==GUEST_CLOCK or k in GUEST_DIMENSIONS or k in SHARED_MAP or k in OWNER_PAIRING or k in OWNER_HOME_MUSIC or k in OWNER_CAPTURE or k in OWNER_SENSOR_SETTINGS or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
+        if not (k in GUEST_CATALOG or k==GUEST_CLOCK or k in GUEST_DIMENSIONS or k in SHARED_MAP or k in OWNER_PAIRING or k in OWNER_HOME_MUSIC or k in OWNER_CAPTURE or k in OWNER_SENSOR_SETTINGS or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
             raise ValueError('Use mapped H/ Python, H/ viewer or T/ CommonJS modules')
     route_khronos=bool(current.get('componentPaths',{}).get(K+'run_job_change.py')) or any(k.startswith(K) and Path(k).name in MAPPING for k in chosen)
     if route_khronos and (any(k.startswith(K) and Path(k).name in MAPPING for k in chosen) or INDEX in chosen):
@@ -232,7 +238,10 @@ def plan():
         print('All requested components already match the installation. No restart.');return
     if INDEX in data:jobs.add(resolve_worker(READER))
     result['workers']=sorted(jobs)
-    if GUEST_CLOCK in data or data.keys() & (SHARED_MAP|GUEST_DIMENSIONS):result['guest']=guest('Inspect')
+    if catalog:
+        if set(data)!=GUEST_CATALOG or jobs:raise ValueError('Incorrect guest catalog scope')
+        result['guestCatalog']=True;result['guest']=guest('Inspect',program_hash=result['files'][GUEST_ENTRY]['before'])
+    elif GUEST_CLOCK in data or data.keys() & (SHARED_MAP|GUEST_DIMENSIONS):result['guest']=guest('Inspect')
     if data.keys() & GUEST_DIMENSIONS:
         if set(data)!=GUEST_DIMENSIONS or jobs:raise ValueError('Incorrect guest dimensions scope')
         result['guestDimensions']=True
@@ -240,7 +249,7 @@ def plan():
         if set(data)!=SHARED_MAP or jobs:raise ValueError('Incorrect shared map scope')
         result['sharedMap']=True
         result['ownerPairing']=owner_refresh('Inspect')
-    if data.keys() & (OWNER_PAIRING|OWNER_HOME_MUSIC|OWNER_CAPTURE|OWNER_SENSOR_SETTINGS):
+    if not catalog and data.keys() & (OWNER_PAIRING|OWNER_HOME_MUSIC|OWNER_CAPTURE|OWNER_SENSOR_SETTINGS):
         if set(data) not in (OWNER_PAIRING,OWNER_HOME_MUSIC,OWNER_HOME_HELPER,OWNER_CAPTURE,OWNER_SENSOR_SETTINGS) or jobs:raise ValueError('Incorrect owner publisher scope')
         result['ownerPairing']=owner_refresh('Inspect')
     folder=private/result['id']
@@ -265,20 +274,24 @@ def apply(rollback):
     done='restored' if rollback else 'active'
     if (folder/(done+'.json')).exists():raise ValueError('Already '+done)
     if rollback and not (folder/'active.json').exists():raise ValueError('Release is not active')
+    catalog=set(spec['files'])==GUEST_CATALOG
+    if (set(spec['files'])&(GUEST_CATALOG-OWNER_PAIRING) or spec.get('guestCatalog')) and (not catalog or not spec.get('guestCatalog') or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest catalog scope')
+    entry_before=spec['files'][GUEST_ENTRY]['after' if rollback else 'before'] if catalog else None
+    entry_after=spec['files'][GUEST_ENTRY]['before' if rollback else 'after'] if catalog else None
     shared_map=bool(set(spec['files'])&SHARED_MAP)
     if shared_map and (set(spec['files'])!=SHARED_MAP or spec['workers'] or not spec.get('sharedMap')):raise ValueError('Incorrect shared map scope')
     guest_dimensions=bool(set(spec['files'])&GUEST_DIMENSIONS)
     if guest_dimensions and (set(spec['files'])!=GUEST_DIMENSIONS or spec['workers'] or not spec.get('guestDimensions')):raise ValueError('Incorrect guest dimensions scope')
-    clock=GUEST_CLOCK in spec['files'] or shared_map or guest_dimensions
-    owner_pairing=bool(set(spec['files'])&(OWNER_PAIRING|OWNER_HOME_HELPER|OWNER_CAPTURE|OWNER_SENSOR_SETTINGS)) or shared_map
+    clock=catalog or GUEST_CLOCK in spec['files'] or shared_map or guest_dimensions
+    owner_pairing=not catalog and (bool(set(spec['files'])&(OWNER_PAIRING|OWNER_HOME_HELPER|OWNER_CAPTURE|OWNER_SENSOR_SETTINGS)) or shared_map)
     if owner_pairing:
         if set(spec['files']) not in ((SHARED_MAP,) if shared_map else (OWNER_PAIRING,OWNER_HOME_MUSIC,OWNER_HOME_HELPER,OWNER_CAPTURE,OWNER_SENSOR_SETTINGS)) or spec['workers'] or not spec.get('ownerPairing'):raise ValueError('Incorrect owner publisher scope')
         incumbent_owner=owner_refresh('Inspect')
         prior_owner=read(folder/'active.json')['ownerPairing'] if rollback else spec['ownerPairing']
         if any(incumbent_owner[k]!=prior_owner[k] for k in ('pid','started','programHash','pairingHash','registryHash','media')):raise ValueError('Owner changed since receipt')
-    if clock and (len(spec['files'])!=(len(SHARED_MAP) if shared_map else len(GUEST_DIMENSIONS) if guest_dimensions else 1) or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest scope')
+    if clock and not catalog and (len(spec['files'])!=(len(SHARED_MAP) if shared_map else len(GUEST_DIMENSIONS) if guest_dimensions else 1) or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest scope')
     if clock:
-        incumbent=guest('Inspect')
+        incumbent=guest('Inspect',program_hash=entry_before)
         prior=read(folder/'active.json')['guest'] if rollback else spec['guest']
         if any(incumbent[k]!=prior[k] for k in ('pid','started','programHash')):raise ValueError('Guest reader changed since receipt')
         if incumbent['mediaChildren']:raise ValueError('Guest media is active. Wait for a quiet window before applying.')
@@ -327,7 +340,7 @@ def apply(rollback):
             owner_refresh('Drain',log,incumbent_owner['pid']);drained_owner=True
         if clock:
             atomic(log/'guest.before.json',encode(incumbent))
-            guest('Drain',log,incumbent['pid'])
+            guest('Drain',log,incumbent['pid'],entry_before)
             drained_guest=True
         for w in spec['workers']:
             worker('drain',w);drained.append(w)
@@ -355,8 +368,8 @@ def apply(rollback):
             atomic(log/f'{w}.after.json',(routes/f'{w}.json').read_bytes())
         for dst,_,body,_ in changes:check(dst,digest(body) if body is not None else None)
         if clock:
-            ready=guest('Resume',log,incumbent['pid']);started_guest=ready['active']
-            next_guest=guest('Inspect')
+            ready=guest('Resume',log,incumbent['pid'],entry_after);started_guest=ready['active']
+            next_guest=guest('Inspect',program_hash=entry_after)
             if next_guest['pid']!=ready['active']:raise ValueError('Guest readiness mismatch')
             atomic(log/'guest.after.json',encode(next_guest))
         if owner_pairing:
@@ -367,7 +380,7 @@ def apply(rollback):
         atomic(folder/(done+'.json'),encode(dict(time=time.time(),receipt=digest(manifest.read_bytes()),workers=restarted,guest=next_guest,ownerPairing=next_owner)))
     except BaseException:
         if started_owner:owner_refresh('Drain',log,started_owner)
-        if started_guest:guest('Drain',log,started_guest)
+        if started_guest:guest('Drain',log,started_guest,entry_after)
         for w in reversed(restarted):worker('drain',w)
         for dst,previous,postimage in reversed(applied):
             check(dst,postimage)
@@ -378,7 +391,7 @@ def apply(rollback):
             restored_owner=owner_refresh('Resume',log)
             atomic(log/'owner.recovered.json',encode(restored_owner))
         if drained_guest:
-            restored=guest('Resume',log)
+            restored=guest('Resume',log,program_hash=entry_before)
             atomic(log/'guest.recovered.json',encode(restored))
         for w in drained:worker('resume',w)
         raise

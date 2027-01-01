@@ -2,7 +2,8 @@ param([Parameter(Mandatory=$true)][string]$Installation,
       [Parameter(Mandatory=$true)][string]$ExistingHome,
       [Parameter(Mandatory=$true)][string]$Backup,
       [ValidateSet('Activate','Restore','Inspect','Drain','Resume')][string]$Mode,
-      [int]$ExpectedPid=0)
+      [int]$ExpectedPid=0,
+      [ValidatePattern('^(|[A-Fa-f0-9]{64})$')][string]$ExpectedProgramHash='')
 $ErrorActionPreference='Stop'
 $relative='research/spectate/guest-full-stage'
 $original=(Resolve-Path (Join-Path $ExistingHome $relative)).Path
@@ -13,12 +14,14 @@ $target=if($Mode -eq 'Restore'){$original}else{$stage}
 $marker=Join-Path $original 'guest-read-worker.pid'
 $previous=[int](Get-Content $marker -Raw)
 $scoped=$Mode -in 'Inspect','Drain','Resume'
+if($ExpectedProgramHash -and !$scoped){throw 'Exact program hash is valid only for scoped lifecycle'}
 $program=Join-Path $stage $scriptName
 $ownerRoute=Join-Path $Backup 'guest-launch.json'
 if($ExpectedPid -gt 0 -and $previous -ne $ExpectedPid){throw 'Guest owner changed since inspection'}
 if($scoped -and $Mode -eq 'Resume'){
  $saved=Get-Content -LiteralPath $ownerRoute -Raw|ConvertFrom-Json
- if($saved.previous -ne $previous -or $saved.programHash -ne (Get-FileHash -LiteralPath $program).Hash){throw 'Guest worker preimage changed'}
+ $required=if($ExpectedProgramHash){$ExpectedProgramHash}else{$saved.programHash}
+ if($saved.previous -ne $previous -or $required -ne (Get-FileHash -LiteralPath $program).Hash -or ($ExpectedProgramHash -and $saved.originalHash -ne (Get-FileHash -LiteralPath (Join-Path $original $scriptName)).Hash)){throw 'Guest worker preimage changed'}
  $existing=Get-CimInstance Win32_Process -Filter "Name='node.exe'"|Where-Object {$_.CommandLine -like "*$scriptName*" -and ($_.CommandLine.Replace('\','/').Contains($stage.Replace('\','/'),[StringComparison]::OrdinalIgnoreCase) -or $_.CommandLine.Replace('\','/').Contains($original.Replace('\','/'),[StringComparison]::OrdinalIgnoreCase))}
  if($existing){throw 'Guest publisher already exists'}
  $node=(Get-Command node.exe -CommandType Application|Select-Object -First 1).Source
@@ -40,7 +43,8 @@ if($flags.Count -ne 2 -or $flags[1] -ne '--approved-owner-livekit-camera' -or $f
 $reg='guest-native-source-routes.json'
 if($scoped -and !(Test-Path -LiteralPath (Join-Path $stage $reg))){throw 'No registered source route configuration'}
 if(!$scoped -and !(Test-Path (Join-Path $stage $reg))){$null=New-Item -ItemType HardLink -Path (Join-Path $stage $reg) -Target (Join-Path $original $reg)}
-if((Get-FileHash (Join-Path $stage $scriptName)).Hash -ne (Get-FileHash (Join-Path $original $scriptName)).Hash){throw 'Guest program changed'}
+$required=if($ExpectedProgramHash){$ExpectedProgramHash}else{(Get-FileHash (Join-Path $original $scriptName)).Hash}
+if((Get-FileHash (Join-Path $stage $scriptName)).Hash -ne $required){throw 'Guest program changed'}
 if($Mode -eq 'Inspect'){
  [ordered]@{pid=$previous;started=$owner.CreationDate.ToUniversalTime().Ticks.ToString();programHash=(Get-FileHash -LiteralPath $program).Hash;route='guest-read-worker';mediaChildren=$media.Count}|ConvertTo-Json -Compress
  return
@@ -71,7 +75,7 @@ if($Mode -eq 'Resume'){
 $check=Get-Process -Id $previous
 if([math]::Abs(($check.StartTime-$owner.CreationDate).TotalSeconds) -gt 2){throw 'Source process changed'}
 if($Mode -eq 'Drain'){
- [ordered]@{previous=$previous;node=$owner.ExecutablePath;flags=$flags;programHash=(Get-FileHash -LiteralPath $program).Hash}|ConvertTo-Json|Set-Content -LiteralPath $ownerRoute -Encoding utf8
+ [ordered]@{previous=$previous;node=$owner.ExecutablePath;flags=$flags;programHash=(Get-FileHash -LiteralPath $program).Hash;originalHash=(Get-FileHash -LiteralPath (Join-Path $original $scriptName)).Hash}|ConvertTo-Json|Set-Content -LiteralPath $ownerRoute -Encoding utf8
 }
 Stop-Process -InputObject $check
 if(!$check.WaitForExit(10000)){throw 'Previous publisher still active'}

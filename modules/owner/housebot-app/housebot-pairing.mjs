@@ -48,7 +48,8 @@ export function createPairAuthority({file,origin,publicOrigin=origin,publicPath=
    return null
  })}
  async function lookup(id){const db=await read();return db.grants.find(x=>x.viewerId===id&&x.owner===owner())||null}
- return {status,issue,admit,lookup,manageSensor:enrollment.manage}
+ async function listSensorViewers(){const current=owner();if(!current)throw Error('Owner unavailable');const db=await read();if(owner()!==current)throw Error('Owner changed');return db.grants.filter(x=>x.owner===current&&x.scope==='housebot-sensor').map(x=>x.viewerId)}
+ return {status,issue,admit,lookup,listSensorViewers,manageSensor:enrollment.manage}
 }
 export function startPairingLoopback(authority,{port=18784,stationIntercom=null}={}){
  const server=createServer(async(req,res)=>{

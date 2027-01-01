@@ -13,6 +13,9 @@ import {createCameraStreamProvider} from './camera-stream-live-edge.candidate.mj
 import {scopedReader,sealRead} from './real-reader.progressive-candidate.mjs';
 import {createWebmProvider} from './webm-live-edge.candidate.mjs';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createPairAuthority} from '../../housebot-app-stage/housebot-pairing.mjs';
+import {registeredCameraSnapshot} from './registered-camera-snapshot.mjs';
 import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 if(!process.argv.includes('--approved-__HB_installation_label_d0b4bbc92bb102__-real-guest-test'))throw Error('Explicit activation required');
@@ -24,6 +27,8 @@ async function request(path,data,token,device){const r=await fetch(origin+'/v1/h
 function close(){stopped=true;reader.close()}process.on('SIGINT',close);process.on('SIGTERM',close);
 while(!stopped){try{
  const desk=await loadDesk(root);if(!desk)throw Error('Owner unavailable');const peer=await post('status',{},desk.token);if(!peer.paired||!peer.code)throw Error('Owner unavailable');
+ const sensorAuthority=createPairAuthority({file:join(root,'housebot-pairing.json'),origin,owner:()=>peer.code});
+ const catalogState=process.env.TH_HOUSEBOT_STATE||fileURLToPath(new URL('../../../state/',import.meta.url));
  const runtimeConfig=process.argv.includes('--approved-owner-livekit-camera')?JSON.parse(readFileSync(join(root,'owner-livekit-camera-config.json'),'utf8')):null;
  const leaseLogAt=new Map();const leaseDiagnostic=x=>{const key=x.source+":"+x.layer,now=Date.now();if(x.reason==="lease-renewed"&&(x.elapsedMs??0)<500&&now-(leaseLogAt.get(key)||0)<10000)return;leaseLogAt.set(key,now);console.log(JSON.stringify({phase:"native-video-lease",at:now,...x}))};
  const livekit=runtimeConfig?createOwnerLiveKitRuntime({config:runtimeConfig,nativeRoutes:registry.sourceRoutes,pairedDisplay:runtimeConfig.pairedBrowserEnabled===true?{path:pairedDisplayPipe(peer.code,process.platform,root),secret:pairedDisplayBridgeSecret(desk.token)}:null,ownerRequest:(route,input)=>request(route,input,desk.token,peer.code),onDiagnostic:leaseDiagnostic}):null;
@@ -31,7 +36,8 @@ while(!stopped){try{
  const pool=createWorkPool({capacity:8,execute:async j=>{if(stopped)return;const started=Date.now(),queuedMs=Math.max(0,started-(j.expires-9000));try{if(started>=j.expires)throw Error('Job expired');const data=await (j.action==='livekit-support'?await publishingSupport(j,{livekit,resolveSource,cameraOff}):j.action==='livekit-open'||j.action==='livekit-close'?(livekit?.call(j)??Promise.reject(Error('LiveKit unavailable'))):reader.call(j)),envelope=await sealRead(data,j.recipientKey,j.challengeId);await request('owner-read-complete',{jobId:j.id,envelope},desk.token,peer.code);console.log(JSON.stringify({phase:'read-delivered',at:Date.now(),action:j.action,resource:j.resource,ciphertextBytes:envelope.ciphertext.length,queuedMs,serviceMs:Date.now()-started}))}catch{try{await request('owner-read-complete',{jobId:j.id,unavailable:true},desk.token,peer.code)}catch{}console.log(JSON.stringify({phase:'read-unavailable',at:Date.now(),action:j.action,resource:j.resource,queuedMs,serviceMs:Date.now()-started}))}}});
  try{while(!stopped){
   if(pool.free<2){await pool.changed();continue}
-  const p=await request('owner-read-poll',{},desk.token,peer.code);reader.reconcile(p.activeRealGrantIds||[]);if(livekit)await livekit.reconcile(p.activeRealGrantIds||[]);
+  let cameraSnapshot;try{cameraSnapshot=await registeredCameraSnapshot({state:catalogState,listSensorViewers:sensorAuthority.listSensorViewers})}catch{}
+  const p=await request('owner-read-poll',cameraSnapshot===undefined?{}:{registeredCameras:cameraSnapshot},desk.token,peer.code);reader.reconcile(p.activeRealGrantIds||[]);if(livekit)await livekit.reconcile(p.activeRealGrantIds||[]);
   if(Date.now()-lastLog>30000){lastLog=Date.now();console.log(JSON.stringify({phase:'owner-poll-ready',at:lastLog,activeGrants:(p.activeRealGrantIds||[]).length,inFlight:pool.size}));}
   for(const j of p.jobs||[])pool.dispatch(j);
  }}finally{await pool.drained();if(livekit)await livekit.shutdown()}
