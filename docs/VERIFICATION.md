@@ -31,6 +31,8 @@ In the new proof folder run `node tests/clean-install.mjs`. The proof export int
 
 The Station camera pack regression uses generated native-aspect video only. Run `node tests/station-camera-packing.mjs` for the BRIC slicing and gravity contracts; run `node tests/station-camera-pack-ui.mjs` with the optional QA browser environment for decoded layout, missing-feed compaction, outer gutter and no intertile gap.
 
+The Station direct-only pose and sampled-frame display contracts run with generated evidence in the ordinary test suite. Run `node tests/station-visible-frame-ui.mjs` for pixel-level source-edge checks through portrait/landscape, held-frame changes, and `node tests/station-date-comma-ui.mjs` for locale punctuation and header geometry. Run `node tests/station-stable-camera-ui.mjs` for stable stale/live/reload geometry and `node tests/station-header-ui.mjs` for the full-view gutter, radius and heading. Cursor and weather fixture runs during ordinary tests. These fixtures never open a physical camera.
+
 For UI checks install Playwright Core and Chromium in a separate QA environment or use existing tools. Set `PLAYWRIGHT_MODULE` to the Playwright Core module entry file and `CHROMIUM_PATH` to the executable. If Playwright Core resolves normally and knows its Chromium build, omit these. Set `SCREENSHOTS` to a separate review directory. Run `node tests/ui.mjs`, `node tests/media.mjs` and `node tests/review.mjs`. The first two assert behavior. The last captures fresh states for visual review. The optional native test `python -B tests/clock_replay.py` needs PyAV, NumPy and FFmpeg on the host. It uses generated input.
 
 ## Earlier standalone and migration checks

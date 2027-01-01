@@ -1,0 +1,8 @@
+import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+const s=readFileSync(new URL('../modules/station/experimental/station-housebot.mjs',import.meta.url),'utf8');
+const aspect=Function(s.slice(s.indexOf('function cameraFrameAspect'),s.indexOf('function layoutCameraArea'))+';return cameraFrameAspect')();
+const fallback=Function(s.slice(s.indexOf('const feedIsFresh='),s.indexOf('function newCameraCard'))+';function clearNativeOverlay(c){c.overlay.hidden=true};function clearObjectSegmentation(){};function scheduleCameraLayout(){};function drawNativePoseState(){};function lensPoseReady(){return false};'+s.slice(s.indexOf('function paintFallbackOverlay'),s.indexOf('function stopPoseStream'))+';return paintFallbackOverlay')();
+const external={external:true,video:{hidden:true,videoWidth:0,videoHeight:0},img:{hidden:false,naturalWidth:720,naturalHeight:1280},freeze:{hidden:true,width:640,height:360},overlay:{hidden:false},observedAt:new Date().toISOString(),feedAspect:720/1280};
+fallback(external);assert.equal(external.img.hidden,false);assert.equal(external.overlay.hidden,true);external.observedAt=new Date(Date.now()-5000).toISOString();external.img.hidden=false;fallback(external);assert.equal(external.img.hidden,true);
+const held={external:false,video:{hidden:true,videoWidth:0,videoHeight:0},img:{hidden:true,naturalWidth:0,naturalHeight:0},freeze:{hidden:false,width:640,height:360},feedAspect:9/16};assert.equal(aspect(held),16/9);held.freeze.hidden=true;held.video={hidden:false,videoWidth:720,videoHeight:1280};assert.equal(aspect(held),9/16);
+console.log('Fresh sampled image retained, stale sample hidden, actual held-frame aspect respected, decoded transition preserved; no independent 2D overlay.');

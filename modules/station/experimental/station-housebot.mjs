@@ -184,7 +184,7 @@ function drawProvisionalRoomPlanes(s,d,project){
 const directLinks=[[0,1],[0,2],[0,3],[3,4],[4,5],[2,6],[6,7],[7,8],[0,9],[9,10],[10,11],[2,12],[12,13],[13,14]];
 function drawDirectPoseHypotheses(s,d,project){
  for(const p of d.directPoseHypotheses||[]){
-  if(!p.provisional||!Array.isArray(p.joints)||p.joints.length!==15||Date.now()-Date.parse(p.observedAt)>1500)continue;
+  if(p.cameraOverlayEligible!==true||p.officialImageOverlayEligible!==true||p.provisional!==true||!Array.isArray(p.joints)||p.joints.length!==15||Date.now()-Date.parse(p.observedAt)>1500||Date.parse(p.observedAt)-Date.now()>500)continue;
   const coords=p.joints.map(project),g=svg('g',{class:'hb-direct-pose-hypothesis','aria-label':'Direct 3D pose hypothesis; camera exposure timing unverified','data-confidence':p.confidence});
   for(const [a,b] of directLinks){if(!coords[a]||!coords[b])continue;const [x1,y1]=coords[a],[x2,y2]=coords[b];g.append(svg('line',{x1,y1,x2,y2,stroke:'#000','stroke-width':4,'stroke-linecap':'round'}));g.append(svg('line',{x1,y1,x2,y2,stroke:'#6faaff','stroke-width':2,'stroke-dasharray':'4 2','stroke-linecap':'round'}))}
   for(const v of coords)if(v)g.append(svg('circle',{cx:v[0],cy:v[1],r:2,fill:'#6faaff',stroke:'#000','stroke-width':1}));
@@ -309,7 +309,7 @@ function paintSplatOverlay(target,d,viewer,stats,w,h){
  const measured=stats.geometryMode==='measured-only',span=measured?viewer.viewState().baseRadius*2:Math.max(...stats.bounds.max.map((v,i)=>v-stats.bounds.min[i]))
  if(d.room)drawProvisionalRoomPlanes(s,d,project);
  if(d.room)for(const cam of (d.mapCameras||d.cameras||[]).filter(c=>validVec(c.position)))drawCamera(s,cam,d.room,project,Math.max(.1,span*.095),true)
- if(d.room){drawSourceProjections(s,d,project);drawMotionMarkers(s,d,project);drawDirectPoseHypotheses(s,d,project)}
+ if(d.room){drawMotionMarkers(s,d,project);drawDirectPoseHypotheses(s,d,project)}
  drawSpatialPins(s,d,project)
  for(const child of [...target.children])if(child!==splatFrame&&!child.classList.contains('glimmer-console')&&!child.classList.contains('hb-cloud-console'))child.remove()
  splatFrame.title=measured?'Local measured room reconstruction':'Local Gaussian reconstruction of the measured room';splatFrame.classList.add('hb-splat-ready');target.append(s);q(target.id==='hb-mini-scene'?'hb-mini-caption':'hb-scene-caption').textContent=(measured?'Measured room · '+stats.measuredFaces.toLocaleString()+' measured triangles':(stats.geometryMode==='measured-hybrid'?'Provisional measured geometry + Gaussian appearance':'Provisional Gaussian reconstruction')+' · '+stats.splats.toLocaleString()+' measured splats')+' · '+(stats.cutaway?'display-only cutaway · ':'')+'Unobserved areas remain incomplete · live camera axes and inferred positions use the same 3D camera'
@@ -357,7 +357,7 @@ function scene(target,d,compact){
 
   drawProvisionalRoomPlanes(s,d,project)
   for(const cam of cameras)drawCamera(s,cam,d.room,project,directionLength)
-  drawTracks(s,d,project)
+  drawDirectPoseHypotheses(s,d,project)
   drawSpatialPins(s,d,project)
  }else{
   const rows=d.pose2d||[],width=590/Math.max(rows.length,1)
@@ -365,7 +365,7 @@ function scene(target,d,compact){
    const fw=Math.min(w,h*aspect),fh=fw/aspect,ox=left+(w-fw)/2,oy=top+(h-fh)/2
    s.append(svg('rect',{x:ox,y:oy,width:fw,height:fh,rx:6,class:'hb-camera-frame'}))
    const label=svg('text',{x:left+5,y:26,class:'hb-svg-label'});label.textContent=row.source+(row.stale?' / stale':' / camera coordinates');s.append(label)
-   for(const p of row.poses||[])skeleton(s,p,l=>l&&((l.visibility??1)>.2)?[ox+l.x*fw,oy+l.y*fh]:null)
+   // No independent camera skeleton when the common 3D hypothesis is unavailable.
    if(!row.poses?.length){const t=svg('text',{x:left+w/2,y:hintY(),class:'hb-svg-label','text-anchor':'middle'});t.textContent=row.stale?'No fresh pose':'No person detected';s.append(t)}
   })
   if(!rows.length){const t=svg('text',{x:320,y:175,'text-anchor':'middle',class:'hb-svg-label'});t.textContent='Waiting for sensor observations';s.append(t)}
@@ -470,8 +470,9 @@ function cameraFramePresentable(card){
 }
 let cameraPackFrame=0,cameraPackObserver=null,cameraPackKey=''
 function cameraFrameAspect(card){
- const v=card.video,i=card.img
- const decoded=!v.hidden&&v.videoWidth>0&&v.videoHeight>0?v.videoWidth/v.videoHeight:!i.hidden&&i.naturalWidth>0&&i.naturalHeight>0?i.naturalWidth/i.naturalHeight:card.feedAspect
+ const v=card.video,i=card.img,f=card.freeze
+ // During an authorized held-frame transition, use the frame actually displayed.
+ const decoded=!f.hidden&&f.width>0&&f.height>0?f.width/f.height:!v.hidden&&v.videoWidth>0&&v.videoHeight>0?v.videoWidth/v.videoHeight:!i.hidden&&i.naturalWidth>0&&i.naturalHeight>0?i.naturalWidth/i.naturalHeight:card.sourceStatus!=='live'&&card.lastAspect?card.lastAspect:card.feedAspect
  if(Number.isFinite(decoded)&&decoded>0)card.lastAspect=decoded
  return card.lastAspect||1 // neutral placeholder only until actual dimensions are observed
 }
@@ -485,8 +486,8 @@ function layoutCameraArea(){
  const height=(matchMedia('(max-width:900px)').matches?limit:Math.min(limit,side.getBoundingClientRect().height))-gutter
  if(!(width>0&&height>0))return
  const cards=[...cameraCards.values()].filter(c=>c.card.isConnected)
- const aspects=cards.map(cameraFrameAspect),visible=cards.map(cameraFramePresentable)
- const key=JSON.stringify([width,height,cards.map(c=>c.id),aspects,visible])
+ const aspects=cards.map(cameraFrameAspect),visible=cards.map(()=>true)
+ const key=JSON.stringify([width,height,cards.map(c=>c.id),aspects])
  if(key===cameraPackKey)return
  cameraPackKey=key
  const packed=compactCameraFrames(packCameraFrames(aspects,width,height,0).frames,visible,0),corners=cameraMosaicCorners(packed.frames,visible)
@@ -548,12 +549,13 @@ export function projectedCameraState(p,source,now){
 export function directCameraStates(hypotheses,source,now=Date.now()){
  return (hypotheses||[]).filter(p=>p.cameraOverlayEligible===true&&p.officialImageOverlayEligible===true&&p.provisional===true&&now-Date.parse(p.observedAt)<=1500&&Date.parse(p.observedAt)-now<=500).map(p=>projectedCameraState(p,source,now)).filter(Boolean);
 }
-function drawNativePoseState(card,shown,frameWidth=card.video.videoWidth,frameHeight=card.video.videoHeight,personMasks=null){
+function drawNativePoseState(card,shown,frameWidth=card.video.videoWidth,frameHeight=card.video.videoHeight,personMasks=null,maskStates=[]){
+ shown=shown.filter(x=>x.item.direct)
  const overlay=card.overlay,r=card.preview.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=r.width,h=r.height
- overlay.dataset.geometry=shown.some(x=>x.item.direct)?'joint-multiview-provisional':'independent-2d';overlay.dataset.held=String(shown.filter(x=>x.held).length);overlay.dataset.live=String(shown.filter(x=>!x.held).length)
+ overlay.dataset.geometry=shown.length?'joint-multiview-provisional':'none';overlay.dataset.held=String(shown.filter(x=>x.held).length);overlay.dataset.live=String(shown.filter(x=>!x.held).length)
  overlay.dataset.poseState=shown.length?(shown.some(x=>x.held)?shown.some(x=>!x.held)?'mixed':'held':'live'):'none'
  overlay.dataset.evidenceAgeMs=shown.length?String(Math.round(Math.max(...shown.map(x=>x.ageMs)))):''
- if(!shown.length||!w||!h||!frameWidth||!frameHeight){clearNativeOverlay(card);return}
+ if((!shown.length&&(!personMasks||!maskStates.length))||!w||!h||!frameWidth||!frameHeight){clearNativeOverlay(card);return}
  if(overlay.width!==Math.round(w*dpr)||overlay.height!==Math.round(h*dpr)){overlay.width=Math.round(w*dpr);overlay.height=Math.round(h*dpr)}
  overlay.hidden=false;const ctx=overlay.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h)
  const scale=Math.min(w/frameWidth,h/frameHeight),vw=frameWidth*scale,vh=frameHeight*scale,ox=(w-vw)/2,oy=(h-vh)/2
@@ -561,14 +563,14 @@ function drawNativePoseState(card,shown,frameWidth=card.video.videoWidth,frameHe
  let silhouettes=0
  if(!card.video.hidden&&personMasks&&personMasks.nativeFrameWidth*frameHeight===personMasks.nativeFrameHeight*frameWidth){
   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.globalAlpha=1
-  for(const state of shown){
+  for(const state of maskStates){
    const item=state.item
    if(state.held||item.version!==personMasks.feedVersion||item.stamp!==Date.parse(personMasks.observedAt))continue
    const c=personMaskCanvas(card,personMasks,item.personIndex);if(!c)continue
    ctx.drawImage(c,ox,oy,vw,vh);silhouettes++
   }
  }else card.personMaskCache=null
- overlay.dataset.silhouettes=String(silhouettes)
+ overlay.dataset.silhouettes=String(silhouettes);if(!shown.length&&!silhouettes){clearNativeOverlay(card);return}
  ctx.strokeStyle='#67a5ff';ctx.lineWidth=1.5;ctx.lineCap='round';ctx.fillStyle='#67a5ff'
  for(const state of shown){
   const p=state.item.pose;ctx.globalAlpha=state.held ? .72 : 1
@@ -792,7 +794,7 @@ function paintNativeOverlay(card,meta){
   card.overlay.dataset.delta=String(delta);card.overlay.dataset.good=String(exactCount);card.overlay.dataset.reason=reason;card.overlay.dataset.exactReason=exactReason
   card.overlay.dataset.delayedMatches=String(shown.filter(x=>x.held).length)
   card.overlayMatch={delta,poses:shown.length}
-  const shared=directCameraStates(card.directPoseHypotheses,card.id,now);drawNativePoseState(card,shared.length?shared:shown,card.video.videoWidth,card.video.videoHeight,shared.length?null:f?.personMasks)
+  const shared=directCameraStates(card.directPoseHypotheses,card.id,now);drawNativePoseState(card,shared,card.video.videoWidth,card.video.videoHeight,f?.personMasks,shown)
  }
  // Numeric-only actual Station browser telemetry. No media, history, or requests.
  export class PresentationRate {
@@ -843,6 +845,10 @@ function nativeFrameStats(card,now,m,work){
  }
 function paintFallbackOverlay(card){
  if(!card.video.hidden)return
+ // The external JPEG is already an actual sampled frame. The legacy native
+ // pose-on-black fallback must not conceal it on subsequent status/pose ticks.
+ // Keep the existing exact sample-expiry rule; no independent 2D overlay.
+ if(card.external){card.img.hidden=!feedIsFresh(card.observedAt);clearNativeOverlay(card);clearObjectSegmentation(card);scheduleCameraLayout();return}
  if(card.rtmpSource||card.inactiveHold||card.lensAwaitEpoch){drawNativePoseState(card,[],1920,1080);clearObjectSegmentation(card);return}
  clearObjectSegmentation(card);card.img.hidden=true
  const now=Date.now(),f=card.overlayMeta||card.fallbackMeta||card.feedMeta
@@ -856,7 +862,7 @@ function paintFallbackOverlay(card){
   const p=(f?.poseLandmarks||[]).map(pose=>({pose,bounds:poseBounds(pose),stamp:Date.parse(f.observedAt)})).filter(x=>x.bounds)
   shown=hold.update(p,now)
  }
- const shared=directCameraStates(card.directPoseHypotheses,card.id,now);drawNativePoseState(card,shared.length?shared:shown,f?.width||1920,f?.height||1080)
+ const shared=directCameraStates(card.directPoseHypotheses,card.id,now);drawNativePoseState(card,shared,f?.width||1920,f?.height||1080)
  card.overlay.dataset.mode='pose-only'
 }
 function stopPoseStream(card){card.poseStream?.close();card.poseStream=null;card.overlayMeta=null;card.personMaskCache=null;card.archProjection=null;card.archObservedAt=null;card.segmentMeta=null;card.staticMasks?.clear();card.nativeLuma=null;clearObjectSegmentation(card);card.fallbackHold?.reset();card.lastFallbackVersion=null}
@@ -1067,7 +1073,7 @@ function render(){
  q('hb-scene-caption').textContent=dense?('Provisional two-view dense depth reconstruction · '+dense.points.length.toLocaleString()+' colored points · '+dense.faces.length.toLocaleString()+' observed adjacent-depth triangles · Visibility envelope is not a surveyed boundary · '+(d.trackedPositions?.length?d.trackedPositions.length+' provisional tracked position'+(d.trackedPositions.length===1?'':'s'):'No current estimated position')+' · Unscaled room coordinates'):d.room?.visibilityEnvelope?('Observed line-of-sight envelope · '+(d.room.visibilityEnvelope.rayViews??'Measured')+' walkthrough views / '+(d.room.visibilityEnvelope.landmarks??'measured')+' landmarks · Not a surveyed room boundary · '+(d.trackedPositions?.length?d.trackedPositions.length+' provisional tracked position'+(d.trackedPositions.length===1?'':'s'):'No current estimated position')+' · Unscaled reconstruction; arrows indicate camera direction'):d.room?.floor?((d.room.walls?.length?d.room.walls.length+' provisional observed vertical surfaces (may include furniture) · ':'')+'Reconstructed COLMAP cloud ('+d.room.points.length+' reference landmarks) · Observed floor footprint · '+(d.room.floor.observedPoints??'Measured')+' floor points · '+(d.trackedPositions?.length?d.trackedPositions.length+' provisional tracked '+(d.trackedPositions.length===1?'position':'positions')+(d.trackedPositions.some(t=>t.rigPose)?' · Inferred monocular joints'+(d.trackedPositions.every(t=>t.rigPose?.roomUnitsPerMeter||d.room.roomUnitsPerMeter)?'':' (display scale)'):''):'No current estimated position')+' · '+(d.room.units||'Scale not calibrated')+(registered?' · Camera arrows = optical axis (not field of view)':'')):d.room?((d.room.coordinateFrame||'Reconstruction coordinate frame')+' · '+(d.room.units||'Scale not calibrated')+(d.poses3d.length?' · 3D tracked pose':' · No verified live 3D pose')):'Actual independent 2D pose estimates; not world locations.'
  const roomTarget=activeRoomTarget();if(roomTarget)splatRoom(roomTarget,d);else if(document.documentElement.dataset.crtSuspended==='true'||document.querySelector('.body-grid').hidden)releaseSplat()
  if(!full.hidden){
-  renderOccupancy(d);
+  
   renderCameraCards(d);if(!restoredHouseScroll){restoredHouseScroll=true;requestAnimationFrame(()=>{try{full.scrollTop=Math.max(0,Number(localStorage.getItem(houseScrollKey))||0)}catch{}})}
   const occ=d.occupancy,raw=d.cameras.map(c=>c.id+' '+(c.feed?.detections??c.persons??'–')).join(' / ');q('hb-sensing-count').textContent=(occ?'Confirmed tracks '+occ.confirmedPeople:'Confirmed tracks unavailable')+(raw?' · Raw detections '+raw:'')
   // Learning remains hidden while sensing is being validated.

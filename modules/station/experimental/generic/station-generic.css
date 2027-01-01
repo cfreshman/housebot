@@ -223,3 +223,13 @@ body.station-generic .generic-right-stack .generic-pace #pace-data{flex:1 1 0;ju
 /* The date and time share the same visual scale. */
 body.station-generic .generic-clock small{font:inherit;color:var(--ink)}
 @media(max-width:620px){body.station-generic .generic-clock{font-size:clamp(16px,4.6vw,24px);gap:7px}}
+
+/* Common Station exterior bento rhythm; only inner mosaic corners are concentric. */
+body.station-generic{--station-panel-radius:12px;--station-panel-gap:clamp(10px,1.2vw,14px)}
+body.station-generic .station,body.station-generic .generic-dashboard,body.station-generic #station-housebot-view{gap:var(--station-panel-gap)}
+body.station-generic .generic-dashboard{align-content:start}
+body.station-generic .generic-header,body.station-generic .generic-dashboard>.bento,body.station-generic .generic-sidebar>.bento,body.station-generic .generic-settings,body.station-generic #station-housebot-view .hb-main{border-radius:var(--station-panel-radius)}
+body.station-generic #station-housebot-view .hb-sensing{--hb-camera-outer-radius:var(--station-panel-radius)}
+
+/* Generic Station uses its shared flex gap; do not double it with legacy header margin. */
+body.station-generic .station .generic-header{margin-bottom:0}
