@@ -7,9 +7,56 @@ from pathlib import Path
 import numpy as np
 from aec_realtime import ReferenceBuffer,ROOT,FRAME,RATE
 from aec_stream_resample_candidate import CausalPCM16
-from aec_reference_block_clock_candidate import ReferenceBlockClock
+from aec_reference_block_clock_candidate import ReferenceBlockClock,local_qpc_wall_anchor
 PACKET=struct.Struct("<QQII")
-EXE=ROOT/"work"/"WindowsPlaybackReference-parent-lease-candidate"/"bin"/"Release"/"net9.0"/"WindowsPlaybackReference.exe"
+IDLE_RENDER=0x80000000;IDLE_REVOKE=0x80000001
+class RenderIdleWitness:
+    """Typed native idle observations, never PCM or a native sample anchor."""
+    def __init__(self):self.lock=threading.Lock();self.changed=threading.Condition(self.lock);self.serial=0;self.span=None;self.counts={};self.last_check={}
+    def revoke(self):
+        with self.changed:self.span=None;self.serial+=1;self.changed.notify_all()
+    def observe(self,start100ns,end100ns):
+        now=time.perf_counter_ns();start=start100ns*100;end=end100ns*100
+        if not 0<start<=end<=now or now-end>500_000_000:
+            self.revoke();return
+        with self.changed:self.span=(start,end);self.serial+=1;self.changed.notify_all()
+    def _result(self,reason,**numeric):
+        with self.lock:
+            self.counts[reason]=self.counts.get(reason,0)+1
+            self.last_check={"reason":reason,**numeric}
+        return reason=="covered"
+    def diagnostic(self):
+        with self.lock:return {"counts":dict(self.counts),"last":dict(self.last_check)}
+    def wait_for_frame(self,frame_end_utc_ms,deadline_ns,allowed):
+        """Wait only for the next real observation of this same captured frame."""
+        while allowed():
+            with self.lock:seen=self.serial
+            if self.covers(frame_end_utc_ms):return bool(allowed())
+            with self.changed:
+                if self.last_check.get("reason")!="frame-after-witness":return False
+                remaining=(deadline_ns-time.perf_counter_ns())/1e9
+                if remaining<=0:return False
+                if self.serial==seen:self.changed.wait(remaining)
+        return False
+    def covers(self,frame_end_utc_ms):
+        if not isinstance(frame_end_utc_ms,(int,float)) or not np.isfinite(frame_end_utc_ms):return self._result("capture-time-unavailable")
+        with self.lock:span=self.span
+        if span is None:return self._result("native-idle-unavailable")
+        start,end=span
+        age=round((time.perf_counter_ns()-end)/1e6,3)
+        span_ms=round((end-start)/1e6,3)
+        if age>500:return self._result("heartbeat-stale",ageMs=age,spanMs=span_ms)
+        anchor=local_qpc_wall_anchor()
+        lo=anchor.to_utc_ms(start,"same-box-qpc");hi=anchor.to_utc_ms(end,"same-box-qpc")
+        if lo is None or hi is None:return self._result("clock-unavailable",ageMs=age,spanMs=span_ms)
+        metrics={"ageMs":age,"spanMs":span_ms,"framePastStartMs":round(frame_end_utc_ms-lo,3),"frameAfterEndMs":round(frame_end_utc_ms-hi,3),"clockUncertaintyMs":round(anchor.uncertaintyMs,3)}
+        if lo+anchor.uncertaintyMs>frame_end_utc_ms-2000:return self._result("idle-history-short",**metrics)
+        if frame_end_utc_ms>hi-anchor.uncertaintyMs:return self._result("frame-after-witness",**metrics)
+        return self._result("covered",**metrics)
+
+LEGACY_EXE=ROOT/"work"/"WindowsPlaybackReference-parent-lease-candidate"/"bin"/"Release"/"net9.0"/"WindowsPlaybackReference.exe"
+IDLE_EXE=ROOT/"work"/"WindowsPlaybackReference-idle-v1"/"bin"/"Release"/"net9.0"/"WindowsPlaybackReference.exe"
+EXE=IDLE_EXE if IDLE_EXE.is_file() else LEGACY_EXE
 
 def validate_header(h,uid):
     if not isinstance(h,dict) or h.get("type")!="physical-playback-pcm" or h.get("source")!="wasapi-loopback" or h.get("format")!="f32le":
@@ -59,7 +106,7 @@ class ChannelReference(ReferenceBuffer):
         self.stage="starting";self.failure=None;self.verified=False
         self.received_frames_total=0;self.nonzero_frames_total=0;self.last_nonzero=0.
         self.referenceAnchor=None;self.sourceDevicePositionFrames=None;self.sourceQpcPosition100ns=None;self.sourceFlags=None
-        self.alignment_method="multiband";self.adaptive_lead=True
+        self.alignment_method="multiband";self.adaptive_lead=True;self.idle_witness=RenderIdleWitness()
     def metadata(self):
         a=self.referenceAnchor;valid=a is not None and a[0]==self.generation
         return {"referenceEndQpcNs":a[2] if valid else None,"referenceEndSampleIndex":a[1] if valid else None,"referenceAnchorGeneration":a[0] if valid else None,"sourceId":self.sourceId,"endpointUid":self.endpointUid,"channel":self.channel,
@@ -83,7 +130,7 @@ class PhysicalEndpointReference:
     def _stage(self,stage,failure=None):
         for r in self.refs.values():r.stage=stage;r.failure=failure
     def _reset(self):
-        for r in self.refs.values():r.discontinuity();r.verified=False
+        for r in self.refs.values():r.discontinuity();r.verified=False;r.idle_witness.revoke()
     def _run(self):
         while not self.closed:
             try:
@@ -98,6 +145,13 @@ class PhysicalEndpointReference:
                     b=read_exact(p.stdout,PACKET.size)
                     if b is None:break
                     device_pos,qpc,n,flags=PACKET.unpack(b)
+                    if n==0 and flags==IDLE_RENDER and h.get("idleControlProtocol")=="wasapi-render-idle-qpc-v1":
+                        for r in self.refs.values():r.idle_witness.observe(device_pos,qpc)
+                        continue
+                    if n==0 and flags==IDLE_REVOKE and h.get("idleControlProtocol")=="wasapi-render-idle-qpc-v1":
+                        for r in self.refs.values():r.idle_witness.revoke()
+                        continue
+                    for r in self.refs.values():r.idle_witness.revoke()
                     if not 0<n<=2*rate:raise ValueError("invalid native packet count")
                     b=read_exact(p.stdout,4*n*channels)
                     if b is None:raise ValueError("truncated native PCM packet")

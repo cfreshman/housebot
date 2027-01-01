@@ -1,5 +1,5 @@
 import {readFileSync,lstatSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHash} from 'node:crypto'
 import {join} from 'node:path'
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s)
 export const preferencePath=root=>join(root,'jarvis-enabled.json')
@@ -24,6 +24,17 @@ export function setPreference(root,enabled,device){
  writeFileSync(tmp,JSON.stringify(next)+'\n',{encoding:'utf8',mode:0o600,flag:'wx'})
  try{renameSync(tmp,path)}catch(error){try{unlinkSync(tmp)}catch{}throw error}
  return enabled?next:null
+}
+// Explicit local maintenance of the already-enabled current-owner wake lease.
+export function refreshCurrentPreference(root,device,expectedHash){
+ const path=preferencePath(root),digest=b=>createHash('sha256').update(b).digest('hex')
+ if(typeof expectedHash!=='string'||!/^[0-9a-f]{64}$/.test(expectedHash))throw Error('Exact current wake preference required')
+ const prior=preference(root)
+ if(!prior||prior.device!==device||digest(readFileSync(path))!==expectedHash)throw Error('Current enabled owner wake preference changed')
+ const next={...prior,lease:randomUUID()},tmp=path+'.'+randomUUID()+'.tmp'
+ writeFileSync(tmp,JSON.stringify(next)+'\n',{encoding:'utf8',mode:0o600,flag:'wx'})
+ try{if(digest(readFileSync(path))!==expectedHash)throw Error('Wake preference changed before refresh');renameSync(tmp,path)}catch(error){try{unlinkSync(tmp)}catch{}throw error}
+ return next
 }
 export function nativeVoiceMessage(body,request,now=Date.now()){
  if(!uuid(request)||typeof body!=='string'||!body.trim()||body.length>8000)throw Error('Invalid PC voice message.')

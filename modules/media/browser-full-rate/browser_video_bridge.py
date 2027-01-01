@@ -51,7 +51,7 @@ class BrowserVideoBridge:
         op=m.get('type');src=m.get('sourceId');allowed=src in self.config.get('dualCameraTrialIds',[]) and self.authorize(viewer,src)
         if op=='video-capabilities':
             ready=allowed and self.controller.ready()
-            return {'ok':True,'type':'video-capabilities','sourceId':src,'webRtcVideo':bool(ready),'mode':'encoded-plus-jpeg' if ready else 'sampled-only',**camera_profile(self.config,src)}
+            return {'ok':True,'type':'video-capabilities','sourceId':src,'webRtcVideo':bool(ready),'encodedEnrolled':bool(allowed and self.config.get('enabled') is True),'mode':'encoded-plus-jpeg' if ready else 'sampled-only',**camera_profile(self.config,src)}
         if op=='video-offer' and not allowed:raise ValueError('Source not enrolled in current encoded-camera trial')
         return self.controller.execute(viewer,m,body)
     def sync_source(self,src,record):
@@ -84,7 +84,9 @@ class BrowserVideoBridge:
         for s in sessions:
             active[s.source]=s.epoch
             def update(s=s):
-                r=s.decoder.receipt();record=self.cameras.encoded(s.source,s.epoch,s.path,r);self.sync_source(s.source,record)
+                r=s.decoder.receipt();stats=s.sender_stats
+                if stats and 0<=time.time_ns()/1e6-stats['receivedAtMs']+stats.get('collectionAgeMs',0)<=5000:r={**r,'senderStats':stats}
+                record=self.cameras.encoded(s.source,s.epoch,s.path,r);self.sync_source(s.source,record)
             attempt(s.source,update)
         for src,epoch in list(self.activeEpochs.items()):
             if src not in active:

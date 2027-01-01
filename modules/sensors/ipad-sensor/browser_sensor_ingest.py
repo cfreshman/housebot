@@ -420,15 +420,39 @@ class Ingest:
         self.projection_stop.set();self.projection_wake.set();self.projection_thread.join(timeout=2)
         if self.video:self.video.close()
         self.outbox.close();self.d.close()
-def main():
-    state=Path(sys.argv[1]);engine=Ingest(state);threading.Thread(target=engine.migrate,daemon=True).start()
-    print(json.dumps({"type":"worker-ready","version":1},separators=(",",":")),flush=True)
-    for line in sys.stdin.buffer:
+MEDIA_CONTROL_OPERATIONS=frozenset(('video-capabilities','video-offer','video-status','video-stop','read-video-capabilities','read-video-offer','read-video-status','read-video-stop','surface-render-receipt'))
+def run_worker_protocol(engine,lines,reply):
+    # Only one active media request; ordered ingest remains independently served.
+    lock=threading.Lock();media_busy=threading.Lock()
+    def send(req,result):
+        with lock:reply({'id':req['id'],'lane':req['lane'],'reply':result})
+    def process(req,body,media=False):
+        try:
+            result=engine._execute(req['viewerId'],req['meta'],body) if media else engine.execute(req['viewerId'],req['meta'],body)
+        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as e:result={'ok':False,'error':str(e)[:160]}
+        except Exception:
+            if not media:raise
+            result={'ok':False,'error':'Sensor media control unavailable'}
+        if media:media_busy.release()
+        send(req,result)
+    for line in lines:
+        req=None
         try:
             if len(line)>1_400_000:raise ValueError('Request too large')
-            req=json.loads(line);body=base64.b64decode(req.get('body',''),validate=True);reply=engine.execute(req['viewerId'],req['meta'],body)
-        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as e:reply={'ok':False,'error':str(e)[:160]}
-        print(json.dumps(reply,separators=(',',':')),flush=True)
+            req=json.loads(line);body=base64.b64decode(req.get('body',''),validate=True)
+            if type(req.get('id')) is not int or req['id']<1 or req.get('lane') not in ('media','ingest') or not isinstance(req.get('meta'),dict):raise ValueError('Invalid worker request')
+            if (req['lane']=='media')!=(req['meta'].get('type') in MEDIA_CONTROL_OPERATIONS):raise ValueError('Invalid worker lane')
+            if req['lane']=='media':
+                if not media_busy.acquire(blocking=False):send(req,{'ok':False,'error':'Media control busy'});continue
+                threading.Thread(target=process,args=(req,body,True),daemon=True,name='browser-media-control').start()
+            else:process(req,body)
+        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as e:
+            if isinstance(req,dict) and 'id' in req and 'lane' in req:send(req,{'ok':False,'error':str(e)[:160]})
+            else:raise
+def main():
+    state=Path(sys.argv[1]);engine=Ingest(state);threading.Thread(target=engine.migrate,daemon=True).start()
+    print(json.dumps({"type":"worker-ready","version":2},separators=(",",":")),flush=True)
+    run_worker_protocol(engine,sys.stdin.buffer,lambda result:print(json.dumps(result,separators=(',',':')),flush=True))
 if __name__=='__main__':main()
 
 

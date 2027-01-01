@@ -21,6 +21,20 @@ export function encodedVideoReceipt(stats){const inbound=stats?.inboundVideo;ret
 export function cameraTransport(capabilities){
  return capabilities?.webRtcVideo===true?'webrtc':'sampled-jpeg';
 }
+// Standard outbound RTP and selected ICE pair numeric statistics; no addresses, identifiers or media.
+export async function videoSenderStats(peer,track,sender,{maxBitrate,maxFramerate}={}){
+ const out={basis:'browser-sender-getStats',track:{},source:{},outbound:{},network:{},requested:{}};const number=(obj,key,target)=>{const v=obj?.[key];if(Number.isFinite(v)&&v>=0)target[key]=v};
+ const settings=track.getSettings?.()||{};for(const k of ['width','height','frameRate'])number(settings,k,out.track);
+ number({maxBitrate},'maxBitrate',out.requested);number({maxFramerate},'maxFramerate',out.requested);
+ try{const stats=await peer.getStats();let selected=null,video=null;
+ for(const s of stats.values()){if(s.type==='outbound-rtp'&&(s.kind==='video'||s.mediaType==='video')&&(!video||(s.framesEncoded||0)>(video.framesEncoded||0)))video=s;if(s.type==='transport'&&s.selectedCandidatePairId)selected=s.selectedCandidatePairId}
+ if(video){for(const k of ['frameWidth','frameHeight','framesEncoded','framesSent','framesPerSecond','bytesSent','packetsSent','totalEncodeTime','timestamp','targetBitrate','framesDropped','framesDiscardedOnSend','qualityLimitationResolutionChanges','keyFramesEncoded','retransmittedPacketsSent'])number(video,k,out.outbound);if(['none','cpu','bandwidth','other'].includes(video.qualityLimitationReason))out.outbound.qualityLimitationReason=video.qualityLimitationReason;
+ const source=stats.get(video.mediaSourceId);if(source?.type==='media-source'&&source.kind==='video')for(const k of ['width','height','frames','framesPerSecond','timestamp'])number(source,k,out.source);
+ const remote=stats.get(video.remoteId);if(remote?.type==='remote-inbound-rtp')for(const k of ['packetsLost','fractionLost','roundTripTime','jitter'])number(remote,k,out.network);
+ }
+ if(selected){const pair=stats.get(selected);number(pair,'availableOutgoingBitrate',out.outbound);number(pair,'currentRoundTripTime',out.outbound)}
+ }catch{}return out
+}
 export async function openVideoPublisher({track,sourceId,epoch,signal,makePeer=cfg=>new RTCPeerConnection(cfg),iceTimeout=5000,encodedOnly=false,maxBitrate=800000,maxFramerate=30}){
  if(track?.kind!=='video'||track.readyState!=='live'||!sourceId||!epoch||typeof signal!=='function')throw Error('A live, consented camera and registered source are required');
  // No third-party STUN/TURN is inferred. Only receiver-provided ICE may be used after approval.
@@ -38,7 +52,11 @@ export async function openVideoPublisher({track,sourceId,epoch,signal,makePeer=c
   if(answer?.ok!==true||answer.sourceId!==sourceId||answer.epoch!==epoch||answer.type!=='video-answer'||typeof answer.sdp!=='string')throw Error('Mismatched or unavailable video receiver');
   await peer.setRemoteDescription({type:'answer',sdp:answer.sdp});
   // The peer object is not a delivery confirmation. Receiver reports decoded frames separately.
-  return {close,peer,async receipt(){const r=await signal({type:'video-status',sourceId,epoch});return {...r,live:r?.sourceId===sourceId&&r?.epoch===epoch&&(encodedOnly?encodedVideoReceipt(r):videoReceipt(r))}}};
+  let latestStats=null,statsAt=0,statsBusy=false;
+  return {close,peer,async receipt(){
+   if(encodedOnly&&!statsBusy){statsBusy=true;void videoSenderStats(peer,track,tx.sender,{maxBitrate,maxFramerate}).then(v=>{latestStats=v;statsAt=Date.now()}).catch(()=>{}).finally(()=>{statsBusy=false})}
+   const age=Date.now()-statsAt;const senderStats=latestStats&&age>=0&&age<=5000?{...latestStats,collectionAgeMs:age}:undefined;
+   const r=await signal({type:'video-status',sourceId,epoch,...(senderStats?{senderStats}:{})});return {...r,live:r?.sourceId===sourceId&&r?.epoch===epoch&&(encodedOnly?encodedVideoReceipt(r):videoReceipt(r))}}};
  }catch(error){await close();throw error}
 }
 

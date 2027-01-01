@@ -57,6 +57,117 @@ interface IAudioCaptureClient {
     [PreserveSig]int ReleaseBuffer(uint frames);
     [PreserveSig]int GetNextPacketSize(out uint frames);
 }
+[ComImport, Guid("BFA971F1-4D5E-40BB-935E-967039BFBEE4"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionManager2 {
+ [PreserveSig]int GetAudioSessionControl(ref Guid id,uint flags,out IntPtr control);
+ [PreserveSig]int GetSimpleAudioVolume(ref Guid id,uint flags,out IntPtr volume);
+ [PreserveSig]int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+ [PreserveSig]int RegisterSessionNotification(IAudioSessionNotification notification);
+ [PreserveSig]int UnregisterSessionNotification(IAudioSessionNotification notification);
+}
+[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionEnumerator {
+ [PreserveSig]int GetCount(out int count);
+ [PreserveSig]int GetSession(int index,out IAudioSessionControl session);
+}
+[ComImport, Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl {
+ [PreserveSig]int GetState(out int state);
+ [PreserveSig]int GetDisplayName(out IntPtr name);
+ [PreserveSig]int SetDisplayName(IntPtr name,IntPtr context);
+ [PreserveSig]int GetIconPath(out IntPtr name);
+ [PreserveSig]int SetIconPath(IntPtr name,IntPtr context);
+ [PreserveSig]int GetGroupingParam(out Guid group);
+ [PreserveSig]int SetGroupingParam(ref Guid group,IntPtr context);
+ [PreserveSig]int RegisterAudioSessionNotification(IAudioSessionEvents events);
+ [PreserveSig]int UnregisterAudioSessionNotification(IAudioSessionEvents events);
+}
+[ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl2 {
+ [PreserveSig]int GetState(out int state);
+ [PreserveSig]int GetDisplayName(out IntPtr name);
+ [PreserveSig]int SetDisplayName(IntPtr name, IntPtr context);
+ [PreserveSig]int GetIconPath(out IntPtr name);
+ [PreserveSig]int SetIconPath(IntPtr name, IntPtr context);
+ [PreserveSig]int GetGroupingParam(out Guid grouping);
+ [PreserveSig]int SetGroupingParam(ref Guid grouping, IntPtr context);
+ [PreserveSig]int RegisterAudioSessionNotification(IntPtr notification);
+ [PreserveSig]int UnregisterAudioSessionNotification(IntPtr notification);
+ [PreserveSig]int GetSessionIdentifier(out IntPtr id);
+ [PreserveSig]int GetSessionInstanceIdentifier(out IntPtr id);
+ [PreserveSig]int GetProcessId(out uint pid);
+ [PreserveSig]int IsSystemSoundsSession();
+ [PreserveSig]int SetDuckingPreference([MarshalAs(UnmanagedType.Bool)]bool optOut);
+}
+[Guid("641DD20B-4D41-49CC-ABA3-174B9477BB08"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionNotification {
+ [PreserveSig]int OnSessionCreated(IAudioSessionControl session);
+}
+[Guid("24918ACC-64B3-37C1-8CA9-74A66E9957A8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionEvents {
+ [PreserveSig]int OnDisplayNameChanged(IntPtr name,IntPtr context);
+ [PreserveSig]int OnIconPathChanged(IntPtr path,IntPtr context);
+ [PreserveSig]int OnSimpleVolumeChanged(float volume,[MarshalAs(UnmanagedType.Bool)]bool mute,IntPtr context);
+ [PreserveSig]int OnChannelVolumeChanged(uint count,IntPtr volumes,uint changed,IntPtr context);
+ [PreserveSig]int OnGroupingParamChanged(IntPtr group,IntPtr context);
+ [PreserveSig]int OnStateChanged(int state);
+ [PreserveSig]int OnSessionDisconnected(int reason);
+}
+[ComVisible(true),ClassInterface(ClassInterfaceType.None)]
+sealed class SessionEvents : IAudioSessionEvents {
+ readonly Action changed;public SessionEvents(Action change){changed=change;}
+ public int OnDisplayNameChanged(IntPtr a,IntPtr b)=>0;
+ public int OnIconPathChanged(IntPtr a,IntPtr b)=>0;
+ public int OnSimpleVolumeChanged(float a,bool b,IntPtr c)=>0;
+ public int OnChannelVolumeChanged(uint a,IntPtr b,uint c,IntPtr d)=>0;
+ public int OnGroupingParamChanged(IntPtr a,IntPtr b){changed();return 0;}
+ public int OnStateChanged(int state){changed();return 0;}
+ public int OnSessionDisconnected(int reason){changed();return 0;}
+}
+[ComVisible(true),ClassInterface(ClassInterfaceType.None)]
+sealed class SessionWatcher : IAudioSessionNotification {
+ readonly object gate=new();readonly List<IAudioSessionControl> pending=new();long revision=0;
+ public long Revision=>Interlocked.Read(ref revision);
+ public void Changed()=>Interlocked.Increment(ref revision);
+ public int OnSessionCreated(IAudioSessionControl session){lock(gate){pending.Add(session);Changed();}return 0;}
+ public IAudioSessionControl[] Drain(){lock(gate){var items=pending.ToArray();pending.Clear();return items;}}
+}
+[ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioMeterInformation {[PreserveSig]int GetPeakValue(out float peak);}
+sealed class IdleTimeline {
+ long revision=-1;ulong idleStart=0,lastEnd=0;
+ public void Revoke(){idleStart=lastEnd=0;revision=-1;}
+ public (ulong Start,ulong End)? Offer(long r,ulong now,bool qualified){
+    if(!qualified){Revoke();return null;}
+    if(revision!=r||lastEnd==0||now<lastEnd||now-lastEnd>2_000_000){idleStart=now;revision=r;}
+    lastEnd=now;return (idleStart,now);
+ }
+}
+sealed class EndpointIdleWitness : IDisposable {
+ readonly IMMDevice device;readonly IAudioSessionManager2 manager;readonly IAudioMeterInformation meter;
+ readonly SessionWatcher watcher=new();readonly List<(IAudioSessionControl,SessionEvents)> known=new();
+ readonly IdleTimeline timeline=new();bool registered=false,failed=false;
+ static void Check(int hr){if(hr<0)Marshal.ThrowExceptionForHR(hr);}
+ static ulong Qpc100()=>checked((ulong)((decimal)Stopwatch.GetTimestamp()*10_000_000/Stopwatch.Frequency));
+ public EndpointIdleWitness(IMMDevice dev){
+    device=dev;Guid sid=new("BFA971F1-4D5E-40BB-935E-967039BFBEE4"),mid=new("C02216F6-8C67-4B5B-9D00-D008E73E0064");
+    Check(dev.Activate(ref sid,23,IntPtr.Zero,out object so));manager=(IAudioSessionManager2)so;
+    Check(dev.Activate(ref mid,23,IntPtr.Zero,out object mo));meter=(IAudioMeterInformation)mo;
+    Check(manager.RegisterSessionNotification(watcher));registered=true;
+    Check(manager.GetSessionEnumerator(out var list));try{Check(list.GetCount(out int count));for(int i=0;i<count;i++){Check(list.GetSession(i,out var session));watcher.OnSessionCreated(session);}}finally{Marshal.ReleaseComObject(list);}
+ }
+ public void Revoke()=>timeline.Revoke();
+ public (ulong Start,ulong End)? Observe(bool noPackets){
+    try{
+       foreach(var s in watcher.Drain()){var cb=new SessionEvents(watcher.Changed);Check(s.RegisterAudioSessionNotification(cb));known.Add((s,cb));}
+       var r=watcher.Revision;Check(device.GetState(out uint state));Check(meter.GetPeakValue(out float peak));int self=0,other=0;
+       foreach(var (s,_) in known){Check(s.GetState(out int activity));if(activity==1){if(s is IAudioSessionControl2 sc&&sc.GetProcessId(out uint pid)==0&&pid==Environment.ProcessId)self++;else other++;}else if(activity!=0&&activity!=2)other++;}
+       ulong now=Qpc100();
+       return timeline.Offer(r,now,!failed&&noPackets&&state==1&&other==0&&self>0&&peak==0&&r==watcher.Revision);
+    }catch{failed=true;Revoke();return null;}
+ }
+ public void Dispose(){if(registered)manager.UnregisterSessionNotification(watcher);foreach(var (s,cb) in known){try{s.UnregisterAudioSessionNotification(cb);}catch{}}Marshal.ReleaseComObject(meter);Marshal.ReleaseComObject(manager);}
+}
 sealed record NativeFormat(int Rate,int Channels,int Bits,int ValidBits,uint ChannelMask,string Subtype,int Align,int Tag);
 static class Program {
     static readonly Guid AudioClientId=new("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"),CaptureClientId=new("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
@@ -94,7 +205,7 @@ static class Program {
     static object Header(string uid,NativeFormat f,long period,long latency) => new {
        type="physical-playback-pcm",source="wasapi-loopback",endpointUid=uid,format="f32le",rate=f.Rate,channels=f.Channels,
        nativeBits=f.Bits,nativeValidBits=f.ValidBits,nativeTag=f.Tag,nativeSubtype=f.Subtype,channelMask=f.ChannelMask,
-       devicePeriodMs=period/10000.0,streamLatencyMs=latency/10000.0,packetHeader="u64 devicePositionFrames,u64 qpcPosition100ns,u32 frames,u32 flags",
+       devicePeriodMs=period/10000.0,streamLatencyMs=latency/10000.0,packetHeader="u64 devicePositionFrames,u64 qpcPosition100ns,u32 frames,u32 flags",idleControlProtocol="wasapi-render-idle-qpc-v1",
        clockBasis="WASAPI endpoint device frames and QPC 100ns; not acoustic emission time"
     };
     static float[] Decode(byte[] data,int frames,NativeFormat f) {
@@ -122,11 +233,18 @@ static class Program {
           byte[] h=System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Header(Id(d),f,period,latency))+"\n");
           writer.Write(h);writer.Flush();
           Check(a.Start());started=true;
+          EndpointIdleWitness? idle=null;try{idle=new EndpointIdleWitness(d);}catch{}
+          using var idleOwner=idle;
+          bool idlePublished=false;
           while(!done){
              // Idle endpoint can provide no loopback packets: do not synthesize
              // silent PCM or report a false timestamp. Read only real packets.
-             ev.WaitOne(100);Check(cap.GetNextPacketSize(out uint size));
+             ev.WaitOne(20);Check(cap.GetNextPacketSize(out uint size));
+             var witness=idle?.Observe(size==0);
+             if(witness is { } iv){writer.Write(iv.Start);writer.Write(iv.End);writer.Write(0U);writer.Write(0x80000000U);writer.Flush();idlePublished=true;}
+             else if(idlePublished){writer.Write(0UL);writer.Write(0UL);writer.Write(0U);writer.Write(0x80000001U);writer.Flush();idlePublished=false;}
              while(size>0){
+                idle?.Revoke();
                 Check(cap.GetBuffer(out IntPtr ptr,out uint n,out uint flags,out ulong devicePos,out ulong qpcPos));
                 float[] frame;
                 try{
@@ -150,7 +268,12 @@ static class Program {
        var decoded=Decode(bytes,2,f);if(!decoded.SequenceEqual(v))throw new Exception("float interleaved mismatch");
        var p=new NativeFormat(48000,1,16,16,0,"pcm",2,1);
        var x=Decode(new byte[]{0,128,0,0,255,127},3,p);if(x[0]!=-1||x[1]!=0||x[2]<.9999f)throw new Exception("PCM conversion");
-       Console.WriteLine("Synthetic float/stereo and PCM16 conversion passed; no audio endpoint opened");
+       var timeline=new IdleTimeline();if(timeline.Offer(1,10000000,false)!=null)throw new Exception("active accepted");
+       var a=timeline.Offer(1,10100000,true);var b=timeline.Offer(1,10200000,true);
+       if(a?.Start!=10100000||b?.Start!=10100000||b?.End!=10200000)throw new Exception("idle interval");
+       if(timeline.Offer(2,10300000,false)!=null||timeline.Offer(2,10400000,true)?.Start!=10400000)throw new Exception("active/idle transition");
+       if(timeline.Offer(2,13000000,true)?.Start!=13000000)throw new Exception("gap accepted");
+       Console.WriteLine("Synthetic float/stereo, PCM16 and idle active/idle/active controls passed; no audio endpoint opened");
        return 0;
     }
 

@@ -16,6 +16,10 @@ Choose the installation profile up front. The media profile below runs the origi
 4. Obtain consent for provisioning, spending, package installation, DNS or proxy changes, firewall changes, service replacement and real device pairing. Agree on the host, name, private storage and account. Use the provider's normal login flow. Keep private values out of chat, source and shell history.
 5. Demonstrate the paired name, measured source status and available capabilities after a reload. A room hint is optional. Explain what is registered, which hardware has been observed, and which functions are unavailable.
 
+## Optional native Windows audio preparation
+
+For physical Windows speaker-reference echo cancellation, prepare the explicit upstream SpeexDSP and Windows playback-reference native build assets in the fresh inert assembly before any service launch. Follow the [native Windows audio build and preparation guide](docs/PORTABLE-NATIVE-AUDIO.md); the normal assembly verifier checks the resulting native asset digests. The enrollment-only profile does not need these Windows native packages.
+
 ## Choose a starter hardware pool
 
 For a useful full home, the recommended starting point is one always-on home compute host with a suitable GPU, two devices with cameras, microphones and displays that can see an overlapping part of the room, and ideally a conference microphone. The home compute host supplies local perception. A remote server can provide the HTTPS entry point and enrollment. These roles can share hardware where the deployment allows it. The enrollment trial works without a GPU. No minimum GPU, memory capacity, device model or purchase has been verified for the full stack.

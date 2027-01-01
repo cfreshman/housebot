@@ -19,7 +19,7 @@ class GroupCoverage:
   missing=[];sources=info.get('sources',{})
   for device in self.active:
    ids=self.source_map.get(device,[])
-   if not ids or any(sources.get(a,{}).get('mode')not in ('aligned','silent-reference')for a in ids):missing.append(device)
+   if not ids or any((sources.get(a,{}).get('mode')not in ('aligned','silent-reference') and not (sources.get(a,{}).get('mode')=='idle-render' and sources.get(a,{}).get('renderIdleVerified') is True))for a in ids):missing.append(device)
   info['missingPhysicalGroupRenderers']=missing;info['groupReferenceCoverage']='partial' if missing else 'complete'
   if missing:
    info['referenceCoverage']='partial';info['unavailableSources']=sorted(set(info.get('unavailableSources',[]))|{'render:'+d for d in missing})

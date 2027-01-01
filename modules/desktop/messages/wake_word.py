@@ -387,6 +387,7 @@ def main():
     aec_config = Path(__file__).resolve().parents[1] / "work" / "housebot-wake" / "aec.json"
     aec_status = Path(os.environ.get("LOCALAPPDATA", ".")) / "OrbitLocal" / "jarvis-aec-status.json"
     aec_next = 0.
+    aec_exception_count=0; aec_last_exception=None
     pause_marker = aec_config.parent / "station-paused"
     was_paused = False
     was_pink_unavailable = False
@@ -712,7 +713,14 @@ def main():
                     if aec is not None:
                         try:
                             aec_started_wall=time.monotonic();aec_started_cpu=time.thread_time()
-                            candidate, aec_info = aec.process(raw,frame_end_ms) if hasattr(aec,"alignments") else aec.process(raw)
+                            if getattr(aec,"idle_wait_supported",False):
+                                # Raw archive already received this capture. No
+                                # additional wait while accepted intercom or a
+                                # remote voice source is active.
+                                def dictation_idle_wait():
+                                    return aec_mode=="active" and not (intercom_raw_hook and intercom_raw_hook.active()) and (remote_runtime is None or (remote_runtime.route.active==remote_runtime.route.pc and not remote_runtime.route.waiting_for_remote()))
+                                candidate,aec_info=aec.process(raw,frame_end_ms,await_idle=dictation_idle_wait)
+                            else:candidate, aec_info = aec.process(raw,frame_end_ms) if hasattr(aec,"alignments") else aec.process(raw)
                             if native_acquisition is not None:aec_info["captureObservation"]=native_acquisition["observation"]
                             aec_info["captureTiming"]={"queueFrames":queued_frames,"captureAgeMs":round(capture_age_ms,1),"aecWallMs":round((time.monotonic()-aec_started_wall)*1000,2),"aecThreadCpuMs":round((time.thread_time()-aec_started_cpu)*1000,2),"previousFrameWallMs":round(previous_frame_wall_ms,2) if previous_frame_wall_ms is not None else None,"previousFrameThreadCpuMs":round(previous_frame_cpu_ms,2) if previous_frame_cpu_ms is not None else None}
                             if "sources" not in aec_info:
@@ -759,10 +767,14 @@ def main():
                                     except Exception as e:aec_info["captureClock"]={"state":"unavailable","diagnosticError":type(e).__name__}
                                 try:
                                     tmp = aec_status.with_suffix(".tmp")
-                                    tmp.write_text(json.dumps({"at":frame_end_ms,"configuration":aec_mode,**aec_info,"voiceInputEligible":bool(aec_mode=="active" and cleaned is not None and aec_info.get("mode") in ("cancelled","silent-reference") and aec_info.get("referenceCoverage") in ("complete","rain-only") and not aec_info.get("unavailableSources") and not aec_info.get("missingPhysicalGroupRenderers")),"voiceInputSource":"pink-only"}),encoding="utf-8")
+                                    tmp.write_text(json.dumps({"at":frame_end_ms,"configuration":aec_mode,**aec_info,"aecExceptionCount":aec_exception_count,"lastAecException":aec_last_exception,"voiceInputEligible":bool(aec_mode=="active" and cleaned is not None and aec_info.get("mode") in ("cancelled","silent-reference") and aec_info.get("referenceCoverage") in ("complete","rain-only") and not aec_info.get("unavailableSources") and not aec_info.get("missingPhysicalGroupRenderers")),"voiceInputSource":"pink-only"}),encoding="utf-8")
                                     os.replace(tmp,aec_status)
                                 except OSError: pass
-                        except Exception:
+                        except Exception as e:
+                            aec_exception_count+=1
+                            site=e.__traceback__
+                            while site is not None and site.tb_next is not None:site=site.tb_next
+                            aec_last_exception={"type":type(e).__name__,"file":Path(site.tb_frame.f_code.co_filename).name if site is not None else None,"function":site.tb_frame.f_code.co_name if site is not None else None,"line":site.tb_lineno if site is not None else None,"atMs":frame_end_ms}
                             cleaned = None
                             aec.reset_capture()
                     if clean_tap is not None:

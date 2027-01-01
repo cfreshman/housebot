@@ -49,10 +49,11 @@ class CameraReceipts:
   with self.lock:
    d=self.entry(source);prior=d.get('encodedVideo') or {}
    if prior.get('epoch')==epoch and prior.get('packetsReceived',0)>r.get('packetsReceived',0):
-    if r.get('ready') is False:d['encodedVideo']={**prior,'ready':False};return self._write(source,d)
+    if r.get('ready') is False:
+     d['encodedVideo']={k:v for k,v in prior.items() if k!='senderStats'};d['encodedVideo']['ready']=False;return self._write(source,d)
     return json.loads(json.dumps(d))
    ready=r.get('ready') is True and r.get('epoch')==epoch and r.get('packetsReceived',0)>0 and r.get('continuousDecodeCalls')==0 and fresh(r.get('observedAt'))
-   d['encodedVideo']={'ready':ready,'protocol':r.get('codec'),'path':path,'rtspPort':self.config['rtspPort'],'whepPort':self.config['whipPort'],'observedAt':r.get('observedAt'),'epoch':epoch,'width':r.get('width'),'height':r.get('height'),'packetsReceived':r.get('packetsReceived',0),'receivePacketRate':r.get('packetRate'),'continuousDecodeCalls':0,'encodedPayloadBytes':r.get('encodedPayloadBytes',0),'archiveGaps':r.get('archiveGaps',0),'retentionSeconds':self.config['encodedRetentionSeconds'],'basis':'Native encoded packets, not decoded frames or synchronized exposure.'}
+   d['encodedVideo']={'ready':ready,'protocol':r.get('codec'),'path':path,'rtspPort':self.config['rtspPort'],'whepPort':self.config['whipPort'],'observedAt':r.get('observedAt'),'epoch':epoch,'width':r.get('width'),'height':r.get('height'),'packetsReceived':r.get('packetsReceived',0),'receivePacketRate':r.get('packetRate'),'continuousDecodeCalls':0,'encodedPayloadBytes':r.get('encodedPayloadBytes',0),'archiveGaps':r.get('archiveGaps',0),'retentionSeconds':self.config['encodedRetentionSeconds'],'basis':'Native encoded packets, not decoded frames or synchronized exposure.',**({'senderStats':r['senderStats']} if ready and isinstance(r.get('senderStats'),dict) else {})}
    return self._write(source,d)
  def stopped(self,source,epoch):
   with self.lock:

@@ -2,7 +2,7 @@
 Called only from authenticated browser sensor RPC. The media service has an
 independent loopback HTTP/API/RTSP origin and explicitly configured ICE listener.
 """
-import hashlib,json,re,threading,time,urllib.error,urllib.parse,urllib.request,uuid
+import hashlib,json,re,threading,time,urllib.error,urllib.parse,urllib.request,uuid,math
 from dataclasses import dataclass
 ID=re.compile(r'^browser-[0-9a-f]{24}$'); EPOCH=re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 PATH=re.compile(r'^browser-session-[0-9a-f]{32}$')
@@ -31,9 +31,21 @@ def session_location(base,path,value):
     u=urllib.parse.urlsplit(urllib.parse.urljoin(base+'/'+path+'/whip',value));b=urllib.parse.urlsplit(base)
     if (u.scheme,u.netloc)!=(b.scheme,b.netloc) or u.query or u.fragment or u.username or not re.fullmatch('/'+re.escape(path)+r'/whip/[A-Za-z0-9_-]{1,128}',u.path):raise ValueError('Unexpected WHIP session Location')
     return u.path
+def sender_stats(value):
+    if not isinstance(value,dict) or value.get('basis')!='browser-sender-getStats':return None
+    fields={'track':('width','height','frameRate'),'source':('width','height','frames','framesPerSecond','timestamp'),'requested':('maxBitrate','maxFramerate'),'outbound':('frameWidth','frameHeight','framesEncoded','framesSent','framesPerSecond','bytesSent','packetsSent','totalEncodeTime','timestamp','availableOutgoingBitrate','currentRoundTripTime','targetBitrate','framesDropped','framesDiscardedOnSend','qualityLimitationResolutionChanges','keyFramesEncoded','retransmittedPacketsSent'),'network':('packetsLost','fractionLost','roundTripTime','jitter')}
+    result={'basis':'browser-sender-getStats','receivedAtMs':time.time_ns()/1e6}
+    age=value.get('collectionAgeMs')
+    if type(age) in (int,float) and math.isfinite(age) and 0<=age<=5000:result['collectionAgeMs']=age
+    for section,keys in fields.items():
+        v=value.get(section)
+        if not isinstance(v,dict):continue
+        result[section]={k:v[k] for k in keys if type(v.get(k)) in (int,float) and math.isfinite(v[k]) and v[k]>=0}
+        if section=='outbound' and v.get('qualityLimitationReason') in ('none','cpu','bandwidth','other'):result[section]['qualityLimitationReason']=v['qualityLimitationReason']
+    return result
 @dataclass
 class Session:
-    owner:str;source:str;epoch:str;path:str;location:str;decoder:object;opened:float;last_status:float;last_native_progress:float=0;last_native_frames:int=0
+    owner:str;source:str;epoch:str;path:str;location:str;decoder:object;opened:float;last_status:float;last_native_progress:float=0;last_native_frames:int=0;sender_stats:dict|None=None
 class Controller:
     def __init__(self,*,authorize,decoder,whip_port,api_port,rtsp_port,enabled=False,now=time.monotonic):
         self.authorize=authorize;self.decoder=decoder;self.whip=f'http://127.0.0.1:{whip_port}';self.api=f'http://127.0.0.1:{api_port}';self.rtsp=f'rtsp://127.0.0.1:{rtsp_port}';self.enabled=enabled;self.now=now;self.sessions={};self.lock=threading.RLock()
@@ -71,7 +83,9 @@ class Controller:
                     raise
             if op=='video-status':
                 if not existing:return {'ok':False,'type':'video-status','error':'No session','sourceId':src,'epoch':epoch}
-                existing.last_status=self.now();return {'ok':True,'type':'video-status','sourceId':src,'epoch':epoch,'inboundVideo':existing.decoder.receipt()}
+                existing.last_status=self.now();stats=sender_stats(m.get('senderStats'));
+                if stats is not None:existing.sender_stats=stats
+                return {'ok':True,'type':'video-status','sourceId':src,'epoch':epoch,'inboundVideo':existing.decoder.receipt()}
             if op=='video-stop':
                 if existing:self._close(key)
                 return {'ok':True,'type':'video-stopped','sourceId':src,'epoch':epoch}

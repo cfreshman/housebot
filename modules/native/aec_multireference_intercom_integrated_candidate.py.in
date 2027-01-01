@@ -333,14 +333,42 @@ class MultiAlignedEcho:
         for a in self.alignments.values():a.reset_capture()
         for e,_sig,_trained in self.banks.values():e.close()
         self.banks.clear()
-    def process(self,raw,frame_end_ms=None):
+    idle_wait_supported=True
+    def process(self,raw,frame_end_ms=None,await_idle=None):
         near=np.asarray(raw,dtype=np.int16)
         if len(near)!=FRAME:return near,{"mode":"passthrough","reason":"frame size"}
         far={};sources={}
         for k,a in self.alignments.items():
             if hasattr(a,"set_frame_time"):a.set_frame_time(frame_end_ms)
-            f,inf=a.prepare(near);inf.update(micSampleCount=a.count,lastAlignmentSample=a.last_estimate,alignmentConfirmations=a.confirmed,heldOffset=a.offset,heldLeadSamples=getattr(a,"_selected_lead",960));sources[k]=inf
+            f,inf=a.prepare(near)
+            witness=getattr(a.ref,"idle_witness",None)
+            if witness is not None:
+                if witness.covers(frame_end_ms):
+                    f=None;inf.update(mode="idle-render",renderIdleVerified=True,referenceVerified=True)
+                inf["idleWitness"]=witness.diagnostic()
+            inf.update(micSampleCount=a.count,lastAlignmentSample=a.last_estimate,alignmentConfirmations=a.confirmed,heldOffset=a.offset,heldLeadSamples=getattr(a,"_selected_lead",960));sources[k]=inf
             if f is not None:far[k]=f
+        # The wake caller may allow a bounded no-call wait for actual native
+        # idle coverage. Immediate/intercom and remote callers never wait.
+        if await_idle is not None and await_idle():
+            missing=[k for k,v in sources.items() if v.get("mode") not in ("aligned","silent-reference","inactive","idle-render")]
+            pending=[(k,getattr(self.alignments[k].ref,"idle_witness",None)) for k in missing]
+            if pending and all(w is not None and sources[k].get("idleWitness",{}).get("last",{}).get("reason")=="frame-after-witness" for k,w in pending):
+                began=time.perf_counter_ns();deadline=began+40_000_000
+                complete=all(w.wait_for_frame(frame_end_ms,deadline,await_idle) for k,w in pending)
+                previously_idle=[(k,getattr(self.alignments[k].ref,"idle_witness",None)) for k,v in sources.items() if v.get("mode")=="idle-render"]
+                verified_prior=True
+                for k,w in previously_idle:
+                    if w is None or not w.covers(frame_end_ms):
+                        sources[k].update(mode="unavailable",renderIdleVerified=False,referenceVerified=False)
+                        verified_prior=False
+                if complete and verified_prior and await_idle() and all(w.covers(frame_end_ms) for k,w in pending):
+                    for k,w in pending:
+                        sources[k].update(mode="idle-render",renderIdleVerified=True,referenceVerified=True,idleWitness=w.diagnostic(),lateIdleQualification=True)
+                        far.pop(k,None)  # idle control is not PCM
+                else:
+                    for k,w in pending:sources[k]["idleWitness"]=w.diagnostic()
+                for k,_w in pending:sources[k]["idleQualificationWaitMs"]=round((time.perf_counter_ns()-began)/1e6,3)
         self.intercom_frame=(frame_end_ms,far,sources)  # ephemeral same-frame references; no retention
         # A previously aligned, currently verified-silent channel remains in
         # the existing joint filter basis while its partner is active; this
@@ -360,8 +388,8 @@ class MultiAlignedEcho:
                     break
         # One fixed active set per bank; independent channels passed interleaved.
         keys=tuple(k for k in self.alignments if k in far);modes={k:v["mode"] for k,v in sources.items()}
-        unavailable=[k for k,m in modes.items() if m not in ("aligned","silent-reference","inactive")]
-        info={"mode":"passthrough","referenceStage":"stream" if far or any(m=="silent-reference" for m in modes.values()) else "unavailable",
+        unavailable=[k for k,m in modes.items() if m not in ("aligned","silent-reference","inactive","idle-render")]
+        info={"mode":"passthrough","referenceStage":"stream" if far or any(m in ("silent-reference","idle-render") for m in modes.values()) else "unavailable",
               "sources":sources,"referenceCoverage":"partial" if unavailable else "complete","unavailableSources":unavailable,
               "aligned":bool(far)}
         if not keys:
@@ -371,7 +399,7 @@ class MultiAlignedEcho:
                     echo.process(np.zeros_like(near),z)
             self.reference_metrics.gap()
             if not unavailable:info["mode"]="silent-reference"
-            elif any(m=="silent-reference" for m in modes.values()):info["mode"]="partial-silent-reference"
+            elif any(m in ("silent-reference","idle-render") for m in modes.values()):info["mode"]="partial-silent-reference"
             return near,info
         nr=float(np.sqrt(np.mean(near.astype(float)**2)))
         # While a new joint filter learns, Rain's existing mono filter remains

@@ -14,6 +14,7 @@ import re
 import subprocess
 from installation_layout import apply
 from installed_inputs import reconcile, installed_paths
+from native_audio_assets import verify_native_audio
 
 ROOT=Path(__file__).resolve().parents[1]
 ROOTS={'H':'housebot','T':'turtle-hares'}
@@ -200,6 +201,7 @@ def verify(layout,destination):
         target=safe(root,ROOTS[side]+'/'+rel)
         if not target.is_file() or digest(target.read_bytes())!=value:
             raise ValueError('Stage drift: '+name)
+    verify_native_audio(root,receipt)
     return receipt
 
 def main():
