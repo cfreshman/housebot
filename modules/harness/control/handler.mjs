@@ -1,3 +1,4 @@
+import {conversationOrigin,conversationHome,conversationIsOwnerDevice,conversationMatches,conversationReceipt} from './conversation-principal.mjs'
 import {addressedAgent,addressedAgents,dictatedAgent,routingRoster} from './agent-directory.mjs'
 import {profileKey} from './agent-panel.mjs'
 import {inspectMessage,routingText,ROUTING_DEADLINE_MS} from './handler-intelligence.mjs'
@@ -53,11 +54,11 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
    return {...common,target}
  }
  const jobs=db.prepare("SELECT id FROM jobs WHERE json_extract(data,'$.phone.device')=? AND json_extract(data,'$.status')='needs_controller' AND json_extract(data,'$.desktop.worker.state')='acknowledged' ORDER BY modified DESC LIMIT 32")
- const receipt=db.prepare('SELECT job FROM phone_receipts WHERE device=? AND message=?')
+ const receipt={get:(home,message)=>conversationReceipt(db,home,message)}
  const children=db.prepare("SELECT id FROM jobs WHERE json_extract(data,'$.sourceRequest')=? AND json_extract(data,'$.status') IN ('queued','running','awaiting_review','needs_input') ORDER BY modified DESC LIMIT 2")
  const verified=(j,device)=>{
    const w=j?.desktop?.worker
-   return j?.phone?.device===device&&mobile.owns(device)&&j.desktop?.state!=='withdrawn'&&!['cancelled','failed'].includes(j.status)&&w?.state==='acknowledged'&&pool?.registered?.(w.threadId,w.model)?w:null
+   return conversationHome(j)===device&&mobile.owns(device)&&j.desktop?.state!=='withdrawn'&&!['cancelled','failed'].includes(j.status)&&w?.state==='acknowledged'&&pool?.registered?.(w.threadId,w.model)?w:null
  }
  const topic=j=>short(j.handlerTopic)||short(j.work?.title)
  const isOpen=j=>['queued','running','awaiting_review','needs_input'].includes(j.status)
@@ -78,7 +79,7 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
  function note({id,caller,topic:label}){
    const j=read(id)
    const source=j.sourceRequest?read(j.sourceRequest):j
-   if(!allowed(source)||!verified(source,source.phone?.device))throw Error('Only an active owner can leave a routing note.')
+   if(!allowed(source)||!verified(source,conversationHome(source)))throw Error('Only an active owner can leave a routing note.')
    if(source!==j&&(!isOpen(j)||j.model!=='qwen4'||source.work?.state!=='checkpoint'))throw Error('This local task is no longer active.')
    check(source,caller)
    const value=short(label)
@@ -93,9 +94,9 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
    const own=row.speaker==='you',source=own?row.id:row.reply
    const found=source&&receipt.get(device,source)
    if(!found||found.job==='status')return
-   const prior=read(found.job),p=prior.phone
+   const prior=read(found.job),p=conversationOrigin(prior)
    const shared=p?.jevContext??(p?.jev||row.sharedSource===true)
-   if(!shared||p?.device!==device||p.message!==source||p.photo||prior.reviewOwner||prior.desktopScope||prior.desktop?.state==='withdrawn'||
+   if(!shared||conversationHome(prior)!==device||p.message!==source||p.photo||prior.reviewOwner||prior.desktopScope||prior.desktop?.state==='withdrawn'||
       !routingText(prior.query)||localOnly.test(prior.query)||prior.work?.state==='blocked'||!mobile.owns(device))return
    const local=p.localSession||p.agentKey
    if(local?.startsWith('local/')){
@@ -141,8 +142,8 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
      if(!owner){
        const found=sharedSource&&source?.id&&receipt.get(device,source.id)
        const job=found&&found.job!=='status'&&read(found.job)
-       const p=job?.phone
-       if(!p||p.device!==device||p.message!==source.id||p.jevContext===false||p.photo||job.reviewOwner||job.desktopScope||
+       const p=conversationOrigin(job)
+       if(!p||conversationHome(job)!==device||p.message!==source.id||p.jevContext===false||p.photo||job.reviewOwner||job.desktopScope||
          !routingText(job.query)||localOnly.test(job.query)||job.work?.state==='blocked'||
          job.desktop?.state==='withdrawn'||job.status==='cancelled'||voicePost||
          (m.author!=='you'&&p.sent!==m.id))continue
@@ -159,9 +160,9 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
  }
  function recentExchanges(j,directory){
    const picked=[],refs=new Map(),bindings=new Map()
-   for(const row of [...(j.routeTurns??j.phone.recent??[])].reverse()){
+   for(const row of [...(j.routeTurns??conversationOrigin(j).recent??[])].reverse()){
      if(picked.length===5)break
-     const source=contextOwner(row,j.phone.device)
+     const source=contextOwner(row,conversationHome(j))
      const entry=source&&directory.find(e=>e.key===source.key&&e.enabled)
      if(entry&&source.id!==j.id)picked.unshift({row,source,entry})
      else if(row.unbound&&row.sharedSource)picked.unshift({row})
@@ -176,15 +177,15 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
    return {turns,bindings}
  }
  function explicitOwner(j){
-   if(!j.phone.reply)return
-   const anchor=(j.phone.recent||[]).find(v=>v.id===j.phone.reply)
+   if(!conversationOrigin(j).reply)return
+   const anchor=(conversationOrigin(j).recent||[]).find(v=>v.id===conversationOrigin(j).reply)
    if(!anchor)return
    const source=anchor.speaker==='you'?anchor.id:anchor.reply
    if(!source)return
-   const r=receipt.get(j.phone.device,source)
+   const r=receipt.get(conversationHome(j),source)
    if(!r||r.job==='status'||r.job===j.id)return
-   const linked=read(r.job),worker=verified(linked,j.phone.device)
-   if(!worker||linked.phone.message!==source||anchor.speaker!=='you'&&(worker.actor.toLowerCase()!==anchor.speaker||anchor.profile&&anchor.profile!==profileKey(worker)))return
+   const linked=read(r.job),worker=verified(linked,conversationHome(j))
+   if(!worker||conversationOrigin(linked).message!==source||anchor.speaker!=='you'&&(worker.actor.toLowerCase()!==anchor.speaker||anchor.profile&&anchor.profile!==profileKey(worker)))return
    return {worker,id:linked.id,reason:anchor.ask?'card':'reply',topic:topic(linked)}
  }
  function voiceReplyOwner(anchor,device){
@@ -192,54 +193,54 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
    const found=receipt.get(device,anchor.reply)
    if(!found||found.job==='status')return
    const prior=read(found.job),worker=verified(prior,device)
-   if(!worker||prior.phone.message!==anchor.reply||prior.reviewOwner||prior.desktopScope||!(allowed(prior)||prior.status==='answered')||
+   if(!worker||conversationOrigin(prior).message!==anchor.reply||prior.reviewOwner||prior.desktopScope||!(allowed(prior)||prior.status==='answered')||
       worker.actor.toLowerCase()!==anchor.speaker||anchor.profile&&anchor.profile!==profileKey(worker))return
    return {worker,id:prior.id,reason:'voice-reply',anchor,recipient:profileKey(worker)}
  }
  function localReply(j,entries){
-   const anchor=(j.phone.recent||[]).find(m=>m.id===j.phone.reply&&m.reply&&m.speaker!=='you')
+   const anchor=(conversationOrigin(j).recent||[]).find(m=>m.id===conversationOrigin(j).reply&&m.reply&&m.speaker!=='you')
    return localAnswerOwner(j,entries,anchor)
  }
  function localAnswerOwner(j,entries,anchor){
    if(!anchor?.reply)return
-   const source=receipt.get(j.phone.device,anchor.reply)
+   const source=receipt.get(conversationHome(j),anchor.reply)
    if(!source||source.job==='status'||source.job===j.id)return
    const prior=read(source.job)
-   if(prior.phone?.device!==j.phone.device||prior.phone.sent!==anchor.id||prior.model!==anchor.speaker||
+   if(conversationHome(prior)!==conversationHome(j)||conversationOrigin(prior).sent!==anchor.id||prior.model!==anchor.speaker||
       !['completed','answered'].includes(prior.status))return
-   const key=prior.phone.agentKey||prior.phone.localSession
+   const key=conversationOrigin(prior).agentKey||conversationOrigin(prior).localSession
    return entries.find(e=>e.enabled&&e.kind==='local'&&e.key===key)
  }
  async function decide(j,target){
-   const q=j.query,device=j.phone.device
+   const q=j.query,device=conversationHome(j)
    if(!mobile.owns(device)||j.persistence?.localRoute)return {reason:'local'}
    if(target==='local'||localOnly.test(q)){
      const local=(await directory(device,true)).filter(e=>e.kind==='local')
      const named=addressedAgent(q,local)||localReply(j,local)
-     return named?.kind==='local'&&!j.phone.photo?destination(named,'named-local'):{reason:'local'}
+     return named?.kind==='local'&&!conversationOrigin(j).photo?destination(named,'named-local'):{reason:'local'}
    }
    const rosterStart=performance.now(),entries=await directory(device),rosterMs=Math.round(performance.now()-rosterStart)
    if(!mobile.owns(device))return {reason:'local'}
    const multiple=addressedAgents(q,entries)
    if(multiple)return {reason:'named-multiple',recipients:multiple,judgment:{recipientIntent:{kind:'multiple',chosen:multiple.map(x=>x.ref)}}}
    const literal=addressedAgent(q,entries)
-   const spoken=!literal&&j.phone.dictated?dictatedAgent(q,entries):undefined
+   const spoken=!literal&&conversationOrigin(j).dictated?dictatedAgent(q,entries):undefined
    const named=literal||spoken
    const prior=explicitOwner(j)
    if(prior&&(!named||named.key===profileKey(prior.worker)))return prior
-   const namedFor=text=>addressedAgent(text,entries)||(j.phone.dictated?dictatedAgent(text,entries):undefined)
+   const namedFor=text=>addressedAgent(text,entries)||(conversationOrigin(j).dictated?dictatedAgent(text,entries):undefined)
    const parts=quickParts(q)
-   const deferredNamed=!!(named&&j.phone.jev&&!j.phone.photo&&!j.phone.reply&&!j.desktopScope&&!j.reviewOwner&&Object.values(parts).some(p=>!namedFor(p.command)&&!addressedAgents(p.command,entries)&&namedFor(p.remainder)?.key===named.key))
+   const deferredNamed=!!(named&&conversationOrigin(j).jev&&!conversationOrigin(j).photo&&!conversationOrigin(j).reply&&!j.desktopScope&&!j.reviewOwner&&Object.values(parts).some(p=>!namedFor(p.command)&&!addressedAgents(p.command,entries)&&namedFor(p.remainder)?.key===named.key))
    if(named&&!deferredNamed){
-     if(j.phone.photo&&['local','mac'].includes(named.kind))return {reason:'unavailable',unavailable:true,recipient:named.key}
+     if(conversationOrigin(j).photo&&['local','mac'].includes(named.kind))return {reason:'unavailable',unavailable:true,recipient:named.key}
      return destination(named,spoken?'dictated-address':'named')
    }
    const answeredLocal=localReply(j,entries)
-   if(answeredLocal&&!j.phone.photo)return destination(answeredLocal,'local-reply')
+   if(answeredLocal&&!conversationOrigin(j).photo)return destination(answeredLocal,'local-reply')
    if(/^(?:please )?(?:ask|tell|send (?:it )?to) the (?:coordinator|orchestrator)\b/i.test(q))return {reason:'coordinator',explicit:true}
-   const voiceOwner=!j.desktopScope&&!j.reviewOwner&&!j.phone.photo&&voiceReplyOwner(j.voiceReply,device)
+   const voiceOwner=!j.desktopScope&&!j.reviewOwner&&!conversationOrigin(j).photo&&voiceReplyOwner(j.voiceReply,device)
    if(voiceOwner)return voiceOwner
-   if(j.desktopScope||j.reviewOwner||j.phone.photo||j.phone.reply)return {reason:'default'}
+   if(j.desktopScope||j.reviewOwner||conversationOrigin(j).photo||conversationOrigin(j).reply)return {reason:'default'}
    // Sol owns voice-note production. Media contributes only an authenticated
    // marker, never its audio, transcript, caption or underlying attachment.
    const voicePost=j.routeTurns?.findLast(x=>x.speaker!=='you')?.voicePost
@@ -247,8 +248,8 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
    const wording=/\b(?:i (?:said|say|meant)|you (?:hear|heard|transcribed)|one word|two words|those captions|that take|the transcript)\b/i
    const enroll=/\b(?:save|create|add|make|turn|use|name)\b[^.!?\n]{0,110}\b(?:voice (?:called|named|profile)|(?:my|the|that|this) (?:original )?(?:recording|dictation)|into (?:an? )?[^.!?\n]{0,40}voice\b)/i
    const voiceRoute=voiceWork.test(q)||enroll.test(q)||voicePost&&wording.test(q)
-   if(voiceRoute&&(!j.phone.jev||!possibleQuickMedia(q)))return {reason:'voice-owner',explicit:true,recipient:'coordinator'}
-   if(!j.phone.jev)return {reason:'default'}
+   if(voiceRoute&&(!conversationOrigin(j).jev||!possibleQuickMedia(q)))return {reason:'voice-owner',explicit:true,recipient:'coordinator'}
+   if(!conversationOrigin(j).jev)return {reason:'default'}
    const options=candidates(device,target==='auto'),signal=AbortSignal.timeout(ROUTING_DEADLINE_MS)
    const {turns,bindings}=recentExchanges(j,entries)
    const quoted=quotedReply(q,turns)
@@ -261,7 +262,7 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
      }
    }
    let judgment;const assessmentStart=performance.now()
-   try{judgment=await assess(q,options,signal,undefined,turns,entries.map(x=>x.descriptor),j.phone.dictated===true)}catch{judgment={ok:false,reason:signal.aborted&&signal.reason?.name==='TimeoutError'?'timed out':'unavailable'}}
+   try{judgment=await assess(q,options,signal,undefined,turns,entries.map(x=>x.descriptor),conversationOrigin(j).dictated===true)}catch{judgment={ok:false,reason:signal.aborted&&signal.reason?.name==='TimeoutError'?'timed out':'unavailable'}}
    judgment={...judgment,routingTiming:{...judgment?.routingTiming,rosterMs,assessmentMs:Math.round(performance.now()-assessmentStart)}};
    if(!judgment?.ok&&deferredNamed)return destination(named,spoken?'dictated-address':'named')
    if(!judgment?.ok)return voiceRoute?{reason:'voice-owner',explicit:true,recipient:'coordinator'}:{reason:'default',error:judgment?.reason,judgment:judgment||{ok:false},...(turns.length?{explicit:true}:{})}
@@ -281,7 +282,7 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
    const recipient=entries.find(x=>x.ref===judgment.address&&x.enabled)
    if(judgment.address&&!recipient)return fallback('unknown-recipient')
    if(judgment.recipient?.key==='ambiguous'&&routing?.kind!=='single')return fallback('ambiguous-recipient')
-   if(j.phone.dictated&&recipient&&judgment.directAddress>=.9&&judgment.recipient?.p>=.9&&judgment.recipient.confidence>=.75){
+   if(conversationOrigin(j).dictated&&recipient&&judgment.directAddress>=.9&&judgment.recipient?.p>=.9&&judgment.recipient.confidence>=.75){
      return destination(recipient,'jev-direct-address',judgment)
    }
    if(judgment.reference){
@@ -338,18 +339,19 @@ export function phoneHandler({db,mobile,read,write,pool,models=()=>[],inventory,
    return {...choice,quickMedia:command,quickRemainder:compound.remainder}
  }
  const checkOwner=(choice,j)=>{
-   if(!choice.worker||!mobile.owns(j.phone.device)||!pool.registered(choice.worker.threadId,choice.worker.model))return false
+   if(!choice.worker||!mobile.owns(conversationHome(j))||!pool.registered(choice.worker.threadId,choice.worker.model))return false
    if(!choice.id)return true
    if(choice.reason==='voice-reply'){
-     const current=voiceReplyOwner(choice.anchor,j.phone.device)
+     const current=voiceReplyOwner(choice.anchor,conversationHome(j))
      return current?.id===choice.id&&current.worker.threadId===choice.worker.threadId
    }
    if(choice.reason==='jev-recent'||choice.reason==='quoted-turn'){
-     const current=contextOwner(choice.anchor,j.phone.device)
+     const current=contextOwner(choice.anchor,conversationHome(j))
      return current?.id===choice.id&&current.worker?.threadId===choice.worker.threadId
    }
-   const prior=read(choice.id),w=verified(prior,j.phone.device)
+   const prior=read(choice.id),w=verified(prior,conversationHome(j))
    return !!(w&&w.threadId===choice.worker.threadId&&(choice.reason!=='jev'||allowed(prior)&&topic(prior)===choice.topic))
  }
  return {decide,note,candidates,checkOwner,directory,capture,voiceReplyAnchor}
 }
+

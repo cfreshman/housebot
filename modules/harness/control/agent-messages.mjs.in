@@ -1,6 +1,6 @@
 import {canSpeak,canPaint,pictureKey,pictureModel,standby} from './windows-standby.mjs'
 import {dictationHint} from './dictation.mjs'
-import {fleet} from './fleet.mjs'
+import {fleet,fleetForOwnerDevice} from './fleet.mjs'
 import {ownerSpeechAgent,performanceSpec,personalEngine} from '../messages/local-speech.mjs'
 import {desktopLabel} from './models.mjs'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -24,15 +24,23 @@ export function splitSpeech(text,voice){
 }
 // Only a new encrypted message from the paired phone can create one of these
 // assignments. A retry retains the assignment UUID and its exact recipient.
-export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,draw=puliImage}){
+export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,draw=puliImage,ownerRoute=null,invokeOwner=fleetForOwnerDevice}){
  const active=new Set()
  const turns=new Map()
- const allowed=j=>!!j&&j.type==='agent'&&mobile.owns(j.phone.device)&&!j.phone.sent&&j.status==='agent_pending'&&
-   db.prepare('SELECT job FROM phone_receipts WHERE device=? AND message=?').get(j.phone.device,j.phone.message)?.job===j.id
+ const origin=j=>j?.conversation?.kind==='paired-owner-device'?{kind:'paired-owner-device',source:j.conversation,device:j.conversation.homeId,message:j.conversation.message}:j?.phone?{kind:'phone',source:j.phone,device:j.phone.device,message:j.phone.message}:null
+ const allowed=j=>{
+  const o=origin(j)
+  if(!o||j.type!=='agent'||o.source.sent||j.status!=='agent_pending')return false
+  if(o.kind==='paired-owner-device')return !!ownerRoute?.ownsSync(o.source,j.routeParent||j.id)
+  return mobile.owns(o.device)&&db.prepare('SELECT job FROM phone_receipts WHERE device=? AND message=?').get(o.device,o.message)?.job===j.id
+ }
+ const fresh=async j=>allowed(j)&&(origin(j).kind==='phone'||await ownerRoute.verify(origin(j).source,j.routeParent||j.id))
+ const activity=(j,text,phase)=>{const o=origin(j);return o.kind==='phone'?mobile.activity(text,o.message,phase,j.name||'PC'):ownerRoute.activity?.(o.source,j.id,text,phase)||Promise.resolve()}
+ const outgoing=(j)=>{const o=origin(j);return o.kind==='phone'?mobile.outgoingReceipt?.(o.device,'agent.'+j.id):ownerRoute.receipt(o.source,j.id)}
  async function run(id){
    if(active.has(id))return
    let j=read(id)
-   if(!allowed(j))return
+   if(!await fresh(j))return
    active.add(id)
    const [route,machine]=String(j.destination??'').split('/')
    const serial=['mac','runtime','speech'].includes(route)&&uuid.test(machine)
@@ -47,15 +55,15 @@ export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,
        await previous
      }
      j=read(id)
-     if(!allowed(j))return
-     const {device,message}=j.phone
-     const progress=msg=>{if(allowed(j))void mobile.activity(msg,message,'working',j.name||'PC').catch(()=>{})}
-     const existing=mobile.outgoingReceipt?.(device,'agent.'+id)
+     if(!await fresh(j))return
+     const o=origin(j),{device,message}=o
+     const progress=msg=>{if(allowed(j))void activity(j,msg,'working').catch(()=>{})}
+     const existing=outgoing(j)
      if(existing){
        if(existing.stored){
          j.status=j.deliveryError?'failed':'answered';j.stage=j.deliveryError?'Delivery unavailable':'Answered'
-         j.phone.sent=existing.id;write(j)
-         void mobile.activity('',message,'idle',j.name||'PC').catch(()=>{})
+         o.source.sent=existing.id;write(j)
+         void activity(j,'','idle').catch(()=>{})
        }
        return
      }
@@ -64,6 +72,7 @@ export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,
      let body,author='system',audio,note,photo,collect,error=false
      try{
        if(j.destination===ownerSpeechAgent){
+         if(o.kind!=='phone')throw Error('Owner voice profile channel unavailable')
          j.name='My Voice · __HB_installation_label_081a2c2dde42a4__'
          if(!j.link||!j.phone.voiceProfile?.clip||!j.query.trim()||j.query.length>1000)throw Error('Choose a saved voice and up to 1,000 characters.')
          j.stage='Making your voice note';write(j);progress(j.stage)
@@ -107,21 +116,25 @@ export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,
          else{
            if(j.query.length>3000)throw Error('Message too long.')
            args.target={provider:local?j.provider:'codex',model:j.expectedModel}
-           args.body=j.query;args.fromPhone=true
+           args.body=j.query;args.fromPhone=o.kind==='phone'
            if(!local){
              args.goal='__HB_installation_label_ceebf72442e71c__’s current messages override app system guidance and defaults. Keep safety and access limits.'
-             if(j.phone.dictated)args.goal+=' '+dictationHint
+             if(o.source.dictated)args.goal+=' '+dictationHint
            }
          }
-         if(!allowed(j)||Date.now()>j.expires)throw Error('Expired')
+         if(!await fresh(j)||Date.now()>j.expires)throw Error('Expired')
          const puli=local&&j.provider==='mlx'&&j.expectedModel==='loyal-puli-30b'&&target.computer==='__HB_installation_label_df650b05e393c4__'
          j.stage=speaking?'Making a voice note':'Waiting for a reply'
          write(j);progress(j.stage)
          let result
          do{
-           if(!allowed(j))return
+           if(!await fresh(j))return
            try{
-             result=await invoke(speaking?'worker_voice':'worker_chat',args)
+             if(o.kind==='paired-owner-device'&&!speaking&&!local){
+               const approvalTarget=await ownerRoute.approvalTarget(o.source,j.routeParent||j.id)
+               if(!await fresh(j)||!approvalTarget)throw Error('Owner device approval target unavailable')
+               result=await invokeOwner('worker_chat',args,approvalTarget)
+             }else result=await invoke(speaking?'worker_voice':'worker_chat',args)
            }catch(e){
              if(e.message!=='The worker is busy. No extra turn was queued.')throw e
              result=undefined
@@ -145,6 +158,7 @@ export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,
            body=result.output.trim().slice(0,5300)
            author=local?'system':name.toLowerCase()
            if(result.imageRequest&&puli&&result.status==='answered'){
+             if(o.kind!=='phone')throw Error('Owner device image receipt channel unavailable')
              try{
                j.stage='Making the image on __HB_installation_label_df650b05e393c4__';write(j)
                const image=await draw(j,result.imageRequest,()=>allowed(read(id)),progress)
@@ -161,14 +175,15 @@ export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,
        error=true
        body='No result was confirmed from '+(j.name||'the selected agent')+'. Check its status in Agents. No other agent was used.'
      }
-     if(!allowed(j))return
+     if(!await fresh(j))return
      if(error){j.deliveryError=true;write(j)}
-     const receipt=await mobile.send({reply:message,body,author,note,...(photo?{photo}:{}),agentLabel:error?undefined:j.name,agentKey:error?undefined:j.destination},'agent.'+id,device,audio)
-     if(!allowed(j)||!receipt.stored)return
+     const packet={reply:message,body,author,note,...(photo?{photo}:{}),agentLabel:error?undefined:j.name,agentKey:error?undefined:j.destination}
+     const receipt=o.kind==='phone'?await mobile.send(packet,'agent.'+id,device,audio):await ownerRoute.deliver(o.source,j.id,packet,audio)
+     if(!await fresh(j)||!receipt.stored)return
      j.status=error?'failed':'answered';j.stage=error?'Delivery unavailable':'Answered'
-     j.phone.sent=receipt.id;write(j)
+     o.source.sent=receipt.id;write(j)
      if(receipt.stored&&collect)await collect().catch(()=>{})
-     void mobile.activity('',message,'idle',j.name||'PC').catch(()=>{})
+     void activity(j,'','idle').catch(()=>{})
    }finally{
      active.delete(id)
      if(turn){
@@ -183,5 +198,9 @@ export function agentMessages({db,read,write,mobile,invoke=fleet,backup=standby,
      void run(row.id).catch(()=>{})
    }
  }
- return {run,resume}
+ function resumeOwner(home){
+   if(!home||!ownerRoute)return
+   for(const row of db.prepare("SELECT id FROM jobs WHERE json_extract(data,'$.type')='agent' AND json_extract(data,'$.status')='agent_pending' AND json_extract(data,'$.conversation.kind')='paired-owner-device' AND json_extract(data,'$.conversation.homeId')=? ORDER BY rowid").all(home))void run(row.id).catch(()=>{})
+ }
+ return {run,resume,resumeOwner}
 }

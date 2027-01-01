@@ -6,7 +6,7 @@ const currentWork=" AND length(s.session)>0 AND ((w.revision=0 AND w.task='chat/
 const live=" FROM app_requests c JOIN assignments w ON w.id=c.assignment AND w.agent=c.agent AND w.pk=c.pk JOIN stations s ON s.agent=c.agent AND s.pk=c.pk JOIN board_agents a ON a.id=s.agent JOIN peer p ON p.id=1 AND p.code=c.device WHERE c.expires>? AND w.status='running' AND w.expires>? AND s.seen>? AND s.mode='codex' "+currentWork
 export async function openApprovals(sql,device,now,summary=false){
  const cols=summary?'c.id,c.expires':'c.id,c.assignment,c.agent,a.label AS connectionLabel,c.pk,c.request,c.created,c.expires'
- return (await sql('SELECT '+cols+live+' AND c.device=? AND c.decision IS NULL ORDER BY c.created LIMIT 8',now,now,now-60000,device).all()).results
+ return (await sql('SELECT '+cols+live+' AND c.device=? AND c.decision IS NULL AND NOT EXISTS (SELECT 1 FROM owner_device_approval_targets q WHERE q.assignment=c.assignment) ORDER BY c.created LIMIT 8',now,now,now-60000,device).all()).results
 }
 export async function approvalEndpoint({path,data,phone,pc,machine,get,run,sql,db,reply,check,token,validId,validCipher,now,hash,h}){
  const time=now(),{id,agent,order}=data,op=path.slice('/v1/board-'.length)
@@ -14,11 +14,26 @@ export async function approvalEndpoint({path,data,phone,pc,machine,get,run,sql,d
    check(phone,403)
    return reply({requests:await openApprovals(sql,data.device,time)})
  }
+ // New recipient bindings are created atomically with the assignment by the existing PC letter route. Never rebind a preexisting request.
+ if(op==='app-owner-pending'){
+   check(pc&&validId(data.viewer),403)
+   const requests=(await sql('SELECT c.id,c.assignment,c.agent,a.label AS connectionLabel,c.pk,c.request,c.created,c.expires'+live+' AND c.device=? AND c.decision IS NULL AND EXISTS (SELECT 1 FROM owner_device_approval_targets q WHERE q.assignment=c.assignment AND q.device=c.device AND q.viewer=?) ORDER BY c.created LIMIT 8',time,time,time-60000,data.device,data.viewer).all()).results
+   return reply({requests})
+ }
  check(validId(id)&&validId(order)&&validId(agent))
  const validate=(m,from)=>m?.device==='approval/'+agent+'/'+order&&m?.id===id&&m?.from===from&&validCipher(m?.iv,m?.box,14000)
+ if(op==='app-owner-decision'){
+   // Browser-side 'phone' is the unchanged E2EE direction label, not a
+   // legacy phone identity. The trusted publisher independently verifies the
+   // original QR viewer envelope before forwarding this recipient-bound box.
+   check(pc&&validId(data.viewer)&&validate(data.decision,'phone'),403)
+   const recorded=await run('UPDATE app_requests SET decision=? WHERE id=? AND decision IS NULL AND id IN (SELECT c.id '+live+' AND c.id=? AND c.assignment=? AND c.agent=? AND c.device=? AND EXISTS (SELECT 1 FROM owner_device_approval_targets q WHERE q.assignment=c.assignment AND q.device=c.device AND q.viewer=?))',JSON.stringify(data.decision),id,time,time,time-60000,id,order,agent,data.device,data.viewer)
+   check(recorded.meta.changes===1,409,'This app request expired or was already answered.')
+   return reply({ok:true})
+ }
  if(op==='app-decision'){
    check(phone&&validate(data.decision,'phone'),403)
-   const recorded=await run('UPDATE app_requests SET decision=? WHERE id=? AND decision IS NULL AND id IN (SELECT c.id '+live+' AND c.id=? AND c.assignment=? AND c.agent=? AND c.device=? AND p.hash=?)',
+   const recorded=await run('UPDATE app_requests SET decision=? WHERE id=? AND decision IS NULL AND id IN (SELECT c.id '+live+' AND c.id=? AND c.assignment=? AND c.agent=? AND c.device=? AND p.hash=? AND NOT EXISTS (SELECT 1 FROM owner_device_approval_targets q WHERE q.assignment=c.assignment))',
      JSON.stringify(data.decision),id,time,time,time-60000,id,order,agent,data.device,h)
    check(recorded.meta.changes===1,409,'This app request expired or was already answered.')
    return reply({ok:true})
@@ -27,7 +42,7 @@ export async function approvalEndpoint({path,data,phone,pc,machine,get,run,sql,d
  const session=await hash('station-v1/'+data.session)
  const eligible=" FROM assignments w JOIN stations s ON s.agent=w.agent AND s.pk=w.pk JOIN board_agents a ON a.id=s.agent JOIN peer p ON p.id=1 WHERE w.id=? AND w.agent=? AND w.status='running' AND w.expires>? AND s.seen>? AND s.mode='codex' AND s.session=? AND a.auth=?"+currentWork
  const params=[order,agent,time,time-60000,session,h]
- const target=await get('SELECT p.pk,p.code,w.expires'+eligible,...params)
+ const target=await get('SELECT COALESCE((SELECT q.pk FROM owner_device_approval_targets q WHERE q.assignment=w.id AND q.device=p.code),p.pk) AS pk,p.code,w.expires'+eligible,...params)
  check(target,410,'No active paired approval channel for this work.')
  if(op==='app-key')return reply({pk:target.pk})
  if(op==='app-request'){

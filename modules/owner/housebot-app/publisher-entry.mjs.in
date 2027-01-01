@@ -27,6 +27,8 @@ import {createOwnerHomeMusic,readHomeStationSummary} from './home-music-provider
 import {musicAction} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/control/music-control.mjs'
 import {rainNowPlaying} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/control/rain-now-playing.mjs'
 import {createRainStream} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/control/rain-stream.mjs'
+import {createHarnessWorkspaceProvider,incumbentControllerRead} from './harness-owner-provider.mjs'
+import {ownerDeviceApprovalProvider} from './owner-device-approval-provider.mjs'
 // Separate owner-local process. Do not start until deployed hub has the tested lane.
 if(!process.argv.includes('--approved-housebot-publisher'))throw Error('Explicit operator activation required')
 const root=join(process.env.LOCALAPPDATA,'OrbitLocal'),base=machine.hubOrigin,post=link(base)
@@ -59,8 +61,15 @@ while(!stop){
  const ownerSharedRequest=async(route,input)=>{const r=await fetch(base+'/v1/housebot-guest/'+route,{method:'POST',headers:{'Content-Type':'application/json',Origin:base,'x-th-key':desk.token},body:JSON.stringify({...input,device:peer.code}),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(13000)});if(!r.ok)throw Error('Owner read unavailable');const p=await r.json();if(p.ok!==true)throw Error('Owner read unavailable');return p.result};
  sharedRead=createOwnerSharedReadProvider({ownerCode:peer.code,activeOwner:()=>ownerCode,authority,assets,mapProjection,rawRoom:async()=>{const r=await fetch(new URL('/api/housebot',station),{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error('Room unavailable');const bytes=await r.arrayBuffer();if(bytes.byteLength>2700000)throw Error('Room too large');return JSON.parse(Buffer.from(bytes).toString('utf8'))},listCapabilities:input=>ownerSharedRequest('owner-app-read-capabilities',input),requestOwnerRead:input=>ownerSharedRequest('owner-app-real-read',input),requestOwnerRevoke:input=>ownerSharedRequest('owner-app-read-revoke',input)});
  const rain=createRainStream();homeMusic=createOwnerHomeMusic({authority,ownerCode:peer.code,activeOwner:()=>ownerCode,musicAction,control:(action,value)=>rainNowPlaying(action,value,{stream:rain}),summary:()=>readHomeStationSummary({origin:station}),close:()=>rain.close()});
+ const harnessWorkspace=createHarnessWorkspaceProvider({authority,ownerCode:peer.code,activeOwner:()=>ownerCode,approvalSupported:true,
+    controllerRead:async(op,args)=>{const {withController}=await import(new URL('../../../turtle-hares/controller.cjs',import.meta.url));return incumbentControllerRead(withController)(op,args)},
+    roster:async()=>{const {withController}=await import(new URL('../../../turtle-hares/controller.cjs',import.meta.url));return withController(call=>call('agent_roster',{}))},
+    receiverDispatch:async envelope=>{const {withController}=await import(new URL('../../../turtle-hares/controller.cjs',import.meta.url));return withController(call=>call('owner_device_message',{envelope}))}})
+ const ownerApproval=ownerDeviceApprovalProvider({authority,ownerCode:peer.code,activeOwner:()=>ownerCode,post:(op,data)=>post('board-'+op,data,desk.token)})
  const provide=async(request,ctx)=>{
  if(homeMusic.handles(request.op))return homeMusic.request(request,ctx)
+ if(ownerApproval.handles(request.op))return ownerApproval.request(request,ctx)
+ if(harnessWorkspace.handles(request.op))return harnessWorkspace.request(request,ctx)
  if(request.op==='owner.cutout.preview'){
   if(ctx?.active?.()!==true||ownerCode!==peer.code)throw Error('Owner required');
   if(ctx.viewerId){const grant=await authority.lookup(ctx.viewerId);if(grant?.owner!==peer.code||grant.scope!=='housebot-app')throw Error('Owner app enrollment required')}

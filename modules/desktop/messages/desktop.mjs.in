@@ -1321,9 +1321,26 @@ const api=(name,body={},signal)=>realtime.ready()&&realtime.supports(name)?
     automationSeal:payload=>{must(registered&&!rotating&&!stopped&&peer?.code&&keys,'Pairing unavailable.');return keys.seal({kind:'automation-definition',body:JSON.stringify(payload)})},
     currentDevice:()=>registered&&!rotating?peer?.code:undefined,
     agentAliases:device=>profiles.aliases(device),agentProfileCatalog:(rows,key)=>profiles.catalog(rows,key),
-    piAgent:key=>piAgents.profile(key),piRows:()=>piAgents.rows(),wrapUpPi:id=>piAgents.wrapUp(id),runPi:id=>hibernateBlocked()?Promise.reject(Error('Turtle Hares is hibernating.')):piAgents.run(id),dispatchPi:(...args)=>hibernateBlocked()?Promise.reject(Error('Turtle Hares is hibernating.')):piAgents.dispatch(...args),startPiAutomation:(...args)=>hibernateBlocked()?Promise.reject(Error('Turtle Hares is hibernating.')):piAgents.startAutomation(...args),piAutomationActive:(...args)=>piAgents.automationActive(...args),
+    piAgent:key=>piAgents.profile(key),piRows:()=>piAgents.rows(),wrapUpPi:id=>piAgents.wrapUp(id),runPi:(id,eligible)=>hibernateBlocked()?Promise.reject(Error('Turtle Hares is hibernating.')):piAgents.run(id,undefined,eligible),dispatchPi:(...args)=>hibernateBlocked()?Promise.reject(Error('Turtle Hares is hibernating.')):piAgents.dispatch(...args),startPiAutomation:(...args)=>hibernateBlocked()?Promise.reject(Error('Turtle Hares is hibernating.')):piAgents.startAutomation(...args),piAutomationActive:(...args)=>piAgents.automationActive(...args),
     recoverPi:(...args)=>hibernateBlocked()?Promise.reject(Error('Turtle Hares is hibernating.')):piAgents.recover(...args),
     piDiagnostic:(id,device)=>piAgents.diagnostic(id,device),
+    // Exact existing legacy message lookup for a separately verified owner-device
+    // request. This is an internal receiver method, never a raw browser role.
+    ownerWorkspaceHistory:async(home,n)=>{if(!registered||rotating||peer?.code!==home)return [];return recent(Math.min(40,n))},
+    ownerWorkspaceMessage:async(home,id)=>{
+      if(!registered||rotating||peer?.code!==home||!keys)return null
+      const reader=keys,row=get('SELECT box FROM received WHERE device=? AND id=?',home,id)
+      if(!row)return null
+      const message=await reader.open(JSON.parse(row.box))
+      if(!registered||rotating||reader!==keys||peer?.code!==home||message.id!==id||message.kind||typeof message.body!=='string')return null
+      return {...message,homeId:home,visible:true}
+    },
+    ownerWorkspaceViewerChannel:async grant=>{
+      if(!registered||rotating||peer?.code!==grant.owner||grant.scope!=='housebot-app'||!desk)throw Error('Owner device unavailable')
+      const current=peer.code,reader=await channel(desk,grant.pk,'pc',grant.viewerId)
+      if(!registered||rotating||peer?.code!==current)throw Error('Owner device changed')
+      return reader
+    },
     owns:device=>!!(device&&registered&&!rotating&&peer?.code===device),
     stop(){stopped=true;intercomSharedAsr?.close();opticalClock.end();clearInterval(blobTimer);clearInterval(warmRain);rainStream.close();realtime.stop();stationMirror.stop();clearInterval(wakeTimer);wake.stop();const closing=piAgents.stop();memory?.stop();mic.clear();mic.close();void parkSpeech();worker?.abort();return closing},async run(op,args){
       if(op==='phone_status')return status()
@@ -1688,6 +1705,7 @@ const api=(name,body={},signal)=>realtime.ready()&&realtime.supports(name)?
       throw Error('Unknown phone operation.')
     }}
 }
+
 
 
 

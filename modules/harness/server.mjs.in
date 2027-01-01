@@ -1,3 +1,4 @@
+import {machine as hbController} from './config/machines.mjs'
 /* turtle-hares • Windows launcher and localhost-only streaming bridge. Node 22+ */
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -9,11 +10,12 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {randomUUID,createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
-const host='127.0.0.1', port=3210;
+const host='127.0.0.1', port=hbController.controllerPort;
 const address=host+':'+port, base='http://'+address;
 import {cpuMeter,resourceHistory} from './control/resources.mjs';
 import {status,generate,scheduleRelease,release,decidePhone,openLocalPiEndpoint} from './engine.mjs';
 import {createBridge} from './bridge.mjs';
+import {ownerGrantReader} from './control/owner-grant-reader.mjs';
 import {fileCommand} from './workspace.mjs';
 import {runTests} from './sandbox.mjs';
 import {phoneOp} from './alerts.mjs';
@@ -21,7 +23,7 @@ import {dreaming} from './control/mac-dream.mjs';
 import {nightlyFunctional} from './control/nightly-functional.mjs';
 import {classifyConsole} from './control/ingress-safety.mjs';
 import {createMobile} from './messages/desktop.mjs';
-import {configuredPhoneDecoder} from './messages/__HB_installation_label_081a2c2dde42a4__-nemotron.mjs';
+import {configuredPhoneDecoder} from './messages/remote-mac-nemotron.mjs';
 import {parkSpeech,hibernateGpuSpeech,resumeGpuSpeech} from './messages/gpu-speech.mjs';
 import {createDesk} from './control/dispatch.mjs';
 import {linkTag,registerLink} from './control/desktop-link.mjs';
@@ -421,7 +423,7 @@ async function launch(){
         return;
       }}catch{}
     }
-    throw Error('Unable to open turtle-hares. Check that port 3210 is free.');
+    throw Error('Unable to open turtle-hares. Check that port '+port+' is free.');
   }
   server.listen(port,host,()=>{
     void import('./work/dot-kiosk-archive/kiosk-archive-start.mjs').then(m=>m.startKioskArchive()).catch(()=>console.warn('Kiosk archive startup deferred.'));
@@ -429,7 +431,8 @@ async function launch(){
     // queue. Starting a second launcher must never touch the running worker.
     loadStandingTalkAtStartup();
     hibernate=hibernateController({root:dataRoot,device:mobile.currentDevice,api:mobile.automationApi,apply:reconcileHibernate,onReady:mode=>{if(mode.version===0&&!lastInitialRecovery){lastInitialRecovery=true;bridge.recoverInitial()}}});
-    bridge=createBridge({execute:background,models:status,root:dataRoot,mobile,hibernateBlocked,hibernateAdmission,conversationCompactionStatus:()=>conversationCompactionStatus,
+    const ownerDeviceAuthority={owner:()=>mobile.currentDevice(),authority:ownerGrantReader({file:join(dataRoot,'housebot-pairing.json'),owner:()=>mobile.currentDevice()}),viewerChannel:grant=>mobile.ownerWorkspaceViewerChannel(grant)}
+    bridge=createBridge({execute:background,models:status,root:dataRoot,mobile,ownerDeviceAuthority,hibernateBlocked,hibernateAdmission,conversationCompactionStatus:()=>conversationCompactionStatus,
       makeDesk:options=>(phoneDesk=createDesk({...options,handlerEnabled:true,route:routePhone,localContext:phoneResources,inventory:async()=>(await import('./control/fleet.mjs')).fleet('computers')}))});
     console.log('turtle-hares is running on '+base);
     try{

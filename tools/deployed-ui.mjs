@@ -41,6 +41,7 @@ import {colorApp,colorVersion,colorHTML,colorWorker,colorPlayer,colorCSS,colorSu
 import {solarEntry,ownerEntry,captureLauncher,solarSource,capture285} from './housebot-sun-capture-followup.mjs'
 import {captureVersion,appVersion,solar286Entry,solar286,workerVersion} from './housebot-acoustic-capture-followup.mjs'
 import {applySensorSettings} from './sensor-settings-followup.mjs'
+import {applyOwnerQr290,verifyOwnerQr290} from './owner-qr-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -97,8 +98,10 @@ const sunCaptureMode=process.argv.includes('--housebot-sun-capture-followup')
 const acousticCaptureMode=process.argv.includes('--acoustic-capture-followup')
 const partialCaptureMode=process.argv.includes('--partial-capture-followup')
 const sensorSettingsMode=process.argv.includes('--sensor-settings-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode||sensorSettingsMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode||sensorSettingsMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const ownerQrMode=process.argv.includes('--owner-qr-followup')
+let ownerQrExpected=null
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode||sensorSettingsMode||ownerQrMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode||sensorSettingsMode||ownerQrMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -140,7 +143,10 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(sensorSettingsMode){
+if(ownerQrMode){
+ if(before.marker!=='2027.01.01.289'||next!=='2027.01.01.290')throw Error('Verify exact prior owner QR release');
+ ownerQrExpected=applyOwnerQr290(root,base,site,brand)
+}else if(sensorSettingsMode){
  if(before.marker!=='2027.01.01.288'||next!=='2027.01.01.289')throw Error('Verify exact prior 289 sensor settings source');
  applySensorSettings(root,base,site,brand)
 }else if(partialCaptureMode){
@@ -780,6 +786,7 @@ edit('public/housebot/shared-room-camera.mjs',s=>{
 integrateContinuity({edit,uiFile,next,brand})
 } // Existing home and harness templates
 const after=run(installer,'stamp',site,next)
+if(ownerQrExpected)verifyOwnerQr290(site,ownerQrExpected)
 const digest=p=>createHash('sha256').update(readFileSync(p)).digest('hex')
 const changed=[]
 function walk(folder){

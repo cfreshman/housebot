@@ -19,3 +19,25 @@ class TestPublisherLayout(unittest.TestCase):
     def test_partial_normalization_rejected(self):
         partial=b"const baseProvide=createLocalHousebotProvider({})\nconst raw=fetch(new URL('/api/housebot',station),{})\n"
         with self.assertRaises(ValueError):layout.apply(KEY,partial)
+
+class TestControllerLayout(unittest.TestCase):
+    def test_legacy_and_normalized_bridge(self):
+        key='T/bridge.mjs'
+        prior=b"const root='http://127.0.0.1:3210/#task/'\n"
+        result=layout.apply(key,prior)
+        self.assertIn(b"hbController.controllerOrigin+'/#task/'",result)
+        self.assertEqual(result,layout.apply(key,result))
+        self.assertEqual(1,result.count(b"from './config/machines.mjs'"))
+        with self.assertRaises(ValueError):layout.apply(key,result.replace(b'./config/machines.mjs',b'./wrong-config.mjs'))
+        with self.assertRaises(ValueError):layout.apply(key,result+prior)
+    def test_legacy_and_normalized_server(self):
+        key='T/server.mjs'
+        prior=b"const host='127.0.0.1', port=3210;\n"
+        result=layout.apply(key,prior)
+        self.assertIn(b'port=hbController.controllerPort;',result)
+        self.assertEqual(result,layout.apply(key,result))
+        with self.assertRaises(ValueError):layout.apply(key,result.replace(b'./config/machines.mjs',b'./wrong-config.mjs'))
+        with self.assertRaises(ValueError):layout.apply(key,result+prior)
+        for name,key in [('bridge.mjs.in','T/bridge.mjs'),('server.mjs.in','T/server.mjs')]:
+            source=(ROOT/'modules/harness'/name).read_bytes()
+            self.assertEqual(source,layout.apply(key,source))

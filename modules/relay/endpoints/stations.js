@@ -51,11 +51,24 @@ export async function stationEndpoint({path,data,pc,phone,machine,actor,db,sql,g
    if(request.library!==undefined)check(request.library===true&&typeof request.peer==='string'&&request.peer===(await get('SELECT code FROM peer WHERE id=1'))?.code,403)
    if(request.transcription!==undefined)check(request.transcription===true&&!!request.speech&&!request.personal&&!request.library,403)
    if(request.speech!==undefined)check(typeof request.speech==='string'&&request.speech===(await get('SELECT code FROM peer WHERE id=1'))?.code,403)
+   const target=data.ownerApprovalTarget
+   if(target!==undefined)check(!background&&target&&validId(target.viewer)&&pkGood(target.pk)&&typeof target.device==='string'&&target.device===(await get('SELECT code FROM peer WHERE id=1'))?.code,403)
    const prior=await get('SELECT id,agent,task,status,expires FROM assignments WHERE id=?',id)
-   if(prior){check(prior.agent===agent&&prior.task==='chat/'+id,409,'Request ID already used.');return reply(prior)}
-   const r=await run("INSERT OR IGNORE INTO assignments(id,agent,pk,task,revision,epoch,status,request,created,updated,expires,background) SELECT ?,?,?,?,0,0,'offered',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM stations s JOIN board_agents a ON a.id=s.agent WHERE s.agent=? AND s.pk=? AND s.mode<>'check' AND s.seen>?) AND NOT EXISTS (SELECT 1 FROM assignments WHERE agent=? AND "+(background?"":"background=0 AND ")+active+")",
-     id,agent,pk,'chat/'+id,JSON.stringify(request),stamp,stamp,stamp+60000,Number(background),agent,pk,stamp-fresh,agent,stamp)
-   check(r.meta.changes===1,409,'Worker offline or busy. No second turn was queued.')
+   if(prior){
+    check(prior.agent===agent&&prior.task==='chat/'+id,409,'Request ID already used.')
+    const bound=await get('SELECT device,viewer,pk FROM owner_device_approval_targets WHERE assignment=?',id)
+    check(bound?target&&bound.device===target.device&&bound.viewer===target.viewer&&bound.pk===target.pk:target===undefined,409,'Approval recipient changed.');return reply(prior)
+   }
+   const statement="INSERT OR IGNORE INTO assignments(id,agent,pk,task,revision,epoch,status,request,created,updated,expires,background) SELECT ?,?,?,?,0,0,'offered',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM stations s JOIN board_agents a ON a.id=s.agent WHERE s.agent=? AND s.pk=? AND s.mode<>'check' AND s.seen>?) AND NOT EXISTS (SELECT 1 FROM assignments WHERE agent=? AND "+(background?"":"background=0 AND ")+active+")"+(target?" AND EXISTS(SELECT 1 FROM peer WHERE id=1 AND code=?)":"")
+   const params=[id,agent,pk,'chat/'+id,JSON.stringify(request),stamp,stamp,stamp+60000,Number(background),agent,pk,stamp-fresh,agent,stamp,...(target?[target.device]:[])]
+   if(target){
+    // Same transactional batch: no assignment can be visible to a station
+    // without its immutable recipient. Never attach to an earlier assignment.
+    const result=await db.batch([sql(statement,...params),sql("INSERT INTO owner_device_approval_targets(assignment,device,viewer,pk) SELECT ?,?,?,? WHERE changes()=1",id,target.device,target.viewer,target.pk)])
+    check(result[0].meta.changes===1&&result[1].meta.changes===1,409,'Worker offline or busy. No second turn was queued.')
+   }else{
+    const r=await run(statement,...params);check(r.meta.changes===1,409,'Worker offline or busy. No second turn was queued.')
+   }
    if(!background)await run("UPDATE assignments SET status='cancelled',updated=? WHERE agent=? AND background=1 AND "+active,stamp,agent,stamp)
    return reply({id,status:'offered',expires:stamp+60000})
  }

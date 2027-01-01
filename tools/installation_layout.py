@@ -21,6 +21,14 @@ def apply(key,raw):
         text=raw.decode('utf8')
         spec=posixpath.relpath('T/config/machines.mjs',posixpath.dirname(key))
         if not spec.startswith('.'):spec='./'+spec
+        # Reviewed owner-workspace templates already use the configured controller.
+        normalized_import="import {machine as hbController} from '"+spec+"'"
+        if key=='T/server.mjs' and text.count(normalized_import)==1 and text.count("const host='127.0.0.1', port=hbController.controllerPort;")==1 and "const host='127.0.0.1', port=3210;" not in text:
+            return raw
+        if key=='T/bridge.mjs' and text.count(normalized_import)==1 and text.count('hbController.controllerOrigin')==1 and not re.search(r"'http://127\.0\.0\.1:3210[^']*'",text):
+            return raw
+        if key in {'T/server.mjs','T/bridge.mjs'} and 'hbController' in text:
+            raise ValueError('Incomplete controller normalization: '+key)
         if key=='T/server.mjs':
             text=change(text,"const host='127.0.0.1', port=3210;","const host='127.0.0.1', port=hbController.controllerPort;")
             text=text.replace('Check that port 3210 is free.',"Check that port '+port+' is free.")

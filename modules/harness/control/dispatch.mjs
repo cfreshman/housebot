@@ -1,3 +1,4 @@
+import {conversationOrigin,conversationHome,conversationIsOwnerDevice,conversationMatches,conversationReceipt} from './conversation-principal.mjs'
 import {nativeTiming} from './native-chat.mjs'
 import {historyRequest} from './local-session.mjs'
 import {turnActivity} from './turn-activity.mjs'
@@ -22,7 +23,7 @@ export function directTarget(m){
   return m.to
 }
 
-export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,onReconnect,route,enqueue=desktopQueue(),handlerEnabled=false,assess,localContext,inventory,queueRecipient,localHistory=()=>[],runRecipient,connectWindowMs=180000,routeSpeaker=jarvisRouteSpeaker(),quickMedia,hibernateBlocked=()=>false}){
+export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,onReconnect,route,enqueue=desktopQueue(),handlerEnabled=false,assess,localContext,inventory,queueRecipient,localHistory=()=>[],runRecipient,connectWindowMs=180000,routeSpeaker=jarvisRouteSpeaker(),quickMedia,hibernateBlocked=()=>false,ownerRoute=null}){
   const speakRoute=routeSpeaker
   const quickRain=createRainStream()
   const mediaCommand=quickMedia||((action,value)=>rainNowPlaying(action,value,{stream:quickRain}))
@@ -30,6 +31,13 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
   const get=(q,...a)=>db.prepare(q).get(...a)
   const change=(q,...a)=>db.prepare(q).run(...a)
   const ticket=id=>get('SELECT * FROM cloud_tickets WHERE job=?',id)
+  const publish=async(j,packet,key,device,final=true)=>{
+    if(!conversationIsOwnerDevice(j))return mobile.send(packet,key,device)
+    if(!ownerRoute?.ownsSync(conversationOrigin(j),j.routeParent||j.id))throw Error('Owner device unavailable')
+    return ownerRoute.publish(conversationOrigin(j),j.id,packet,key,{final})
+  }
+  const activity=(j,...args)=>conversationIsOwnerDevice(j)?ownerRoute?.activity?.(conversationOrigin(j),j.id,...args)||Promise.resolve():mobile.activity(...args)
+
   function atomic(fn){
     if(db.isTransaction)return fn()
     db.exec('BEGIN IMMEDIATE')
@@ -53,16 +61,26 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       query:m.body,status:'waiting_for_wake',stage:target==='cloud'?'Waiting for the desktop chat':'Waiting for the local lead',quiet:true})
     return id
   }
+  function authorizeOwner(m,origin,prior){
+    const target=directTarget(m)
+    if(!target||origin?.kind!=='paired-owner-device'||m.id!==origin.message||!ownerRoute?.verifyOrigin(origin))throw Error('Expected a verified paired owner-device request.')
+    const id=randomUUID()
+    change('INSERT INTO cloud_tickets VALUES(?,?,?,?,?,?,?)',id,m.id,origin.homeId,target,Date.now(),'ready','[]')
+    const routeTurns=handler&&prior&&target!=='local'&&origin.jev&&!origin.reply&&!origin.photo&&!origin.agentKey&&!localOnly.test(m.body)?handler.capture(prior,m,origin.homeId):undefined
+    const voiceReply=handler&&prior&&target!=='local'&&!origin.photo&&!origin.agentKey&&!localOnly.test(m.body)?handler.voiceReplyAnchor(prior,m):undefined
+    write({id,conversation:origin,routeTurns,voiceReply,type:'cloud',directCloud:target==='cloud',title:'Owner request',query:m.body,status:'waiting_for_wake',stage:target==='cloud'?'Waiting for the desktop chat':'Waiting for the local lead',quiet:true})
+    return id
+  }
   // Fallback only. Direct assignments have already passed the ownership check.
   function replyTarget(j,t,roster){
-    const recent=j.phone.recent||[]
-    const anchor=j.phone.reply?recent.find(m=>m.id===j.phone.reply):recent.at(-1)
+    const recent=conversationOrigin(j).recent||[]
+    const anchor=conversationOrigin(j).reply?recent.find(m=>m.id===conversationOrigin(j).reply):recent.at(-1)
     if(!anchor||['you','system'].includes(anchor.speaker))return
     if(roster.some(m=>m.id===anchor.speaker))return {local:true}
-    const prior=anchor.reply&&get('SELECT job FROM phone_receipts WHERE device=? AND message=?',t.device,anchor.reply)
+    const prior=anchor.reply&&conversationReceipt(db,t.device,anchor.reply)
     if(prior&&prior.job!=='status'){
       const job=read(prior.job)
-      if(job.phone?.device===t.device&&job.phone.message===anchor.reply&&job.desktop&&job.desktop.state!=='withdrawn')return {coordinator:true}
+      if(conversationHome(job)===t.device&&conversationOrigin(job).message===anchor.reply&&job.desktop&&job.desktop.state!=='withdrawn')return {coordinator:true}
     }
     if(['luna','astra','sol','terra','codex'].includes(anchor.speaker))return {coordinator:true}
   }
@@ -76,8 +94,8 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     j.quickMedia.state=result.ok?'confirmed':'failed';j.status='answered';j.stage=result.ok?'Media control answered':'Media control unconfirmed';j.model='system';j.result=j.answer=result.body
     log.push({via:'quick-media',action:command.action,ok:result.ok});save(j,log)
     if(!matches(j,t))return {id:j.id,decision:'cancelled',launched:false}
-    const sent=await mobile.send({author:'system',body:j.answer,reply:t.source},'session.'+j.id,t.device)
-    j.phone.sent=sent.id;write(j,false);return {id:j.id,decision:'quick-media'}
+    const sent=await publish(j,{author:'system',body:j.answer,reply:t.source},'session.'+j.id,t.device)
+    conversationOrigin(j).sent=sent.id;write(j,false);return {id:j.id,decision:'quick-media'}
   }
   async function quickThenAgent(j,t,choice,log){
     const command=choice.quickMedia,remainder=choice.quickRemainder
@@ -90,14 +108,12 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     j.query=remainder+'\n\n[The interface already handled the separate media control: '+result.body+' Do not repeat that control; answer only the remaining request above.]'
     j.stage='Forwarding remaining request';log.push({via:'quick-media',action:command.action,ok:result.ok,forwarding:true});save(j,log)
     if(!matches(j,t))return false
-    try{const sent=await mobile.send({author:'system',body:result.body,reply:t.source},'quick-media.'+j.id,t.device);j.quickMedia.receipt=sent.id;write(j,false)}catch{}
+    try{const sent=await publish(j,{author:'system',body:result.body,reply:t.source},'quick-media.'+j.id,t.device,false);j.quickMedia.receipt=sent.id;write(j,false)}catch{}
     return matches(j,t)
   }
   function matches(j,t){
-    if(!t||!mobile.owns(t.device)||j.phone?.device!==t.device)return false
     const parent=j.routeParent&&get('SELECT source FROM cloud_tickets WHERE job=?',j.routeParent)
-    return j.phone.message===(parent?.source||t.source)&&
-      !!get('SELECT 1 FROM phone_receipts WHERE device=? AND message=? AND job=?',t.device,parent?.source||t.source,j.routeParent||j.id)
+    return conversationMatches({job:j,ticket:t,parent,legacyOwns:home=>mobile.owns(home),legacyReceipt:(home,source,id)=>get('SELECT 1 FROM phone_receipts WHERE device=? AND message=? AND job=?',home,source,id),ownerReceipt:(origin,id)=>ownerRoute?.ownsSync(origin,id)})
   }
   function reconcileMultiple(j){
     if(!j.recipients?.length)return
@@ -107,10 +123,10 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     write(j)
   }
   function multiplePulse(j,recipient,status){
-    if(!mobile.owns(j.phone.device))return
+    if(!mobile.owns(conversationHome(j)))return
     const count=j.recipients?.length||0
-    void mobile.activity(String(count),j.phone.message,'multiple','Multiple',Date.now(),true,undefined,count).catch(()=>{})
-    if(recipient)void mobile.activity(recipient.name,j.phone.message,'recipient',recipient.name,Date.now(),true,recipient.key,undefined,status).catch(()=>{})
+    void activity(j,String(count),conversationOrigin(j).message,'multiple','Multiple',Date.now(),true,undefined,count).catch(()=>{})
+    if(recipient)void activity(j,recipient.name,conversationOrigin(j).message,'recipient',recipient.name,Date.now(),true,recipient.key,undefined,status).catch(()=>{})
   }
   async function routeMultiple(j,t,targets,log){
     if(hibernateBlocked())return hibernateCancel(j,log)
@@ -150,16 +166,16 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
           recipient.status='delivered';recipient.actor=result.actor;committed.push(result.actor)
         }else{
           if(!queueRecipient)throw Error('Recipient unavailable.')
-          child=queueRecipient(j,target)
-          child.routeParent=j.id
-          child.id=randomUUID()
+          if(conversationIsOwnerDevice(j)){
+           const childId=randomUUID();child=queueRecipient({...j,id:childId},target);child.routeParent=j.id;child.id=childId
+          }else{child=queueRecipient(j,target);child.routeParent=j.id;child.id=randomUUID()}
           change('INSERT INTO cloud_tickets VALUES(?,?,?,?,?,?,?)',child.id,child.id,t.device,target.kind,Date.now(),'needs_controller','[]')
           write(child)
           recipient.job=child.id;recipient.status='queued';write(j)
           committed.push(target.row.name)
           recipient.stage='start'
           if(child.type==='agent')setImmediate(()=>{void runRecipient(child.id).catch(()=>{})})
-          else if(child.desktop?.apiAgent)setImmediate(()=>{void mobile.runPi(child.id).catch(()=>{})})
+          else if(child.desktop?.apiAgent)setImmediate(()=>{void mobile.runPi(child.id,conversationIsOwnerDevice(child)?()=>ownerRoute?.ownsSync(conversationOrigin(child),j.id):undefined).catch(()=>{})})
         }
       }catch(error){
         recipient.status='failed';recipient.error=String(error?.message||error).slice(0,240);recipient.stage=recipient.stage||'delivery'
@@ -203,7 +219,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     turns.record(j)
     const parent=j.routeParent?read(j.routeParent):null,recipient=parent?.recipients?.find(r=>r.job===j.id)
     if(recipient){recipient.status='opened';write(parent);multiplePulse(parent,recipient,'opened')}
-    void mobile.activity('Opened',j.phone.message,'opened',j.desktop.actor||'Desktop',j.desktop.openedAt,!!recipient,recipient?.key).catch(()=>{})
+    void activity(j,'Opened',conversationOrigin(j).message,'opened',j.desktop.actor||'Desktop',j.desktop.openedAt,!!recipient,recipient?.key).catch(()=>{})
   }
   function finish(id,phase){
     turns.finish(id)
@@ -215,11 +231,11 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     clearTimeout(timers.get(j.id));timers.delete(j.id)
     j.desktop.state='withdrawn';j.status='completed';j.stage='No reply requested';delete j.work
     save(j,JSON.parse(ticket(j.id).log))
-    if(j.desktop.worker)void mobile.activity('Withdrawn',j.phone.message,'withdrawn',j.desktop.worker.actor).catch(()=>{})
-    void mobile.activity('',j.phone.message,'idle').catch(()=>{})
+    if(j.desktop.worker)void activity(j,'Withdrawn',conversationOrigin(j).message,'withdrawn',j.desktop.worker.actor).catch(()=>{})
+    void activity(j,'',conversationOrigin(j).message,'idle').catch(()=>{})
   }
   function hibernateCancel(j,log){
-    const latest=read(j.id);if(latest.phone?.sent||latest.answer||['delivered','steered','unconfirmed'].includes(latest.desktop?.state))return {id:j.id,decision:'hibernating',launched:false}
+    const latest=read(j.id);if(conversationOrigin(latest)?.sent||latest.answer||['delivered','steered','unconfirmed'].includes(latest.desktop?.state))return {id:j.id,decision:'hibernating',launched:false}
     j.status='cancelled';j.stage=j.quickMedia?.result?'Media result saved; remaining request held for hibernation.':'System hibernating before dispatch.'
     if(j.desktop)j.desktop.state='cancelled';save(j,log)
     return {id:j.id,decision:'hibernating',launched:false}
@@ -234,7 +250,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
   // send. A lost response or restart beyond that boundary is never retried.
   const connecting=new Set(),timers=new Map()
   const isConnecting=(j,t)=>j.status==='needs_controller'&&j.desktop?.state==='connecting'&&!j.desktop.openedAt&&
-    !j.phone?.sent&&!j.answer&&!j.desktop.worker&&ticket(j.id)?.phase==='needs_controller'&&matches(j,t)
+    !conversationOrigin(j)?.sent&&!j.answer&&!j.desktop.worker&&ticket(j.id)?.phase==='needs_controller'&&matches(j,t)
   function connectAgain(id){
     if(connecting.has(id))return
     clearTimeout(timers.get(id));timers.delete(id)
@@ -260,7 +276,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     save(j,log)
     // The final coordinator choice is already committed in this branch. Say
     // routing, never delivered; connector preflight can lag or fail later.
-    if(tries===1&&!j.routeParent&&Number.isSafeInteger(j.phone?.jarvisAt))announceRoute(j,t,knownCoordinator(t))
+    if(tries===1&&!j.routeParent&&Number.isSafeInteger(conversationOrigin(j)?.jarvisAt))announceRoute(j,t,knownCoordinator(t))
     let receipt,attempted=false,failure='connection'
     const eligible=()=>!hibernateBlocked()&&(retryable?isConnecting(read(j.id),t)&&Date.now()<deadline:pending(read(j.id)))
     const begin=()=>{
@@ -288,7 +304,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       current.desktop.lastFailure=failure
       current.desktop.retryAt=Date.now()+delay
       save(current,log)
-      void mobile.activity(current.stage,t.source,'working','PC').catch(()=>{})
+      void activity(current,current.stage,t.source,'working','PC').catch(()=>{})
       const timer=setTimeout(()=>{void Promise.resolve(connectAgain(j.id)).catch(()=>{})},delay)
       timer.unref?.();timers.set(j.id,timer)
       return {id:j.id,decision:'connecting'}
@@ -305,9 +321,9 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     save(current,log)
     if(!current.desktop.openedAt){
       const target=current.routeParent?read(current.routeParent).recipients?.find(r=>r.job===current.id):null
-      void mobile.activity(current.stage,t.source,receipt?.mode||'blocked',receipt?.actor||'PC',Date.now(),!!target,target?.key).catch(()=>{})
+      void activity(current,current.stage,t.source,receipt?.mode||'blocked',receipt?.actor||'PC',Date.now(),!!target,target?.key).catch(()=>{})
       if(!receipt&&mobile.owns(t.device)){
-        await mobile.send({author:'system',body:current.stage,reply:t.source},'delivery.'+j.id,t.device).catch(()=>{})
+        await publish(current,{author:'system',body:current.stage,reply:t.source},'delivery.'+j.id,t.device,false).catch(()=>{})
       }
     }
     return {id:j.id,decision:state}
@@ -316,7 +332,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
   // Persist the retry marker before scheduling, never resend a dispatched job.
   const jevTimers=new Map()
   const retryDelayMs=1500
-  const retryCurrent=(j,t,phase)=>{try{const latest=read(j.id);return latest.status==='waiting_for_wake'&&!latest.desktop&&!latest.phone?.sent&&latest.query===j.query&&matches(latest,t)&&ticket(j.id)?.phase===phase}catch{return false}}
+  const retryCurrent=(j,t,phase)=>{try{const latest=read(j.id);return latest.status==='waiting_for_wake'&&!latest.desktop&&!conversationOrigin(latest)?.sent&&latest.query===j.query&&matches(latest,t)&&ticket(j.id)?.phase===phase}catch{return false}}
   function armJevRetry(j,t){
     if(jevTimers.has(j.id)||!retryCurrent(j,t,'ready'))return
     const due=j.jevRetry?.retryAt
@@ -336,7 +352,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     j.stage='Jev timed out; retrying shortly'
     atomic(()=>{change("UPDATE cloud_tickets SET phase='ready' WHERE job=? AND phase='working'",j.id);write(j)})
     armJevRetry(j,t)
-    void mobile.activity(j.stage,t.source,'working','PC').catch(()=>{})
+    void activity(j,j.stage,t.source,'working','PC').catch(()=>{})
     return {id:j.id,decision:'jev-retry-held',launched:false}
   }
   async function check(id){
@@ -344,7 +360,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     const t=id?get("SELECT * FROM cloud_tickets WHERE phase='ready' AND job=?",id):get("SELECT c.* FROM cloud_tickets c JOIN jobs j ON j.id=c.job WHERE c.phase='ready' AND COALESCE(json_extract(j.data,'$.jevRetry.retryAt'),0)<=? ORDER BY c.created,c.rowid LIMIT 1",Date.now())
     if(!t)return {idle:true,launched:false}
     const j=read(t.job),log=[]
-    if(j.status!=='waiting_for_wake'||j.desktop||j.phone?.sent)return {idle:true,launched:false}
+    if(j.status!=='waiting_for_wake'||j.desktop||conversationOrigin(j)?.sent)return {idle:true,launched:false}
     if(!matches(j,t))return cancel(j,log)
     if(j.jevRetry?.state==='held'&&j.jevRetry.retryAt>Date.now()){armJevRetry(j,t);return {id:j.id,decision:'jev-retry-held',launched:false}}
     if(!change("UPDATE cloud_tickets SET phase='working' WHERE job=? AND phase='ready'",j.id).changes)return {idle:true,launched:false}
@@ -359,8 +375,8 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     const recovering=!!j.persistence?.localRoute
     let preferLocal=false,linkedWork
     async function observedReply(){
-      if(!j.phone.agentKey||!mobile.findSelectedReply||!matches(read(j.id),t))return null
-      try{return await mobile.findSelectedReply(t.device,t.source,j.phone.agentKey)}catch{return null}
+      if(!conversationOrigin(j).agentKey||!mobile.findSelectedReply||!matches(read(j.id),t))return null
+      try{return await mobile.findSelectedReply(t.device,t.source,conversationOrigin(j).agentKey)}catch{return null}
     }
     async function unavailable(){
       // A selected native chat may independently read shared Chat and answer
@@ -369,9 +385,9 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       if(!matches(latest,t))return cancel(latest,log)
       if(!['waiting_for_wake','needs_controller'].includes(latest.status))return {id:j.id,decision:latest.status}
       if(j.nativePreflight)latest.nativePreflight=j.nativePreflight
-      if(receipt&&receipt.agentKey===latest.phone.agentKey&&typeof receipt.id==='string'&&Number.isSafeInteger(receipt.seq)){
+      if(receipt&&receipt.agentKey===conversationOrigin(latest).agentKey&&typeof receipt.id==='string'&&Number.isSafeInteger(receipt.seq)){
         latest.status='answered';latest.stage='Reply received in shared Chat'
-        latest.phone.sent=receipt.id
+        conversationOrigin(latest).sent=receipt.id
         latest.sharedChatReply={id:receipt.id,seq:receipt.seq,at:receipt.at,agentKey:receipt.agentKey,ongoing:receipt.ongoing===true}
         if(latest.desktop)latest.desktop.state='reply-observed'
         // Do not invent a native turn receipt, worker acknowledgement, or a
@@ -384,27 +400,27 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       // asynchronous receipt lookup rather than overwriting a completed job.
       latest.status='failed';latest.stage='Selected chat unavailable. No other agent was contacted.'
       save(latest,log)
-      if(mobile.owns(t.device))await mobile.send({author:'system',reply:t.source,body:latest.stage},'unavailable.'+j.id,t.device)
+      if(mobile.owns(t.device))await publish(latest,{author:'system',reply:t.source,body:latest.stage},'unavailable.'+j.id,t.device)
       return {id:j.id,decision:'unavailable'}
     }
-    if(j.phone.agentKey&&(!handler||onlyLocal||recovering))return unavailable()
+    if(conversationOrigin(j).agentKey&&(!handler||onlyLocal||recovering))return unavailable()
     if(handler&&!recovering){
       const started=Date.now()
       let choice
-      if(j.phone.agentKey==='coordinator')choice={reason:'selected',explicit:true}
-      else if(j.phone.agentKey){
-        const pinned=enqueue.pool.profiles?.().find(p=>profileKey(p)===j.phone.agentKey)
+      if(conversationOrigin(j).agentKey==='coordinator')choice={reason:'selected',explicit:true}
+      else if(conversationOrigin(j).agentKey){
+        const pinned=enqueue.pool.profiles?.().find(p=>profileKey(p)===conversationOrigin(j).agentKey)
         if(!pinned||pinned.retired)return unavailable()
         choice=pinned.threadId===enqueue.pool.primary()?{reason:'selected',explicit:true}:{reason:'selected',worker:{...pinned,actor:desktopLabel(pinned.model)}}
       }else if(retryInterrupted&&!onlyLocal&&t.target!=='local'){choice={reason:'coordinator',explicit:true,error:'retry interrupted',fallback:'jev-retry-interrupted'}}
       else choice=await handler.decide(j,onlyLocal?'local':t.target).catch(()=>({reason:'default',error:'handler unavailable'}))
       if(hibernateBlocked())return hibernateCancel(j,log)
       if((retrying||retryInterrupted||choice.error==='timed out')&&!retryCurrent(j,t,'working'))return {id:j.id,decision:'cancelled',launched:false}
-      if(!retrying&&!retryInterrupted&&j.phone.jev===true&&!onlyLocal&&t.target!=='local'&&!j.phone.agentKey&&choice.reason==='default'&&choice.error==='timed out')return holdJevRetry(j,t,choice)
+      if(!retrying&&!retryInterrupted&&conversationOrigin(j).jev===true&&!onlyLocal&&t.target!=='local'&&!conversationOrigin(j).agentKey&&choice.reason==='default'&&choice.error==='timed out')return holdJevRetry(j,t,choice)
       if(retrying){
         // Preserve private/out-of-bounds and all existing explicit recipient decisions.
         // A failed retry uses the existing coordinator route, not a new agent or tool.
-        if(!onlyLocal&&t.target!=='local'&&!j.phone.agentKey&&choice.reason==='default'&&['timed out','unavailable','service error','invalid result','not configured','handler unavailable'].includes(choice.error))
+        if(!onlyLocal&&t.target!=='local'&&!conversationOrigin(j).agentKey&&choice.reason==='default'&&['timed out','unavailable','service error','invalid result','not configured','handler unavailable'].includes(choice.error))
           choice={...choice,reason:'coordinator',explicit:true,fallback:'jev-retry-failed'}
         j.jevRetry={...j.jevRetry,state:'finished',finishedAt:Date.now()}
       }
@@ -418,7 +434,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       delete j.voiceReply
       if(!matches(j,t))return cancel(j,log)
       preferLocal=!!(choice.local&&lead?.id&&t.target==='auto'&&!onlyLocal&&!historyRequest(j.query)&&(!choice.target||choice.target.key==='local/'+lead.id))
-      if(preferLocal&&choice.target?.key==='local/'+lead.id)j.phone.localSession=choice.target.key
+      if(preferLocal&&choice.target?.key==='local/'+lead.id)conversationOrigin(j).localSession=choice.target.key
       linkedWork=preferLocal?choice.context:undefined
       j.handled={reason:choice.reason,prior:choice.id,ms:Date.now()-started,actor:choice.target?.row.name||(preferLocal?localAgentName(lead.id,lead.name):choice.worker?.actor),recipient:choice.recipient,agentCount:choice.judgment?.agentCount,
         contextTurns:choice.judgment?.contextTurns,fallback:choice.fallback,routingTiming:choice.judgment?.routingTiming,
@@ -426,7 +442,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
         match:choice.judgment?.reference?choice.judgment.continuation:choice.judgment?.match,
         score:choice.judgment?.reference?choice.judgment.exchange?.p:choice.judgment?.subject?.p,error:choice.error}
       log.push({via:'handler',...j.handled})
-      if(j.phone.jev&&t.target!=='local'&&!onlyLocal&&!j.phone.photo&&!choice.local&&!choice.target?.row.localOnly&&mobile.measure)void mobile.measure(j.phone.message,j.query,choice.judgment,j.handled,t.device).catch(()=>{})
+      if(conversationOrigin(j).jev&&t.target!=='local'&&!onlyLocal&&!conversationOrigin(j).photo&&!choice.local&&!choice.target?.row.localOnly&&mobile.measure)void mobile.measure(conversationOrigin(j).message,j.query,choice.judgment,j.handled,t.device).catch(()=>{})
       if(choice.quickMedia){
         if(!choice.quickRemainder)return quickReply(j,t,choice.quickMedia,log)
         if(!await quickThenAgent(j,t,choice,log))return hibernateBlocked()?hibernateCancel(j,log):cancel(j,log)
@@ -435,7 +451,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       if(choice.recipients?.length)return routeMultiple(j,t,choice.recipients,log)
       if(choice.noDispatch){
         j.status='completed';j.stage=choice.clarify?'Clarification needed before selecting a chat agent':'No agent contacted';save(j,log)
-        if(choice.clarify&&matches(j,t))await mobile.send({author:'system',reply:t.source,body:'No agent was contacted. I couldn’t tell who you meant. Tap the name beside the message box to choose an agent. For several agents, choose Auto and start with their names joined by “and”, then a comma and your request.'},'route-clarify.'+j.id,t.device)
+        if(choice.clarify&&matches(j,t))await publish(j,{author:'system',reply:t.source,body:'No agent was contacted. I couldn’t tell who you meant. Tap the name beside the message box to choose an agent. For several agents, choose Auto and start with their names joined by “and”, then a comma and your request.'},'route-clarify.'+j.id,t.device)
         return {id:j.id,decision:choice.clarify?'clarify':'no-contact'}
       }
       if(choice.unavailable)return unavailable()
@@ -445,10 +461,10 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
         if(['image','speech'].includes(target.kind)){
           // Tools have no conversation. Keep the selected profile on the
           // coordinator's assignment, without triggering a render on a mention.
-          j.phone.requestedAgent={key:target.key,name,host,role}
+          conversationOrigin(j).requestedAgent={key:target.key,name,host,role}
           return sendToDesktop(j,t,log)
         }
-        if(!queueRecipient||j.phone.photo&&target.kind!=='pi'||j.desktopScope||j.reviewOwner)return unavailable()
+        if(!queueRecipient||conversationOrigin(j).photo&&target.kind!=='pi'||j.desktopScope||j.reviewOwner)return unavailable()
         let job
         try{
           atomic(()=>{
@@ -470,7 +486,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
         // Named/explicit selected recipients cannot silently fall back. Once
         // this exact routing choice is saved, announce before native preflight.
         // A topical candidate without a fixed recipient may still fall back.
-        if(j.phone.agentKey||choice.recipient)announceRoute(j,t,workerName(choice.worker))
+        if(conversationOrigin(j).agentKey||choice.recipient)announceRoute(j,t,workerName(choice.worker))
         const note=['jev-recent','quoted-turn','voice-reply'].includes(choice.reason)?'Follow-up to '+choice.id+'. Keep both message IDs and answer the current request. Do not reopen finished work.':choice.id?'Continue the existing request '+choice.id+'. This is a separate follow-up. Preserve both IDs.':'Direct assignment from the paired handler.'
         try{
           const result=await handoffs.resume(j.id,choice.worker,async()=>{
@@ -500,13 +516,13 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
             latest.desktop.state='unconfirmed';save(latest,log)
             return {id:j.id,decision:'unconfirmed'}
           }
-          if(j.phone.agentKey||choice.recipient){j.desktop=latest.desktop;const stages=['connector','initialize','resume','read-thread','list-threads'];const kinds=['busy','permission','missing','invalid','other','timeout','transport'];j.nativePreflight={at:Date.now(),stage:stages.includes(e.stage)?e.stage:'pre-admission',...(Number.isSafeInteger(e.rpcCode)?{rpcCode:e.rpcCode}:{}),...(kinds.includes(e.rpcClass)?{rpcClass:e.rpcClass}:{}),notSent:true,...(nativeTiming(e.nativeTiming)?{timing:nativeTiming(e.nativeTiming)}:{})};log.push({via:'worker',decision:'preflight-unavailable',...j.nativePreflight});return unavailable()}
+          if(conversationOrigin(j).agentKey||choice.recipient){j.desktop=latest.desktop;const stages=['connector','initialize','resume','read-thread','list-threads'];const kinds=['busy','permission','missing','invalid','other','timeout','transport'];j.nativePreflight={at:Date.now(),stage:stages.includes(e.stage)?e.stage:'pre-admission',...(Number.isSafeInteger(e.rpcCode)?{rpcCode:e.rpcCode}:{}),...(kinds.includes(e.rpcClass)?{rpcClass:e.rpcClass}:{}),notSent:true,...(nativeTiming(e.nativeTiming)?{timing:nativeTiming(e.nativeTiming)}:{})};log.push({via:'worker',decision:'preflight-unavailable',...j.nativePreflight});return unavailable()}
           log.push({via:'handler',decision:'unavailable'})
           return sendToDesktop(latest,t,log)
         }
       }
     }
-    if(j.phone.agentKey)return unavailable()
+    if(conversationOrigin(j).agentKey)return unavailable()
     if(t.target==='cloud'&&!onlyLocal)return sendToDesktop(j,t,log)
     if(t.target==='auto'&&!onlyLocal&&!preferLocal&&!recovering){
       const reply=replyTarget(j,t,roster)
@@ -515,22 +531,22 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       if(delivered)return delivered
       if(!matches(j,t))return cancel(j,log)
     }
-    if(j.phone.photo&&!onlyLocal)return sendToDesktop(j,t,log)
+    if(conversationOrigin(j).photo&&!onlyLocal)return sendToDesktop(j,t,log)
     const label=lead?localAgentName(lead.id,lead.name):'Local'
     const agentKey=lead?'local/'+lead.id:undefined
     j.persistence={version:1,...j.persistence,localRoute:true}
     j.stage=recovering?'Resuming interrupted local work':label+' · Choosing how to respond';j.status='running';j.model=lead?.id;write(j)
     // A tentative local route can still request a desktop handoff; do not announce yet.
-    void mobile.activity(recovering?j.stage:'Checking the request',t.source,'working',label,Date.now(),false,agentKey).catch(()=>{})
+    void activity(j,recovering?j.stage:'Checking the request',t.source,'working',label,Date.now(),false,agentKey).catch(()=>{})
     const started=Date.now()
     let chosen
     try{
-      if(j.phone.photo)throw Error('Local models cannot read photos.')
-      const nearby=j.phone.recent||[]
-      const saved=agentKey&&j.phone.localSession===agentKey?localHistory({device:t.device,model:lead.id,exclude:j.id}):[]
+      if(conversationOrigin(j).photo)throw Error('Local models cannot read photos.')
+      const nearby=conversationOrigin(j).recent||[]
+      const saved=agentKey&&conversationOrigin(j).localSession===agentKey?localHistory({device:t.device,model:lead.id,exclude:j.id}):[]
       const recent=[...saved.filter(turn=>!nearby.some(m=>m.id===turn.id)),...nearby]
       const currentWork=continuity?.snapshot({device:t.device,exclude:j.id})
-      const intent=!j.phone.reply&&statusIntent(j.query)
+      const intent=!conversationOrigin(j).reply&&statusIntent(j.query)
       if(intent&&currentWork)chosen={wake:false,answer:formatStatus(currentWork,intent),system:true}
       else {
         if(!lead)throw Error('No local lead available.')
@@ -542,8 +558,8 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
           write(j,false)
         }
         const capabilities={...await localContext?.(j.query),linkedWork}
-        chosen=await route({coreMemory:core(),query:j.query,dictated:j.phone.dictated,quote:j.phone.quote,reply:j.phone.reply,recent,historySummary:j.phone.conversationSummary,capabilities,reviewOwner:j.reviewOwner,desktopScope:j.desktopScope,currentWork,resume:j.persistence.board,checkpoint,
-          progress:(summary,phase='working')=>{if(matches(j,t))void mobile.activity(summary,t.source,phase,label,Date.now(),false,agentKey).catch(()=>{})}})
+        chosen=await route({coreMemory:core(),query:j.query,dictated:conversationOrigin(j).dictated,quote:conversationOrigin(j).quote,reply:conversationOrigin(j).reply,recent,historySummary:conversationOrigin(j).conversationSummary,capabilities,reviewOwner:j.reviewOwner,desktopScope:j.desktopScope,currentWork,resume:j.persistence.board,checkpoint,
+          progress:(summary,phase='working')=>{if(matches(j,t))void activity(j,summary,t.source,phase,label,Date.now(),false,agentKey).catch(()=>{})}})
       }
       if(chosen?.delegate||(chosen?.team&&chosen.wake))throw Error('Unfinished local delegation.')
       if(chosen?.assist&&!onlyLocal&&j.reviewOwner){
@@ -559,7 +575,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
       if(!matches(j,t))return cancel(j,log)
       j.type='local';j.status='failed';j.stage='Local routing or delegation failed. No desktop wake.'
       save(j,log)
-      void mobile.activity(j.stage,t.source,'blocked','PC').catch(()=>{})
+      void activity(j,j.stage,t.source,'blocked','PC').catch(()=>{})
       return {id:j.id,decision:'failed'}
     }
     if(hibernateBlocked())return hibernateCancel(j,log)
@@ -574,9 +590,9 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     j.status='answered';j.stage='Answered';j.model=responder;j.result=j.answer=chosen.answer;j.stats={turns:log}
     save(j,log)
     if(preferLocal&&lead&&!recovering&&!chosen.system)announceRoute(j,t,label)
-    const sent=await mobile.send({author:responder,body:j.answer,reply:j.phone.message,...(chosen.system?{}:{agentKey,agentLabel:label})},'session.'+j.id,t.device)
-    void mobile.activity('',t.source,'idle',label,Date.now(),false,agentKey).catch(()=>{})
-    j.phone.sent=sent.id;write(j,false)
+    const sent=await publish(j,{author:responder,body:j.answer,reply:conversationOrigin(j).message,...(chosen.system?{}:{agentKey,agentLabel:label})},'session.'+j.id,t.device)
+    void activity(j,'',t.source,'idle',label,Date.now(),false,agentKey).catch(()=>{})
+    conversationOrigin(j).sent=sent.id;write(j,false)
     return {id:j.id,decision:'reply'}
   }
   let work=Promise.resolve()
@@ -587,7 +603,7 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
   function resumeLocal(j){
     const t=ticket(j.id)
     if(!t||t.phase!=='paused'||j.status!=='paused'||!j.persistence?.localRoute||j.type!=='cloud'||
-       j.desktop||j.phone?.sent||j.answer||!matches(j,t))throw Error('No interrupted paired local turn to resume.')
+       j.desktop||conversationOrigin(j)?.sent||j.answer||!matches(j,t))throw Error('No interrupted paired local turn to resume.')
     atomic(()=>{
       if(!change("UPDATE cloud_tickets SET phase='ready' WHERE job=? AND phase='paused'",j.id).changes)
         throw Error('This request already changed.')
@@ -613,19 +629,19 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
     for(const t of interrupted){const j=read(t.job);if(!['applying','forwarding'].includes(j.quickMedia?.state)||!matches(j,t))continue
       const wasForwarding=j.quickMedia.state==='forwarding',hasRemainder=!!j.quickMedia.remainder;
       j.quickMedia.state='uncertain';j.status='answered';j.stage='Media control unconfirmed';j.model='system';j.result=j.answer=(wasForwarding?j.quickMedia.result:'Rain could not confirm that control. I did not retry.')+(hasRemainder?' The remaining agent request was interrupted before handoff. Please resend only that part.':'');save(j,[{via:'quick-media',ok:false}]);
-      try{const sent=await mobile.send({author:'system',body:j.answer,reply:t.source},'session.'+j.id,t.device);j.phone.sent=sent.id;write(j,false)}catch{}
+      try{const sent=await publish(j,{author:'system',body:j.answer,reply:t.source},'session.'+j.id,t.device);conversationOrigin(j).sent=sent.id;write(j,false)}catch{}
     }
     const unsent=db.prepare("SELECT * FROM cloud_tickets WHERE phase IN ('ready','working') AND log='[]' ORDER BY created,rowid").all()
     for(const t of unsent){
       const j=read(t.job)
-      if(j.type!=='cloud'||!matches(j,t)||j.phone.sent||j.desktop||j.issue||j.answer)continue
+      if(j.type!=='cloud'||!matches(j,t)||conversationOrigin(j).sent||j.desktop||j.issue||j.answer)continue
       if(t.phase==='working'){
-        const local=j.status==='running'&&j.persistence?.localRoute&&t.target!=='cloud'&&!j.phone.photo
+        const local=j.status==='running'&&j.persistence?.localRoute&&t.target!=='cloud'&&!conversationOrigin(j).photo
         if(!local&&j.status!=='waiting_for_wake')continue
         if(local&&(!continuity?.enabled()||(j.persistence.attempts||0)>=2)){
           j.status='paused';j.persistence.hold='Local phone work interrupted. Check before resuming.';j.stage=j.persistence.hold
           save(j,[])
-          void mobile.activity(j.stage,t.source,'blocked','PC').catch(()=>{})
+          void activity(j,j.stage,t.source,'blocked','PC').catch(()=>{})
           continue
         }
         const restored=atomic(()=>{
@@ -657,5 +673,6 @@ export function createDesk({db,read,write,mobile,models,core=()=>[],continuity,o
   // Only the local intake supplies the stored ID. A long local turn must
   // not hold up an independent desktop delivery.
   const intake=id=>handler&&ticket(id)?.target!=='local'?check(id):wake()
-  return {authorize,wake,intake,wrapUp:enqueue.wrapUp,nativeAnswer:enqueue.nativeAnswer,turnStatus:enqueue.turnStatus,appTool:enqueue.appTool,pending,acknowledge,dismiss,finish,resumeLocal,restore:reconnect,reconnectUnsent,diagnose:enqueue.diagnose,handoffs,turns,handler,pool:enqueue.pool}
+  return {authorize,authorizeOwner,wake,intake,wrapUp:enqueue.wrapUp,nativeAnswer:enqueue.nativeAnswer,turnStatus:enqueue.turnStatus,appTool:enqueue.appTool,pending,acknowledge,dismiss,finish,resumeLocal,restore:reconnect,reconnectUnsent,diagnose:enqueue.diagnose,handoffs,turns,handler,pool:enqueue.pool}
 }
+

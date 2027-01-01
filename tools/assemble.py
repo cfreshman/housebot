@@ -50,12 +50,13 @@ def load():
         published=json.loads(revisions.read_bytes())
         for row in sources.values():
             if row['file'] in published:row['revision']=published[row['file']]
+    workspaceAdditions={'T/control/receiver-transaction.mjs': 'modules/harness/control/receiver-transaction.mjs', 'T/control/conversation-principal.mjs': 'modules/harness/control/conversation-principal.mjs', 'T/control/owner-grant-reader.mjs': 'modules/harness/control/owner-grant-reader.mjs', 'T/control/owner-device-storage.mjs': 'modules/harness/control/owner-device-storage.mjs', 'T/control/owner-device-ingress.mjs': 'modules/harness/control/owner-device-ingress.mjs', 'T/control/paired-device-ingress.mjs': 'modules/harness/control/paired-device-ingress.mjs', 'H/research/housebot-app-stage/harness-owner-provider.mjs': 'modules/owner/housebot-app/harness-owner-provider.mjs', 'H/research/housebot-app-stage/incumbent-workspace.mjs': 'modules/owner/housebot-app/incumbent-workspace.mjs', 'H/research/housebot-app-stage/merge-workspace-history.mjs': 'modules/owner/housebot-app/merge-workspace-history.mjs', 'H/research/housebot-app-stage/owner-device-approval-provider.mjs': 'modules/owner/housebot-app/owner-device-approval-provider.mjs'}
     additions=ROOT/'modules/additions.json'
     if additions.exists():
         for key,name in json.loads(additions.read_bytes()).items():
             if (key in sources or not ((key.startswith('H/') and key.endswith('.py')) or
                     (key.startswith('H/src/housebot/interfaces/splat-viewer/') and key.endswith(('.mjs','.html'))) or
-                    (key.startswith('T/') and key.endswith('.cjs')) or (key=='H/research/housebot-app-stage/home-music-provider.mjs' and name=='modules/owner/housebot-app/home-music-provider.mjs') or (key=='H/research/housebot-app-stage/room-capture-partial.mjs' and name=='modules/owner/housebot-app/room-capture-partial.mjs')) or not name.startswith(('modules/','services/','src/','harness/'))):
+                    (key.startswith('T/') and key.endswith('.cjs')) or workspaceAdditions.get(key)==name or (key=='T/messages/site/drizzle/0022_owner_device_approval_targets.sql' and name=='modules/relay/migrations/0022_owner_device_approval_targets.sql') or (key=='H/research/housebot-app-stage/home-music-provider.mjs' and name=='modules/owner/housebot-app/home-music-provider.mjs') or (key=='H/research/housebot-app-stage/room-capture-partial.mjs' and name=='modules/owner/housebot-app/room-capture-partial.mjs')) or not name.startswith(('modules/','services/','src/','harness/'))):
                 raise ValueError('Review new source mapping: '+key)
             path=safe(ROOT,name)
             if path.suffix!=Path(key).suffix:raise ValueError('Incompatible component type')

@@ -15,7 +15,14 @@ import {peerGrant} from './peer-access.mjs'
 const home=(thMachineConfig.hubOrigin)
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(s)
 const sensitive=/(?:\bsk-[\w-]{16,}|\bgithub_pat_|-----BEGIN .*PRIVATE KEY|\bBearer\s+\S{10,}|(?:api[_-]?key|password|token)\s*[:=]\s*\S+)/i
-export async function fleet(op,args={},test){
+const OWNER_DEVICE_APPROVAL=Symbol('verified owner-device approval target')
+// Called only by the existing receiver's freshly verified owner-origin job
+// route; the public fleet tool schema has no approval-target argument.
+export async function fleetForOwnerDevice(op,args,target){
+ if(op!=='worker_chat'||args.fromPhone||!target||target.device!==args.device)throw Error('Invalid owner-device worker origin')
+ return fleet(op,args,undefined,{key:OWNER_DEVICE_APPROVAL,target})
+}
+export async function fleet(op,args={},test,ownerOrigin){
  const desk=test?.pc||await loadDesk(join(process.env.LOCALAPPDATA,'OrbitLocal'))
  if(!desk)throw Error('The PC has no paired identity.')
  const relay=link(home)
@@ -232,7 +239,8 @@ export async function fleet(op,args={},test){
    if(performance)request.speech=device
    if(personal)request.personal=true
    if(peer)request.peer=device
-   let result=completedOrder||await post('letter',{id,agent:selected.id,pk:selected.session,request})
+   const ownerApprovalTarget=ownerOrigin?.key===OWNER_DEVICE_APPROVAL&&op==='worker_chat'&&target?.provider==='codex'?ownerOrigin.target:undefined
+   let result=completedOrder||await post('letter',{id,agent:selected.id,pk:selected.session,request,...(ownerApprovalTarget?{ownerApprovalTarget}:{})})
    if(personal&&result.status==='offered'){
      const bytes=await keys.photoSeal(args.reference,id,'dictation')
      const headers={'content-type':'application/octet-stream','x-th-key':desk.token,'x-th-id':id,'x-th-agent':selected.id}

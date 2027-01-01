@@ -3,7 +3,11 @@
   "H/research/gtsam-provider/prepare_camera_evidence.py": "modules/adapters/gtsam-provider/prepare_camera_evidence.py",
   "H/research/gtsam-provider/query_registration_graph.py": "modules/adapters/gtsam-provider/query_registration_graph.py",
   "H/research/gtsam-provider/refresh_camera_job.py": "modules/adapters/gtsam-provider/refresh_camera_job.py",
+  "H/research/housebot-app-stage/harness-owner-provider.mjs": "modules/owner/housebot-app/harness-owner-provider.mjs",
   "H/research/housebot-app-stage/home-music-provider.mjs": "modules/owner/housebot-app/home-music-provider.mjs",
+  "H/research/housebot-app-stage/incumbent-workspace.mjs": "modules/owner/housebot-app/incumbent-workspace.mjs",
+  "H/research/housebot-app-stage/merge-workspace-history.mjs": "modules/owner/housebot-app/merge-workspace-history.mjs",
+  "H/research/housebot-app-stage/owner-device-approval-provider.mjs": "modules/owner/housebot-app/owner-device-approval-provider.mjs",
   "H/research/housebot-app-stage/room-capture-partial.mjs": "modules/owner/housebot-app/room-capture-partial.mjs",
   "H/research/hydra-room-provider/import_native_result.py": "modules/adapters/hydra-room-provider/import_native_result.py",
   "H/research/hydra-room-provider/native_room_graph_candidate.py": "modules/adapters/hydra-room-provider/native_room_graph_candidate.py",
@@ -20,5 +24,12 @@
   "H/research/standard-task-planner/graph_plan.py": "modules/intelligence/graph_plan.py",
   "H/src/housebot/interfaces/splat-viewer/current-preview.html": "modules/home/interfaces/splat-viewer/current-preview.html",
   "T/HousebotConversation/registration-graph-evidence.cjs": "modules/adapters/gtsam-provider/registration-graph-evidence.cjs",
-  "T/HousebotConversation/room-place-evidence.cjs": "modules/adapters/hydra-room-provider/room-place-evidence.cjs"
+  "T/HousebotConversation/room-place-evidence.cjs": "modules/adapters/hydra-room-provider/room-place-evidence.cjs",
+  "T/control/conversation-principal.mjs": "modules/harness/control/conversation-principal.mjs",
+  "T/control/owner-device-ingress.mjs": "modules/harness/control/owner-device-ingress.mjs",
+  "T/control/owner-device-storage.mjs": "modules/harness/control/owner-device-storage.mjs",
+  "T/control/owner-grant-reader.mjs": "modules/harness/control/owner-grant-reader.mjs",
+  "T/control/paired-device-ingress.mjs": "modules/harness/control/paired-device-ingress.mjs",
+  "T/control/receiver-transaction.mjs": "modules/harness/control/receiver-transaction.mjs",
+  "T/messages/site/drizzle/0022_owner_device_approval_targets.sql": "modules/relay/migrations/0022_owner_device_approval_targets.sql"
 }

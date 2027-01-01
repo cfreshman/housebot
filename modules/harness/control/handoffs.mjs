@@ -1,24 +1,25 @@
+import {conversationOrigin,conversationHome,conversationIsOwnerDevice,conversationMatches,conversationReceipt} from './conversation-principal.mjs'
 import {nativeTiming} from './native-chat.mjs'
 import {workerName} from './models.mjs'
 // Keep the original paired request, its checkpoint and authority intact across
 // worker handoff. The PC owns the destination. A phone label is never an ID.
 export function createHandoffs({db,mobile,read,write,pending,pool,turns,apiAgents,multiPulse}){
   const active=new Map()
-  const source=db.prepare('SELECT job FROM phone_receipts WHERE device=? AND message=?')
+  const source={get:(home,message)=>conversationReceipt(db,home,message)}
   // These are pointers for the coordinator. No lookup here starts work,
   // changes ownership, or treats unquoted messages as worker instructions.
   function context(job){
     if(!allowed(job)||job.desktopScope)return {}
-    const items=job.phone.recent||[],unassignedEarlier=[]
+    const items=conversationOrigin(job).recent||[],unassignedEarlier=[]
     let cardReply
     for(const m of items){
-      const answer=m.id===job.phone.reply&&m.ask&&m.speaker!=='you'
+      const answer=m.id===conversationOrigin(job).reply&&m.ask&&m.speaker!=='you'
       const origin=answer?m.reply:m.speaker==='you'?m.id:null
       if(!origin)continue
-      const reference=source.get(job.phone.device,origin)
+      const reference=source.get(conversationHome(job),origin)
       if(!reference||reference.job==='status'||reference.job===job.id)continue
       let earlier;try{earlier=read(reference.job)}catch{continue}
-      if(earlier.phone?.device!==job.phone.device||earlier.phone?.message!==origin||earlier.desktop?.state==='withdrawn'||earlier.status==='cancelled')continue
+      if(conversationHome(earlier)!==conversationHome(job)||conversationOrigin(earlier)?.message!==origin||earlier.desktop?.state==='withdrawn'||earlier.status==='cancelled')continue
       const w=earlier.desktop?.worker
       if(answer){
         cardReply={issuer:m.speaker,sourceJob:earlier.id,open:allowed(earlier)}
@@ -26,23 +27,23 @@ export function createHandoffs({db,mobile,read,write,pending,pool,turns,apiAgent
           cardReply.worker={model:w.model,thinking:w.thinking,slot:w.slot}
           if(cardReply.open&&earlier.work)cardReply.checkpoint=earlier.work
         }
-      }else if(allowed(earlier)&&!w&&!earlier.phone.ack&&!earlier.work){
+      }else if(allowed(earlier)&&!w&&!conversationOrigin(earlier).ack&&!earlier.work){
         unassignedEarlier.push({id:earlier.id,message:m.id})
       }
     }
     return {...(cardReply?{cardReply}:{}),...(unassignedEarlier.length?{unassignedEarlier}:{})}
   }
-  const allowed=j=>pending(j)&&mobile.owns(j.phone.device)
+  const allowed=j=>pending(j)&&mobile.owns(conversationHome(j))
   const summary=j=>{
     const w=j.desktop?.worker
     return {id:j.id,status:w?.state||'unassigned',actor:w?workerName(w):undefined,model:w?.model,thinking:w?.thinking,slot:w?.slot,sentAt:w?.sentAt,acknowledgedAt:w?.acknowledgedAt}
   }
   const pulse=(j,phase,actor,at)=>{
-    if(!mobile.owns(j.phone.device))return
+    if(!mobile.owns(conversationHome(j)))return
     actor=workerName(j.desktop.worker)
     multiPulse?.(j,phase)
     const recipient=j.routeParent?read(j.routeParent).recipients?.find(r=>r.job===j.id):null
-    void mobile.activity(phase==='assigned'?'Sent to '+actor:phase==='accepted'?'Acknowledged by '+actor:'Worker delivery unconfirmed',j.phone.message,phase,actor,at,!!recipient,recipient?.key).catch(()=>{})
+    void mobile.activity(phase==='assigned'?'Sent to '+actor:phase==='accepted'?'Acknowledged by '+actor:'Worker delivery unconfirmed',conversationOrigin(j).message,phase,actor,at,!!recipient,recipient?.key).catch(()=>{})
   }
   function checkCurrent(j){
     if(!allowed(j))throw Error('Only a current request from the paired phone can be handed off.')
@@ -64,7 +65,7 @@ export function createHandoffs({db,mobile,read,write,pending,pool,turns,apiAgent
     if(recoverPi){
       const worker=job.desktop.worker
       if(!caller||(caller!==pool.primary()&&!previousOwner)||worker?.kind!=='pi'||worker.state!=='sent'||agent!=='pi/'+worker.threadId||
-         !worker.sentAt||job.phone.sent||job.answer||active.has(id))throw Error('Recovery requires the coordinator and the original sent Pi assignment.')
+         !worker.sentAt||conversationOrigin(job).sent||job.answer||active.has(id))throw Error('Recovery requires the coordinator and the original sent Pi assignment.')
       if(!apiAgents?.recoverPi)throw Error('Pi recovery is unavailable.')
       await apiAgents.recoverPi(job,()=>allowed(read(id))&&valid())
       return summary(read(id))
@@ -121,7 +122,7 @@ export function createHandoffs({db,mobile,read,write,pending,pool,turns,apiAgent
         if(error.code==='WORKER_ACCESS_UNVERIFIED'&&allowed(current)&&!current.desktop.worker){
           current.stage=error.message
           write(current)
-          await mobile.activity(current.stage,current.phone.message,'blocked','PC').catch(()=>{})
+          await mobile.activity(current.stage,conversationOrigin(current).message,'blocked','PC').catch(()=>{})
         }
         if(allowed(current)&&current.desktop.worker?.state==='sending'){
           const w=current.desktop.worker
@@ -164,27 +165,27 @@ export function createHandoffs({db,mobile,read,write,pending,pool,turns,apiAgent
     for(const row of rows.reverse()){
       const job=read(row.id),w=job.desktop?.worker
       if(job.routeParent||job.recipients?.length){
-        if(job.recipients?.length)result.push({phase:'multiple',reply:job.phone.message,label:'Multiple',count:job.recipients.length,observedAt:job.updated})
+        if(job.recipients?.length)result.push({phase:'multiple',reply:conversationOrigin(job).message,label:'Multiple',count:job.recipients.length,observedAt:job.updated})
         for(const recipient of job.recipients||[]){
-          result.push({phase:'recipient',reply:job.phone.message,label:recipient.name,agentKey:recipient.key,recipientStatus:recipient.status,observedAt:job.updated})
+          result.push({phase:'recipient',reply:conversationOrigin(job).message,label:recipient.name,agentKey:recipient.key,recipientStatus:recipient.status,observedAt:job.updated})
           if(!recipient.job)continue
           let child;try{child=read(recipient.job)}catch{continue}
-          if(child.routeParent!==job.id||child.phone?.device!==device||child.phone?.message!==job.phone.message)continue
+          if(child.routeParent!==job.id||conversationHome(child)!==device||conversationOrigin(child)?.message!==conversationOrigin(job).message)continue
           const worker=child.desktop?.worker
-          const add=(phase,observedAt)=>{if(observedAt)result.push({phase,reply:job.phone.message,label:recipient.name,agentKey:recipient.key,member:true,observedAt})}
+          const add=(phase,observedAt)=>{if(observedAt)result.push({phase,reply:conversationOrigin(job).message,label:recipient.name,agentKey:recipient.key,member:true,observedAt})}
           add(child.desktop?.state==='steered'?'steered':'delivered',child.desktop?.sentAt)
           add('opened',child.desktop?.openedAt)
           add('assigned',worker?.sentAt);add('accepted',worker?.acknowledgedAt)
           if(worker?.failedAt&&!worker?.acknowledgedAt)add('handoffFailed',worker.failedAt)
         }
       }
-      if(!w||job.phone?.device!==device||job.desktop?.state==='cancelled')continue
-      const add=(phase,observedAt)=>{if(observedAt)result.push({phase,reply:job.phone.message,label:workerName(w),observedAt})}
+      if(!w||conversationHome(job)!==device||job.desktop?.state==='cancelled')continue
+      const add=(phase,observedAt)=>{if(observedAt)result.push({phase,reply:conversationOrigin(job).message,label:workerName(w),observedAt})}
       if(job.desktop.state==='withdrawn'){add('withdrawn',job.updated);continue}
       add('assigned',w.sentAt)
       add('accepted',w.acknowledgedAt)
       if(w.failedAt&&!w.acknowledgedAt)add('handoffFailed',w.failedAt)
-      if(job.phone.sent||job.status==='answered')add('idle',job.updated)
+      if(conversationOrigin(job).sent||job.status==='answered')add('idle',job.updated)
     }
     return result
   }

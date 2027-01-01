@@ -15,6 +15,7 @@ import tempfile
 import time
 import uuid
 from assemble import ROOT,ROOTS,load
+import workspace_release_transaction as workspace_release
 from installed_inputs import original,RAW_BROKER,broker_paths,OFFLOAD,offload_paths
 
 GUEST_CLOCK='H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs'
@@ -77,6 +78,8 @@ def viewerSyntax(data,key):
         subprocess.run(['node','--input-type='+('module' if 'module' in options else 'commonjs'),'--check'],
                        input=body.encode(),check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 def syntax(data,key):
+    if key in workspace_release.SCOPE:
+        subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));return
     if key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING or key in OWNER_HOME_MUSIC or key in OWNER_CAPTURE or key in OWNER_SENSOR_SETTINGS:
         subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -148,9 +151,40 @@ def owner_refresh(operation,folder=None,expected=None):
         if run.returncode:
             err.seek(0);raise RuntimeError(err.read().decode('utf-8-sig',errors='replace')[-520:])
         out.seek(0);return json.loads(out.read().decode('utf-8-sig'))
+def workspace_syntax(change):
+    key,data=change
+    subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+def receiver_refresh(operation,folder=None,expected=None):
+    cmd=['pwsh.exe','-NoProfile','-NonInteractive','-File',str(ROOT/'tools/harness-receiver-refresh.ps1'),'-Installation',str(stage),'-ExistingHome',str(args.home.resolve()),'-ExistingPlatform',str((args.platform or args.home.parent/'turtle-hares').resolve()),'-Backup',str(folder or stage.parent),'-Mode',operation]
+    if expected:cmd+=['-ExpectedPid',str(expected)]
+    run=subprocess.run(cmd,stdin=subprocess.DEVNULL,capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if run.returncode:raise RuntimeError('Receiver lifecycle check unavailable')
+    return json.loads(run.stdout.decode('utf-8-sig'))
+class WorkspaceOwners:
+    def __init__(self,folder):self.folder=folder
+    def inspect(self,name):return (receiver_refresh if name=='receiver' else owner_refresh)('Inspect')
+    def idle(self):return receiver_refresh('Idle').get('idle') is True
+    def drain(self,name,expected):return (receiver_refresh if name=='receiver' else owner_refresh)('Drain',self.folder,expected['pid'])
+    def resume(self,name,expected):
+        method=receiver_refresh if name=='receiver' else owner_refresh
+        method('Resume',self.folder)
+        return method('Inspect')
+    def ready(self,name,expected):
+        if self.inspect(name)!=expected:raise ValueError('Workspace owner readiness changed')
+def plan_workspace():
+    if args.owner:raise ValueError('Workspace scope owns its exact receiver and publisher')
+    folder=private/uuid.uuid4().hex
+    owners=WorkspaceOwners(folder)
+    bodies={};sources={}
+    for key in sorted(workspace_release.SCOPE):
+        body,sha=render(key);workspace_syntax((key,body));bodies[key]=body;sources[key]={'source':layout[key]['file'],'sourceSha':sha}
+    receipts={name:owners.inspect(name) for name in ('receiver','publisher')}
+    if args.action=='plan':workspace_release.prepare(stage,folder,bodies,receipts,source_info=sources)
+    print(json.dumps({'plan':folder.name if args.action=='plan' else None,'files':sorted(bodies),'owners':receipts,'writesToOriginal':False,'workspace':True},indent=2))
 def plan():
     global route_khronos
     chosen={select(s) for s in args.modules}
+    if chosen==workspace_release.SCOPE:return plan_workspace()
     if GUEST_CLOCK in chosen and (len(chosen)!=1 or args.owner):raise ValueError('Release the one guest clock module separately')
     if chosen & GUEST_DIMENSIONS and (chosen!=GUEST_DIMENSIONS or args.owner):raise ValueError('Release exactly both guest dimensions modules together')
     if chosen & SHARED_MAP and (chosen!=SHARED_MAP or args.owner):raise ValueError('Release both mapped copies of the shared map reader together')
@@ -226,6 +260,8 @@ def apply(rollback):
     folder=private/args.id
     spec=read(folder/'plan.json')
     if spec['id']!=args.id:raise ValueError('Plan mismatch')
+    if set(spec['files'])==workspace_release.SCOPE:
+        return workspace_release.execute(stage,folder,WorkspaceOwners(folder),rollback=rollback,syntax=workspace_syntax,source_check=lambda rec:check(local(ROOT,rec['source']),rec['sourceSha']))
     done='restored' if rollback else 'active'
     if (folder/(done+'.json')).exists():raise ValueError('Already '+done)
     if rollback and not (folder/'active.json').exists():raise ValueError('Release is not active')

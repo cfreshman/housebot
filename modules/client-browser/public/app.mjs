@@ -29,6 +29,9 @@ import {realtimeClient} from './socket-client.mjs?v=2026.12.26.220'
 import {preparePhoto,upload,download} from './photo.mjs'
 import {browserSpeech,pcSpeech} from './speech.mjs'
 import {scanner} from './scanner.mjs'
+import {sharedHarnessWorkspace} from './shared-harness-workspace.mjs'
+import {createTablePane as createSharedTablePane} from './table-pane.mjs'
+let sharedWorkspace=null,sharedOlder=null,sharedBoard=null,sharedRecipients=[],sharedTarget=null,sharedReply=null,sharedPending=new Map(),sharedStatusTimer=null,sharedSending=false,sharedComposerRefresh=null,sharedRouteRefresh=null,sharedQuery='',sharedSearchGeneration=0,sharedRefreshTimer=null,sharedRefreshing=false,sharedCapabilities={},sharedTaskView='cards',sharedTableId='table',sharedTablePane=null,sharedApprovalUI=null,sharedOwnerIdentity=null,sharedReceiptLabels=new Map(),sharedDraftRequest=null
 const $=id=>document.getElementById(id)
 const el=(name,cls='',text='')=>{const node=document.createElement(name);node.className=cls;node.textContent=text;return node}
 const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
@@ -625,7 +628,7 @@ async function enroll(companion=false){
    await put('device',self)
    return self
 }
-scanner({enroll,api,success:async()=>{
+scanner({enroll,api,ownerPair:async invitation=>{if(!await enterSharedWorkspace(invitation))throw Error('Workspace unavailable')},success:async()=>{
  if(!linked)await check()
  if(linked){$('reader').close();$('preferences').close();toast('Paired with your PC')}
 }})
@@ -1354,23 +1357,25 @@ function restoreAgentLabel(message){
 }
 function draw(force=false){
  if(initialLoad)return
- outputs.refresh()
+ const shared=!!sharedWorkspace
+ if(!shared)outputs.refresh()
  const b=$('conversation'),position=force?{end:true}:beforeChange(b)
+ if(shared&&filter){b.replaceChildren();sharedApprovalUI?.render(b);if(!sharedApprovalUI?.count())b.append(el('p','','No pending approvals'));return}
  const all=[...history,...pending.filter(p=>!p.preparing).map(p=>({...p.body,author:'you',id:p.envelope.id,at:p.at,queued:true}))]
  const seen=new Set(all.filter(m=>m.author==='you'&&m.reply&&!m.queued).map(m=>m.reply))
- const open=m=>safetyCard(m)?safetyOpen(m,all,self?.code):m.ask&&m.author!=='you'&&(!m.device||m.device===self.code)&&!seen.has(m.id)&&!dismissedQuestions.has(m.id)
+ const open=m=>!shared&&(safetyCard(m)?safetyOpen(m,all,self?.code):m.ask&&m.author!=='you'&&(!m.device||m.device===self.code)&&!seen.has(m.id)&&!dismissedQuestions.has(m.id))
  const unanswered=all.filter(open)
  clearTimeout(safetyExpiry)
  const expires=unanswered.filter(safetyCard).reduce((at,m)=>Math.min(at,m.safetyApproval.expires),Infinity)
  if(Number.isFinite(expires))safetyExpiry=setTimeout(()=>draw(),Math.min(2147483647,Math.max(1,expires-Date.now()+1)))
- refreshPin()
+ if(!shared)refreshPin()
  chatActionCount=unanswered.length
- $('count').textContent=unanswered.length+computerApprovals.count()||''
- if(navigation)navigation.paint()
- else{$('all').setAttribute('aria-pressed',String(!workspace.visible()&&!filter));$('attention').setAttribute('aria-pressed',String(!workspace.visible()&&filter))}
+ if(!shared)$('count').textContent=unanswered.length+computerApprovals.count()||''
+ if(!shared&&navigation)navigation.paint()
+ else if(!shared){$('all').setAttribute('aria-pressed',String(!workspace.visible()&&!filter));$('attention').setAttribute('aria-pressed',String(!workspace.visible()&&filter))}
  // Keep exact-message receipts in the encrypted history. Only the actionable
  // prompt belongs in the conversation, never its protocol messages.
- const merged=filter?unanswered:pictures.merge(all.filter(m=>m.kind!=='voiceProfile'&&!(m.author==='system'&&m.voiceProfiles)&&
+ const merged=shared?all:filter?unanswered:pictures.merge(all.filter(m=>m.kind!=='voiceProfile'&&!(m.author==='system'&&m.voiceProfiles)&&
    m.kind!=='safetyDecision'&&m.kind!=='safetyResolution'&&(!safetyCard(m)||open(m))))
  if(!filter&&!position.end){
    // The last-N window normally drops a leading message per arrival. Keep
@@ -1382,21 +1387,22 @@ function draw(force=false){
  const rows=filter?merged:merged.slice(-visibleCount)
  const expanded=new Set([...b.querySelectorAll('article[id] details[open]')].map(d=>d.closest('article').id))
  rowSizes?.disconnect()
- pictures.beforeDraw()
+ if(!shared)pictures.beforeDraw()
  autoPhoto?.disconnect()
  b.replaceChildren()
+ if(shared&&sharedOlder)b.append(messageButton(sharedQuery?'Earlier matches':'Earlier messages',()=>olderSharedMessages().catch(e=>toast(e.message))))
  if(!rows.length&&(!filter||!computerApprovals.count())){
    const welcome=el('div','empty')
-   welcome.append(el('h2','',filter?'All caught up':'What’s on your mind?'),el('p','',filter?'Questions, decisions and requests for action appear here.':'Send an idea to Codex or check what’s running on your PC.'))
-   welcome.append(messageButton(filter?'Back to chat':'Check PC status',()=>{if(filter){navigation.visit('all')}else{clearSpoken();$('text').value='Status';route('local');fit();$('composer').requestSubmit();route(preferredRoute)}}))
+   if(shared)welcome.append(el('h2','',sharedQuery?'No matches on this page':'No messages'));else welcome.append(el('h2','',filter?'All caught up':'What’s on your mind?'),el('p','',filter?'Questions, decisions and requests for action appear here.':'Send an idea to Codex or check what’s running on your PC.'))
+   if(!shared)welcome.append(messageButton(filter?'Back to chat':'Check PC status',()=>{if(filter){navigation.visit('all')}else{clearSpoken();$('text').value='Status';route('local');fit();$('composer').requestSubmit();route(preferredRoute)}}))
    b.append(welcome)
  }
  let day='',prev=null,lastNode=null
  for(const m of rows){
    const date=new Date(m.at).toLocaleDateString([],{month:'short',day:'numeric'})
    if(date!==day){day=date;prev=null;b.append(el('div','day',day))}
-   if(m.localPicture){b.append(pictures.card(m));prev=lastNode=null;continue}
-   if(m.author==='astra'&&!m.agentKey&&(!m.agentLabel||m.agentLabel==='Astra'||m.agentLabel==='Fox')&&directFork(m.reply)){
+   if(!shared&&m.localPicture){b.append(pictures.card(m));prev=lastNode=null;continue}
+   if(!shared&&m.author==='astra'&&!m.agentKey&&(!m.agentLabel||m.agentLabel==='Astra'||m.agentLabel==='Fox')&&directFork(m.reply)){
      m.agentKey=forkKey;m.agentLabel='Fork'
    }
    const own=m.author==='you',node=el('article',own?'you':m.ask?'decision':'')
@@ -1406,12 +1412,12 @@ function draw(force=false){
    if(grouped){node.classList.add('continuation');lastNode.classList.add('continues')}
    prev=m;lastNode=node
    node.id='m-'+m.id
-   const meta=el('div','meta'),label=own&&m.origin==='pc-voice'?'You · PC voice':own&&m.to==='agent'?'You → '+(m.agentLabel||'Agent'):!own&&m.agentLabel?m.agentLabel:own&&m.to==='cloud'?'You to Cloud':names[m.author]
-   const sender=!own&&(m.author!=='system'||m.agentKey||m.agentLabel==='Dot')?agents.sender(m.author,m.agentKey,label):el('strong','',label)
+   const meta=el('div','meta'),label=shared?(own?'You':m.agentLabel||m.agentKey||names[m.author]||m.author):own&&m.origin==='pc-voice'?'You · PC voice':own&&m.to==='agent'?'You → '+(m.agentLabel||'Agent'):!own&&m.agentLabel?m.agentLabel:own&&m.to==='cloud'?'You to Cloud':names[m.author]
+   const sender=!shared&&!own&&(m.author!=='system'||m.agentKey||m.agentLabel==='Dot')?agents.sender(m.author,m.agentKey,label):el('strong','',label)
    meta.append(sender,el('span','stamp',m.queued?'Waiting to send':groupTime(m.at)))
    if(open(m))meta.append(el('span','actionType',m.cardType==='approval'?'Approval':m.cardType==='decision'?'Decision':m.cardType==='action'?'Action':'Question'))
-   if(!own&&!open(m)){
-     const btn=messageButton('',()=>respond(m),'reply')
+   if((!shared||sharedRecipients.length)&&!own&&!open(m)){
+     const btn=messageButton('',()=>shared?chooseSharedReply(m):respond(m),'reply')
      btn.setAttribute('aria-label','Reply to '+label)
      btn.innerHTML='<svg><use href="/icons.svg#arrow-bend-up-left"/></svg>';meta.append(btn)
    }
@@ -1424,27 +1430,27 @@ function draw(force=false){
    const bubble=el('div','bubble')
    const prior=all.find(x=>x.id===m.reply)
    if(prior){
-     const context=quotedLink(prior,()=>previewReply(m))
+     const context=shared?el('blockquote','',prior.body||'Earlier message'):quotedLink(prior,()=>previewReply(m))
      node.classList.add('hasQuote')
      node.append(context)
    }
-   if(m.photo)addPhoto(bubble,m)
-    addTableRefs(bubble,m)
-   if(!own&&playableVoice(m.note)){
+   if(!shared){if(m.photo)addPhoto(bubble,m);addTableRefs(bubble,m)}
+   if(!shared&&!own&&playableVoice(m.note)){
      if(m.note.engine==='THVN'?m.note.captioned:m.note.transcript)bubble.append(replyText(m))
      bubble.append(notes.draw(m))
    }
-   else if(!onlyPhoto(m))bubble.append(own?linkedText(tableRefCaption(m)):replyText(m))
-   if(grouped&&!own){
+   else if(shared)bubble.append(el('p','',m.body||''));else if(!onlyPhoto(m))bubble.append(own?linkedText(tableRefCaption(m)):replyText(m))
+   if(!shared&&grouped&&!own){
      const b=messageButton('',()=>respond(m),'replyInline')
      b.setAttribute('aria-label','Reply to '+label)
      b.innerHTML='<svg><use href="/icons.svg#arrow-bend-up-left"/></svg>'
      bubble.append(b)
    }
    node.append(bubble)
+   if(shared&&sharedReceiptLabels.has(m.id))node.append(el('small','delivery',sharedReceiptLabels.get(m.id)))
 
-   if(!filter&&!m.queued)readings.updateInline(m,node)
-   if(own&&!m.queued){
+   if(!shared&&!filter&&!m.queued)readings.updateInline(m,node)
+   if(!shared&&own&&!m.queued){
      const last=deliveryTimes.get(m.id)?.at(-1),handoff=workerPhase(last?.phase)
      if(handoff&&m.agentKey===forkKey)receipts.set(m.id,receiptLabel(last,m.id)+' · '+receiptTime(last.at))
      const state=!handoff&&all.some(r=>r.reply===m.id&&r.author!=='you')?null:receipts.get(m.id)
@@ -1454,10 +1460,10 @@ function draw(force=false){
      stamp.onclick=()=>menu(m)
      node.append(stamp)
    }
-   gestures(node,m)
-   if(!filter&&savedLater.has(m.id))node.append(messageButton('Saved · Remove',()=>remember(m),'savedTag'))
+   if(!shared)gestures(node,m)
+   if(!shared&&!filter&&savedLater.has(m.id))node.append(messageButton('Saved · Remove',()=>remember(m),'savedTag'))
    if(m.queued&&m.id===lossId)node.append(messageButton('Retry send',()=>{lossId=null;draw();void flush()},'savedTag'))
-   const files=documents(m)
+   const files=shared?null:documents(m)
    if(files)node.append(reports.links(m,files))
    else if(m.detail){
      const d=el('details'),summary=el('summary')
@@ -1484,15 +1490,14 @@ function draw(force=false){
        catch{dismissedQuestions.delete(m.id);draw();toast('Could not save dismissal.')}
      }))
      node.append(options)
-   }else if(m.ask)node.append(el('small','',seen.has(m.id)?'Replied':dismissedQuestions.has(m.id)?'Dismissed':'Closed'))
+   }else if(!shared&&m.ask)node.append(el('small','',seen.has(m.id)?'Replied':dismissedQuestions.has(m.id)?'Dismissed':'Closed'))
    b.append(node)
  }
- notes.trim()
- readings.messagesChanged()
+ if(!shared){notes.trim();readings.messagesChanged()}
  if(filter)computerApprovals.render(b)
  if(rowSizes)for(const row of b.querySelectorAll('article[id]'))rowSizes.observe(row)
  restoreReading(b,position)
- navigation?.mark()
+ if(!shared)navigation?.mark()
 }
 const workspace=createWorkspace({
  api,channel:()=>linked?keys:null,load:get,store:put,notice:toast,attachTable:attachFromTable,resolveTableImage,
@@ -1701,6 +1706,7 @@ function fitText(){
 }
 let toolbarState=''
 function fit(){
+ if(sharedWorkspace){sharedComposerRefresh?.();return}
  if($('composer').dataset.voice==='opening'){toolbarState='';return}
  fitText()
  const t=$('text')
@@ -2160,11 +2166,118 @@ async function enter(){
  notificationState().catch(()=>{})
  void sync()
 }
+// Shared device-scoped workspace transport. Legacy peer enter()/sync()/keys remain unchanged.
+async function enterSharedWorkspace(invitation=null){
+ const transport=await sharedHarnessWorkspace(invitation)
+ if(!transport)return false
+ let page,board
+ try{page=await transport.request('chat');board=await transport.request('board')}catch(e){transport.close();throw e}
+ if(!Array.isArray(page?.entries)||!Array.isArray(board?.cards)||!Array.isArray(board?.plans)){transport.close();throw Error('Workspace unavailable')}
+ // An already connected incumbent peer keeps its active UI and transport.
+ if(linked){transport.close();return true}
+ sharedWorkspace?.close();sharedWorkspace=transport;sharedOlder=page.before;sharedBoard=board;history=page.entries;visibleCount=history.length;initialLoad=false;filter=false
+ sharedCapabilities=page.capabilities||{};if(sharedCapabilities.approvals)await mountSharedApprovals();sharedRecipients=sharedCapabilities.send===true?(await transport.request('recipients')).filter(r=>r.available&&r.supported):[];sharedTarget=sharedRecipients.some(r=>r.key==='auto')?'auto':sharedRecipients.length===1?sharedRecipients[0].key:null
+ $('starting').hidden=true;$('gate').hidden=true;$('thread').hidden=false;$('settings').hidden=true;$('route').hidden=true
+ // The current provider advertises reads only. Do not fake the legacy peer, send or approvals.
+ $('composer').hidden=!sharedRecipients.length;setSharedStatus('Connected to housebot');$('reader').open&&$('reader').close();if(sharedRecipients.length)mountSharedComposer();mountSharedSearch();mountSharedBoardControls()
+ const nav=$('tabs');for(const b of nav.querySelectorAll('button'))b.hidden=!['all','tasksTab',...(sharedApprovalUI?['attention']:[])].includes(b.id)
+ const select=which=>{const chat=which==='all',cards=which==='attention';filter=cards;$('conversation').hidden=!(chat||cards);$('workspace').hidden=chat||cards;$('composer').hidden=!chat||!sharedRecipients.length;$('all').setAttribute('aria-pressed',String(chat));$('attention').setAttribute('aria-pressed',String(cards));$('tasksTab').setAttribute('aria-pressed',String(!chat&&!cards));if(chat||cards)draw(true);else renderSharedTaskView().catch(e=>toast(e.message))}
+ $('all').onclick=()=>select('all');$('attention').onclick=()=>select('attention');$('tasksTab').onclick=()=>select('tasksTab');select('all');scheduleSharedRefresh()
+ return true
+}
+// Keep the incumbent app's existing visible chat refresh cadence, with the shared device provider.
+function scheduleSharedRefresh(){clearTimeout(sharedRefreshTimer);if(sharedWorkspace&&!document.hidden)sharedRefreshTimer=setTimeout(()=>void refreshSharedHistory(),3000)}
+async function refreshSharedHistory(){
+ if(sharedRefreshing||!sharedWorkspace||document.hidden)return
+ sharedRefreshing=true;try{if(!sharedQuery){const page=await sharedWorkspace.request('chat'),seen=new Set(page.entries.map(m=>m.id));const next=[...history.filter(m=>!seen.has(m.id)),...page.entries];if(JSON.stringify(next)!==JSON.stringify(history)){history=next;visibleCount=history.length;draw(false)}}if(sharedApprovalUI)await refreshSharedApprovals()}
+ catch{try{const prior=sharedWorkspace,transport=await sharedHarnessWorkspace();if(transport){sharedWorkspace=transport;prior.close()}}catch{}}
+ finally{sharedRefreshing=false;scheduleSharedRefresh()}
+}
+window.addEventListener('pagehide',()=>{clearTimeout(sharedRefreshTimer);clearTimeout(sharedStatusTimer);sharedWorkspace?.close()})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sharedWorkspace){void refreshSharedHistory();if(sharedPending.size)void refreshSharedReceipt()}})
+async function mountSharedApprovals(){sharedOwnerIdentity=await get('housebotDevice');if(!sharedOwnerIdentity)return
+ sharedApprovalUI=appPermissions({identity:()=>sharedOwnerIdentity,api:(op,args)=>{if(op!=='board-app-decision')throw Error('Approval operation unavailable');return sharedWorkspace.approvalDecision(args)},notice:toast,changed:()=>{$('count').textContent=sharedApprovalUI.count()||'';if(filter)draw(false)}});await refreshSharedApprovals()
+}
+async function refreshSharedApprovals(){const pending=await sharedWorkspace.approvalPending();if(!Array.isArray(pending?.requests))throw Error('Approval requests unavailable');await sharedApprovalUI.receive(pending.requests)}
+function setSharedStatus(value){const node=$('status');if(node)node.textContent=value}
+function mountSharedComposer(){
+ const input=$('text'),send=$('send'),routeButton=$('route')
+ const refresh=()=>{fitText();send.hidden=false;send.disabled=sharedSending||!sharedTarget||!input.value.trim();$('to').textContent=sharedRecipients.find(r=>r.key===sharedTarget)?.name||'Choose agent';sizeDock()}
+ sharedComposerRefresh=refresh;input.oninput=refresh;routeButton.hidden=false
+ for(const id of ['attach','mic','switchMic'])$(id).hidden=true
+ routeButton.onclick=()=>{const choices=$('directRoutes'),modes=$('routeModes');choices.replaceChildren();const auto=sharedRecipients.find(r=>r.key==='auto');modes.hidden=!auto;for(const button of modes.querySelectorAll('[data-to]')){button.hidden=button.dataset.to!=='auto'||!auto;if(!button.hidden)button.onclick=()=>{sharedTarget=auto.key;$('choices').close();refresh()}}for(const row of sharedRecipients.filter(r=>r.key!=='auto')){const b=el('button','',row.name);b.type='button';b.onclick=()=>{sharedTarget=row.key;$('choices').close();refresh()};choices.append(b)}$('choices').showModal()}
+ $('cancelReply').onclick=()=>{sharedReply=null;$('quote').hidden=true}
+ $('composer').onsubmit=async e=>{e.preventDefault();if(sharedSending||!sharedTarget||!input.value.trim())return
+  const body=input.value.trim(),target=sharedTarget,reply=sharedReply?.id??null;const fingerprint=JSON.stringify([body,target,reply]);if(sharedDraftRequest?.fingerprint!==fingerprint)sharedDraftRequest={fingerprint,id:crypto.randomUUID()};const {id}=sharedDraftRequest;sharedSending=true;refresh()
+  try{const receipt=await sharedWorkspace.request('message',{id,body,target,reply});if(receipt?.id!==id||!['accepted','delivered'].includes(receipt.stage))throw Error('Message acceptance unavailable');sharedPending.set(id,{receipt,body,reply,target});sharedReceiptLabels.set(id,'Accepted');sharedDraftRequest=null;if(!history.some(m=>m.id===id))history.push({id,body,reply,author:'you',at:receipt.acceptedAt});visibleCount=history.length;draw(false);input.value='';sharedReply=null;$('quote').hidden=true;setSharedStatus(receipt.stage==='delivered'?'Delivered':'Accepted by housebot');void refreshSharedReceipt()}
+  catch(e){toast(e.message||'Message acceptance unavailable')}
+  finally{sharedSending=false;refresh()}
+ }
+ refresh()
+}
+function chooseSharedReply(m){sharedReply=m;const target=[m.target,m.agentKey].find(key=>sharedRecipients.some(r=>r.key===key));if(target)sharedTarget=target;$('quote').hidden=false;$('replyBody').textContent=m.body||'';sharedComposerRefresh?.();$('text').focus()}
+async function refreshSharedReceipt(){
+ clearTimeout(sharedStatusTimer);if(!sharedWorkspace||!sharedPending.size)return
+ for(const [id,entry] of sharedPending){try{const receipt=await sharedWorkspace.request('message.status',{id});if(receipt?.id!==id)throw Error('Message receipt unavailable');entry.receipt=receipt
+  const replies=Array.isArray(receipt.responses)?receipt.responses:receipt.response?[{response:receipt.response,responseId:receipt.responseId}]:[]
+  for(const r of replies){const m=r.response;if(!m||m.id!==r.responseId||m.reply!==id||typeof m.body!=='string'||!Number.isFinite(m.at))throw Error('Stored reply unavailable');if(!history.some(x=>x.id===m.id))history.push({...m,author:'agent',agentLabel:m.author?.id||m.target})}
+  const expected=Array.isArray(receipt.recipients)?receipt.recipients.length:0,stage=receipt.stage,terminal=['delivered','partial','failed','cancelled'].includes(stage),label=stage==='delivered'?'Delivered':stage==='partial'?'Partially delivered':stage==='failed'?'Failed':stage==='cancelled'?'Cancelled':expected>1?'Replies '+replies.length+'/'+expected:'Accepted by housebot'
+  sharedReceiptLabels.set(id,label);setSharedStatus(label);if(terminal)sharedPending.delete(id)
+ }catch(e){setSharedStatus('Message status unavailable')}}
+ try{const page=await sharedWorkspace.request('chat',{query:sharedQuery});const seen=new Set(page.entries.map(m=>m.id));history=[...history.filter(m=>!seen.has(m.id)),...page.entries];visibleCount=history.length;draw(false)}catch{}
+ if(sharedPending.size&&!document.hidden)sharedStatusTimer=setTimeout(()=>void refreshSharedReceipt(),1500)
+}
+function mountSharedBoardControls(){
+ const top=$('workspace').querySelector('.workTop');if(top)top.hidden=false
+ $('workFilters').hidden=true;$('workComputers').hidden=true;$('workSummary').hidden=true
+ for(const [id,mode] of [['cardsTab','cards'],['plansTab','plans'],['tableTab','table'],['tablesTab','tables']]){const button=$(id);button.hidden=(mode==='table'||mode==='tables')&&!sharedCapabilities.tableRead;button.onclick=()=>{sharedTaskView=mode;void renderSharedTaskView().catch(e=>toast(e.message))}}
+}
+async function renderSharedTaskView(){
+ for(const [id,mode] of [['cardsTab','cards'],['plansTab','plans'],['tableTab','table'],['tablesTab','tables']])$(id).setAttribute('aria-pressed',String(sharedTaskView===mode))
+ sharedTablePane?.dispose();sharedTablePane=null
+ if(sharedTaskView==='table')return renderSharedTable(sharedTableId)
+ if(sharedTaskView==='tables')return renderSharedTableDirectory()
+ return renderSharedBoard()
+}
+function renderSharedBoard(){
+ const body=$('workBody');body.replaceChildren();body.className=sharedTaskView==='plans'?'plans':'cards'
+ const plans=sharedTaskView==='plans',items=plans?sharedBoard.plans:sharedBoard.cards,title=plans?'Plans':'Tasks';body.append(el('h3','',title))
+ for(const item of items){const n=el('article','workCard');n.dataset.id=item.id;const title=messageButton(item.title||item.id,()=>openSharedTask(item.id).catch(e=>toast(e.message)));n.append(title);if(item.state)n.append(el('small','',item.state));body.append(n)}
+ if(!items.length)body.append(el('p','boardEmpty','No '+title.toLowerCase()+'.'))
+}
+async function openSharedTask(id){
+ const result=await sharedWorkspace.request('board.get',{id});const item=result?.task;if(!item||item.id!==id)throw Error('Task unavailable')
+ const body=$('workBody');body.replaceChildren();body.append(messageButton('Back to tasks',renderSharedBoard),el('h3','',item.title))
+ if(item.state)body.append(el('p','jobState',item.state));if(item.notes)body.append(el('p','',item.notes));if(item.goal?.objective)body.append(el('h4','','Objective'),el('p','',item.goal.objective));if(item.goal?.acceptance?.length){const list=el('ul');for(const text of item.goal.acceptance)list.append(el('li','',text));body.append(el('h4','','Acceptance criteria'),list)}
+ for(const [title,list] of [['Parent',result.parent?[result.parent]:[]],['Children',result.children||[]],['Waiting on',result.waiting||[]],['Unlocks',result.unlocks||[]]])if(list.length){body.append(el('h4','',title));for(const m of list)if(m)body.append(messageButton(m.title||m.id,()=>openSharedTask(m.id).catch(e=>toast(e.message))))}
+ if(sharedCapabilities.notes){const section=el('section','taskGroup');section.append(el('h4','','Notes'));body.append(section);const load=async before=>{const result=await sharedWorkspace.request('board.notes',{id,action:'list',...(before?{before}:{})});if(result.id!==id||!Array.isArray(result.notes))throw Error('Notes unavailable');section.querySelector('[data-shared-older]')?.remove();for(const note of result.notes){const row=el('article','taskNote');row.dataset.id=note.id;row.append(el('small','',note.author),el('p','',note.text));section.append(row)}if(result.before){const b=messageButton('Earlier notes',()=>load(result.before).catch(e=>toast(e.message)));b.dataset.sharedOlder='true';section.append(b)}};await load()}
+}
+async function sharedDirectory(){const tables=[];let offset=0;for(;;){const page=await sharedWorkspace.request('table.list',{offset});if(!Array.isArray(page.tables))throw Error('Table directory unavailable');tables.push(...page.tables);if(page.next===undefined)break;if(!Number.isSafeInteger(page.next)||page.next<=offset)throw Error('Invalid table cursor');offset=page.next}return tables}
+async function renderSharedTableDirectory(){const tables=await sharedDirectory(),body=$('workBody');if(sharedTaskView!=='tables')return;body.replaceChildren();body.className='cards';for(const table of tables){const item=el('article','workCard');item.dataset.id=table.id;item.append(messageButton(table.name,()=>{sharedTableId=table.id;sharedTaskView='table';void renderSharedTaskView().catch(e=>toast(e.message))}),el('p','',table.description||''),el('small','',String(table.count??0)+' items'));body.append(item)}}
+async function renderSharedTable(id){
+ const tables=await sharedDirectory(),metadata=tables.find(t=>t.id===id);if(!metadata)throw Error('Table unavailable');const body=$('workBody');if(sharedTaskView!=='table'||id!==sharedTableId)return;body.replaceChildren();body.className='table';
+ const tablePage=async search=>{let offset=0;const items=[];for(;;){const page=await sharedWorkspace.request('table.read',{table:id,offset,...(search?{search}:{})});if(page.table!==id||!Array.isArray(page.items))throw Error('Table unavailable');items.push(...page.items.map(row=>({...row,body:row.preview||''})));if(page.next===undefined)break;if(!Number.isSafeInteger(page.next)||page.next<=offset)throw Error('Invalid table cursor');offset=page.next}return items};const readSnapshot=async()=>({id,metadata,tables,items:await tablePage()});const readItem=async itemId=>{const full=await sharedWorkspace.request('table.read',{table:id,id:itemId});if(full.item?.id!==itemId||full.item.table!==id)throw Error('Table item unavailable');return full.item}
+ sharedTablePane=createSharedTablePane({host:body,readSnapshot,readItem,searchItems:tablePage,loadCamera:key=>get('sharedTableCamera/'+key),saveCamera:(key,value)=>put('sharedTableCamera/'+key,value),notice:toast,onOpenTable:key=>{sharedTableId=key;void renderSharedTaskView().catch(e=>toast(e.message))},onBackToDirectory:()=>{sharedTaskView='tables';void renderSharedTaskView().catch(e=>toast(e.message))}});await sharedTablePane.refresh();const survey=await sharedWorkspace.request('table.survey',{table:id});$('workState').textContent=String(survey.count)+' items'
+}
+function mountSharedSearch(){
+ const input=$('find');let timer
+ // Reuse the existing search action on the shared device view instead of opening legacy-only settings.
+ $('thread').insertBefore($('openSearch'),$('searchLine'));
+ const search=async()=>{const generation=++sharedSearchGeneration,query=input.value.trim(),page=await sharedWorkspace.request('chat',{query});if(generation!==sharedSearchGeneration)return;sharedQuery=query;sharedOlder=page.before;history=page.entries;visibleCount=history.length;$('matches').textContent=page.entries.length+' on this page';draw(false)}
+ $('openSearch').onclick=()=>{$('searchLine').hidden=false;input.focus();$('savedFilter').hidden=true;$('recallModes').hidden=true}
+ $('closeSearch').onclick=()=>{clearTimeout(timer);input.value='';$('searchLine').hidden=true;void search().catch(e=>toast(e.message))}
+ input.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>void search().catch(e=>toast(e.message)),250)}
+ input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);void search().catch(e=>toast(e.message))}else if(e.key==='Escape')$('closeSearch').click()}
+}
+async function olderSharedMessages(){
+ if(!sharedWorkspace||!sharedOlder)return
+ const page=await sharedWorkspace.request('chat',{before:sharedOlder,query:sharedQuery});const seen=new Set(history.map(m=>m.id));history=[...page.entries.filter(m=>!seen.has(m.id)),...history];sharedOlder=page.before;visibleCount=history.length;draw(false)
+}
 async function boot(){
  self=await get('device')
  if(self?.paired)await enter()
  else if(self?.code){$('starting').hidden=true;if(self.companion)void showCompanion();else drawCode();void check()}
- else joinScreen()
+ else{try{if(await enterSharedWorkspace())return}catch{}joinScreen()}
 }
 boot().catch(()=>{$('starting').hidden=true;show('Device storage is unavailable. Open this app in a regular Safari window.')})
 const recorder=$('recorder')

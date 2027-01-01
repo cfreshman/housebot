@@ -1,4 +1,5 @@
 import {scanProof} from './keys.mjs'
+import {stationOwnerInvitation,ownerTargetsForOrigin} from './housebot-owner-qr.mjs'
 const $=id=>document.getElementById(id)
 let active=0,camera,decoder
 function stop(){
@@ -16,7 +17,16 @@ function jsDecoder(){
   return decoder
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
-async function read(stream,serial){
+function configuredOwnerTargets(){return ownerTargetsForOrigin(location.origin)}
+export function decodePairingCode(raw,ownerTargets=[]){
+ if(/^THC1\.[a-zA-Z0-9_-]+$/.test(raw||''))return {companion:raw}
+ const code=/^TH1\.([a-zA-Z0-9_-]{22})\.([a-zA-Z0-9_-]{43})$/.exec(raw||'')
+ if(code)return {link:code[1],secret:code[2]}
+ const owner=stationOwnerInvitation(raw,ownerTargets)
+ if(owner)return {ownerInvitation:owner}
+ return null
+}
+async function read(stream,serial,ownerTargets){
  const video=$('finder');video.srcObject=stream
  await video.play()
  const detector=window.BarcodeDetector?new BarcodeDetector({formats:['qr_code']}):null
@@ -30,12 +40,11 @@ async function read(stream,serial){
    const size=Math.min(video.videoWidth,video.videoHeight)
    ctx.drawImage(video,(video.videoWidth-size)/2,(video.videoHeight-size)/2,size,size,0,0,540,540)
    const raw=detector?(await detector.detect(cv))[0]?.rawValue:js(ctx.getImageData(0,0,540,540).data,540,540,{inversionAttempts:'dontInvert'})?.data
-   if(/^THC1\.[a-zA-Z0-9_-]+$/.test(raw||''))return {companion:raw}
-   const code=/^TH1\.([a-zA-Z0-9_-]{22})\.([a-zA-Z0-9_-]{43})$/.exec(raw||'')
-   if(code)return {link:code[1],secret:code[2]}
+   const match=decodePairingCode(raw,ownerTargets)
+   if(match)return match
  }
 }
-export function scanner({enroll,api,success,companion=false}){
+export function scanner({enroll,api,success,ownerPair,companion=false}){
  const panel=$('reader'),state=$('scanStatus')
  panel.onclose=stop
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&camera)panel.close()})
@@ -44,18 +53,24 @@ export function scanner({enroll,api,success,companion=false}){
    panel.showModal()
    $('finder').hidden=false
    const serial=++active
-   state.textContent=companion?'Scan the companion QR shown on your desktop.':'Scan the QR from your own Codex conversation. This replaces any other connected device.'
+   state.textContent=companion?'Scan the companion QR shown on your desktop.':'Scan the pairing QR shown on your Station or computer.'
    try{
      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
      if(active!==serial){stream.getTracks().forEach(t=>t.stop());return}
      camera=stream
-     const match=await read(stream,serial)
+     const match=await read(stream,serial,companion?[]:configuredOwnerTargets())
      stream.getTracks().forEach(t=>t.stop());camera=null
      if(!match||active!==serial)return
      if(companion){
        if(!match.companion)throw Error('Scan a Turtle Hares companion link.')
        $('finder').hidden=true;state.textContent='Authorizing this companion…'
        await success(match.companion);return
+     }
+     if(match.ownerInvitation){
+       $('finder').hidden=true;state.textContent='Pairing with housebot.'
+       if(typeof ownerPair!=='function')throw Error('Housebot workspace pairing is unavailable in this release.')
+       if(!panel.open||active!==serial)return;await ownerPair(match.ownerInvitation);if(panel.open&&active===serial)state.textContent='Paired with housebot.'
+       return
      }
      $('finder').hidden=true;state.textContent='Checking with your PC…'
      const {code}=await enroll(),proof=await scanProof(match.secret,match.link,code)

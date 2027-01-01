@@ -16,7 +16,7 @@ export async function startHousebotPublisher({url,ticket,keys,provide,admit=asyn
    seen.add(m.id);if(seen.size>256)seen.delete(seen.values().next().value)
    const reader=m.viewerId?await viewerKeys(m.viewerId):keys;if(!reader)return
    let request;try{request=await openRpc(reader,m.id,'request',m.box,'phone')}catch{return}
-   const reply=async()=>{let result;try{result={ok:true,data:await provide(request,{reader,viewerId:m.viewerId,active:()=>ws.readyState===1})}}catch{result={ok:false,error:'Housebot request unavailable'}}
+   const reply=async()=>{let result;try{result={ok:true,data:await provide(request,{reader,viewerId:m.viewerId,active:()=>ws.readyState===1,requestEnvelope:{id:m.id,viewerId:m.viewerId,box:m.box}})}}catch{result={ok:false,error:'Housebot request unavailable'}}
    if(ws.readyState!==1)return
    try{const box=await sealRpc(reader,m.id,'response',result);if(ws.readyState===1)ws.send(JSON.stringify({type:'response',id:m.id,box}))}
    catch{const box=await sealRpc(reader,m.id,'response',{ok:false,error:'Response exceeds transport size'});if(ws.readyState===1)ws.send(JSON.stringify({type:'response',id:m.id,box}))}}
