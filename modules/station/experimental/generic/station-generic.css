@@ -225,7 +225,7 @@ body.station-generic .generic-clock small{font:inherit;color:var(--ink)}
 @media(max-width:620px){body.station-generic .generic-clock{font-size:clamp(16px,4.6vw,24px);gap:7px}}
 
 /* Common Station exterior bento rhythm; only inner mosaic corners are concentric. */
-body.station-generic{--station-panel-radius:12px;--station-panel-gap:clamp(10px,1.2vw,14px)}
+body.station-generic{--station-panel-radius:12px;--station-panel-gap:clamp(10px,1.2vw,14px);--station-jarvis-height:66px}
 body.station-generic .station,body.station-generic .generic-dashboard,body.station-generic #station-housebot-view{gap:var(--station-panel-gap)}
 body.station-generic .generic-dashboard{align-content:start}
 body.station-generic .generic-header,body.station-generic .generic-dashboard>.bento,body.station-generic .generic-sidebar>.bento,body.station-generic .generic-settings,body.station-generic #station-housebot-view .hb-main{border-radius:var(--station-panel-radius)}
@@ -238,11 +238,11 @@ body.station-generic .station .generic-header{margin-bottom:0}
 body.station-generic .generic-middle-stack{grid-area:visualizer;display:flex;flex-direction:column;min-width:0;min-height:0;gap:var(--station-panel-gap)}
 body.station-generic .generic-middle-stack>.generic-visualizer-hero{display:flex;flex:0 0 auto;width:100%;aspect-ratio:1;padding:0;min-height:0;position:relative;overflow:hidden;background:#000;border-radius:var(--station-panel-radius)}
 body.station-generic .generic-middle-stack>.generic-visualizer-hero #art-frame{height:100%;width:100%;flex:1;min-height:0}
-@media(min-width:851px){body.station-generic .generic-dashboard{grid-template-columns:minmax(0,1fr) minmax(0,min(calc((100% - 2 * var(--station-panel-gap)) * .523809524),calc(var(--station-main-available,100dvh) - 80px - var(--station-panel-gap)))) calc((100% - 2 * var(--station-panel-gap)) * .214285714)}}
+@media(min-width:851px){body.station-generic .generic-dashboard{--main-right-width:calc((100% - 2 * var(--station-panel-gap)) * .214285714);grid-template-columns:minmax(0,1fr) minmax(0,min(calc(var(--station-main-available,100dvh) - var(--station-jarvis-height) - var(--station-panel-gap)),calc(100% - var(--main-right-width) - 4 * var(--station-panel-gap)))) var(--main-right-width)}}
 body.station-generic .hb-room-stack{display:flex;flex-direction:column;min-height:0;min-width:0;gap:var(--station-panel-gap)}
 body.station-generic .hb-room-stack>.hb-main{position:relative;flex:1 1 0;min-height:0}
 body.station-generic .hb-room-stack>.hb-main>.hb-head{position:absolute;top:18px;right:18px;z-index:8;pointer-events:none}
-body.station-generic .hb-jarvis-strip{height:66px;flex:0 0 66px;box-sizing:border-box;display:flex;align-items:center;gap:var(--station-panel-gap);padding:10px 14px;background:#000;border:0;border-radius:var(--station-panel-radius);overflow:hidden;min-width:0}
+body.station-generic .hb-jarvis-strip{height:var(--station-jarvis-height);flex:0 0 var(--station-jarvis-height);box-sizing:border-box;display:flex;align-items:center;gap:var(--station-panel-gap);padding:10px 14px;background:#000;border:0;border-radius:var(--station-panel-radius);overflow:hidden;min-width:0}
 body.station-generic .hb-jarvis-strip #hb-mic-strip{height:46px;flex:1 1 0;min-width:0}
 body.station-generic .hb-jarvis-strip #hb-jarvis-control{flex:0 0 auto}
 @media(max-width:850px){body.station-generic .hb-room-stack>.hb-main{min-height:40dvh}}
