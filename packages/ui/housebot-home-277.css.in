@@ -1,0 +1,18 @@
+/* Owner embeds the exact existing Harness detail component. Only positioning is adapted. */
+html:root body #shell.hb-home[data-current-view="home"]:not([data-current-view="room"],[data-current-view="cameras"],[data-current-view="ipad"]) #page{background:transparent!important;border:0!important;margin:0 9px!important;padding:0!important}
+#shell.hb-home[data-current-view="home"] #page>.heading{display:none!important}
+#pane-home{display:grid;gap:8px;min-width:0;padding-bottom:5px}
+#pane-home[hidden],#pane-home [hidden]{display:none!important}
+#pane-home #nowPlayingDetail{position:static;inset:auto;width:100%;max-width:none;max-height:none;overflow:visible;margin:0;border-radius:var(--card-radius,8px);padding:8px}
+#pane-home #nowBigArt,#pane-home .home-art-placeholder{grid-column:1/-1;grid-row:1;justify-self:center;width:min(100%,56dvh);aspect-ratio:1;border-radius:7px}
+#pane-home .home-art-placeholder{display:grid;place-items:center;background:#0b0b0b;color:#555}
+#pane-home .home-art-placeholder svg{width:36px;height:36px}
+#pane-home #nowBigArt:not([hidden]){z-index:1}
+#pane-home .home-current-source,#pane-home .home-music-status{display:block;color:#999;font-size:.68rem;margin-top:3px}
+#pane-home .home-music-status[hidden]{display:none!important}
+#pane-home #nowVolumeLabel[hidden]{display:none!important}
+#homeMusicSettings{padding:0 4px 6px}
+
+
+__HARNESS_SOURCE_CSS__
+#shell.hb-home #pane-home #nowSeek{height:16px;min-height:0;border:0;padding:0;background:var(--field,#141820);border-radius:0}

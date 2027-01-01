@@ -1,0 +1,8 @@
+/* Housebot owner and guest only. Reuse the established Station sans font. The
+   shared legacy --mono token is bound to the Housebot UI font on these pages,
+   including the shared camera shadow host. Harness does not load this file. */
+@font-face{font-family:Housebot DM Sans;src:url('/housebot/housebot-dm-sans-280.woff2') format('woff2');font-weight:100 1000;font-display:swap}
+:root{--housebot-ui-font:'Housebot DM Sans',"Segoe UI",sans-serif;--housebot-wordmark-font:'Noto Sans Mono',ui-monospace,'Cascadia Mono','SFMono-Regular',Consolas,monospace;--mono:var(--housebot-ui-font);font-family:var(--housebot-ui-font);font-variant-numeric:tabular-nums}
+html,body,body #shell.hb-home,body.hb-visit,body dialog:not(#lightbox){font-family:var(--housebot-ui-font)}
+body .housebot-header .brand,body .housebot-header .brand span{font-family:var(--housebot-wordmark-font)!important}
+body .shared-room-camera-host{--mono:var(--housebot-ui-font)!important;font-family:var(--housebot-ui-font)!important;font-variant-numeric:tabular-nums}

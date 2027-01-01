@@ -18,5 +18,6 @@
   "H/research/standard-task-planner/graph_plan.py": "modules/intelligence/graph_plan.py",
   "H/src/housebot/interfaces/splat-viewer/current-preview.html": "modules/home/interfaces/splat-viewer/current-preview.html",
   "T/HousebotConversation/registration-graph-evidence.cjs": "modules/adapters/gtsam-provider/registration-graph-evidence.cjs",
-  "T/HousebotConversation/room-place-evidence.cjs": "modules/adapters/hydra-room-provider/room-place-evidence.cjs"
+  "T/HousebotConversation/room-place-evidence.cjs": "modules/adapters/hydra-room-provider/room-place-evidence.cjs",
+  "H/research/housebot-app-stage/home-music-provider.mjs": "modules/owner/housebot-app/home-music-provider.mjs"
 }

@@ -180,3 +180,14 @@ An existing assembled worker that exited unexpectedly has a stale route receipt,
 ```
 
 Use the route receipt number, not an unrelated current PID. After recovery, verify real fresh output from the expected source and monitor the resource that caused the exit. `resume` still applies only to an intentionally drained receipt. The isolated Windows fixture `tools/test-worker-route-recovery.py` exercises the exact route code with generated source and process receipts, not live workers.
+
+## Owner Home music
+
+The paired owner Home uses the existing Rain media provider and typed music actions. Release the two owner modules together using the supported existing owner publisher lifecycle. Confirm that no intercom is active before applying; do not alter pairing or guest authority. Use the actual resolved assembly path, not an unresolved alias; preview and plan do not restart anything.
+
+```powershell
+& $py -B tools/component-release.py preview H/research/housebot-app-stage/publisher-entry.mjs H/research/housebot-app-stage/home-music-provider.mjs @target
+& $py -B tools/component-release.py plan H/research/housebot-app-stage/publisher-entry.mjs H/research/housebot-app-stage/home-music-provider.mjs @target
+```
+
+Verify the exact owner publisher readiness receipt and read-only current music status after activation. Use the plan ID and the existing rollback procedure if the publisher fails to return. Never execute a playback command just to test deployment.

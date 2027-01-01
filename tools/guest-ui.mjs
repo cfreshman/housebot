@@ -16,6 +16,7 @@ import {metadataPreimage,metadataSharedImport,metadataEntry} from './feed-metada
 import {revealPreimage,revealSharedImport,revealEntry} from './tap-reveal-followup.mjs'
 import {headerStatusAsset} from './header-status-followup.mjs'
 import {progressPreimage,progressSharedImport,progressEntry,progressLoader} from './room-progress-followup.mjs'
+import {housebotSansHTML} from './housebot-sans-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -40,6 +41,12 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--housebot-sans-followup')){
+ if(version!=='2027.01.01.280')throw Error('Verify exact Housebot guest typography release');
+ const expected={"index.html":["b18ac1054204d45a1f703a70418b7c6792460a9f6b99b367965b8377fc6093da","432e44ab75dff663d01b5f7ad30dc94b4cc72fc407cad3c303858cd1072af820"],"new-host-index.html":["0cebf94634db4f4d5e754291b7c790c6c183872bf6287724ac67e2f459b9c269","81c8cd1af698d4ea05ef389c7d6a56de5dd4621aa3188f6062bec3e469d9cddd"]};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,[beforeHash,afterHash]] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=progressPreimage(src(path),beforeHash),value=progressPreimage(housebotSansHTML(before,275),afterHash);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Housebot guest sans follow-up');process.exit(0)
+}
 if(process.argv.includes('--room-progress-followup')){
  if(version!=='2027.01.01.275')throw Error('Verify exact room progress guest release');
  const expected={"index.html":"b39a5223e48afdbac5bcea14c5bf73aba58c5b320785952014edfd2d53f08234","new-host-index.html":"cd2ccd81aa3ff71e6df2e9b9ef3fcc168cf2813fd41d2dd463d365c0636c7e76","guest.mjs":"7c3d485b4b6cf70b4a0b5ff4c92e80fe4dd5ef343538b3524d25133d5b38509d","new-host-guest.mjs":"c123672f63c7519250b42e67bce7b6fce5e3b5083dce2dce4838324d18f1fc27","guest-media.mjs":"f1a9fec97c779cf3eaca9e4e58b5a1cff4914c6a7104d2edf8f7966a368a067c"};

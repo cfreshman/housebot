@@ -27,6 +27,10 @@ import {metadataPreimage,metadataShared,metadataCSS,metadataSharedImport,metadat
 import {revealPreimage,revealShared,revealCSS,revealEarly,revealSharedImport,revealEntry,revealVersion,revealWorker} from './tap-reveal-followup.mjs'
 import {headerStatusAsset} from './header-status-followup.mjs'
 import {progressPreimage,progressShared,progressSharedImport,progressEntry,progressVersion,progressWorker} from './room-progress-followup.mjs'
+import {homePreimage,homeApp,homeHTML,homePWA,homeEarly,homeVersion,homeWorker} from './housebot-home-followup.mjs'
+import {homePolishApp,homePolishHTML,homePolishComponent,homePolishCSS,homePolishVersion,homePolishWorker} from './housebot-home-polish-followup.mjs'
+import {homeSolidJS,homeSolidCSS,homeSourceLessJS,homeSourceLessCSS,homeStepApp,homeStepHTML,homeStepVersion,homeStepWorker} from './housebot-home-controls-followup.mjs'
+import {housebotSansHTML,housebotSansVersion,housebotSansWorker} from './housebot-sans-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -70,8 +74,13 @@ const metadataMode=process.argv.includes('--feed-metadata-followup')
 const revealMode=process.argv.includes('--tap-reveal-followup')
 const headerStatusMode=process.argv.includes('--header-status-followup')
 const roomProgressMode=process.argv.includes('--room-progress-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const homeMusicMode=process.argv.includes('--home-music-followup')
+const homePolishMode=process.argv.includes('--home-polish-followup')
+const homeSolidMode=process.argv.includes('--home-controls-followup')
+const homeSourceLessMode=process.argv.includes('--home-source-less-followup')
+const housebotSansMode=process.argv.includes('--housebot-sans-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -113,7 +122,74 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(roomProgressMode){
+if(housebotSansMode){
+ if(before.marker!=='2027.01.01.279'||next!=='2027.01.01.280')throw Error('Verify exact prior Housebot font release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,input,expected)=>{const bytes=readFileSync(join(root,input));if(createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Exact font asset mismatch '+path);writeFileSync(join(site,path),bytes,{flag:'wx'});brand.push(path)};
+ apply("public/housebot/index.html",s=>housebotSansHTML(s,279),"956d7f09b8e64b323e6b584700d7bfe4067cf3087fd989773670410bd4a019a3","93f1d956142ebdfbdef20a2e785546fa57efe4d7a6741960396261d380f84471");
+ apply("public/housebot/root.html",s=>housebotSansHTML(s,279),"4f7d1b69ab96dd1b7b33785ccf1b712c741a841304300c97de759abbb75d1245","c27ec04bf4647df59c63e22b4db75d949f216904117ac8cf016911a6dc3befd1");
+ apply("public/harness-app.mjs",housebotSansVersion,"06f4519f2c113306cbc5b90dfcd39bcd30d0ee3ac0582f8f38758b7f9bc114c6","a89a719c8c7b876983a9e67421b64cef622b5ed6905f243cc2f8b0f42620a519");
+ apply("public/harness-new-shell.html",housebotSansVersion,"a320ff87805f859b845c9c2a81cf41f61b4fbbcd89219f3487347cec67b85161","f7d4ee0cadd608067e17e34fc98a5073b298d6d213f56cf8342322e4ccc91eee");
+ apply("public/host-layout-worker.js",housebotSansWorker,"7cc64cc3eac6c930cfdeee8595d25f79e2539c948433e1955f06d69102d6eba1","56c522d7fed5c91e7d5840b3385076b03a069b2954db206375edea32e645b0aa");
+ add("public/housebot/housebot-sans-280.css","packages/ui/housebot-sans-280.css","ddd9cb2580b3d740d1d07c91e7c075b2419281a578d2df7258bfdb7df4a63319");
+ add("public/housebot/housebot-dm-sans-280.woff2","packages/ui/fonts/dm-sans.woff2","9fea608a947e67020c33cad9a6fe3d60c54119dfb8cff87768a8117a15ed7543");
+ add("public/housebot/housebot-dm-sans-OFL.txt","packages/ui/fonts/dm-sans-LICENSE.txt","6fbd040a29c2037a765dfb9f2561e9965b5c95c6dcb5dce516089d63d5f17af7");
+}else if(homeSolidMode){
+ if(before.marker!=='2027.01.01.277'||next!=='2027.01.01.278')throw Error('Verify exact previous Home control release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ apply("public/housebot/app.mjs",s=>homeStepApp(s,277,278),"9f75b24c3df892b3891696a4a7922498cf45dff925e62b3db7a70beeef5dcba4","7f825d483079e04314083bd29b42174c767601fce884c8e4a3916c596aa4743b");
+ apply("public/housebot/root-app.mjs",s=>homeStepApp(s,277,278),"1a9398d0e9fe3f49affc3ae1b1de1bb16adfe85aa99a8e3b06cc3dcb36d8e93d","f6396c1ce5cb7d456efeb9440bbdb9a6b60cb29abe2e674feff454f13c778e7c");
+ apply("public/housebot/index.html",s=>homeStepHTML(s,277,278),"0f576926548a85176065bedb9a28ef2a2efc9d6a4b3b5bb4484a442989d9a8bb","fb85b3a8933e61b8f5151399e1fb5ef2915e0996d96d2b6e6407dad537f7320c");
+ apply("public/housebot/root.html",s=>homeStepHTML(s,277,278),"de640627cd0b4d8ec20016dfd20d0f20890ad522aa4bf3c8eb208108e97edcc6","bd27b9512dcab015b650d63ce46cf6e21fb448d525240dc9f624d0fa4160d606");
+ apply("public/harness-app.mjs",s=>homeStepVersion(s,277,278),"5135e10cd751a265092920ac94ebaea67972371c1620e25de790af949dc40160","72128c940f677d6a86526d46f4209b4eb92415261bd32bc374ac5576bf044cee");
+ apply("public/harness-new-shell.html",s=>homeStepVersion(s,277,278),"264d58de55f475ca4a3ea3fee617ac046ff9bc79b8a1cd6b4d87fc990bff12dc","85d7e661b996900b6e9038b6f3e14ee11be12ded6c79d2d372fadc6858c0e5ef");
+ apply("public/host-layout-worker.js",s=>homeStepWorker(s,277,278),"e07b92554d50d0551a5e843e64b8a2466ddafe11143abc532781d11b0d33b2cc","e50dfe34ea7df8fb3c94398690b532d80632149c32986e9aef15b092f6432fe3");
+ add("public/housebot/housebot-home-278.mjs",homeSolidJS(homePreimage(read(join(base,"public/housebot/housebot-home-277.mjs")),"8907f463dff4c77bc78345837f0d7961812a6e549175cb6509337946c1d6de1d")),"cea298817b393df216f14795b97f8251e13d52c8b0d1e6b7894f27e63b16ab3d");
+ add("public/housebot/housebot-home-278.css",homeSolidCSS(homePreimage(read(join(base,"public/housebot/housebot-home-277.css")),"c8154e39e4cbebed5b2c34fac8b8c9351e4ecd936f5f6dddff3959fb43e6d53c")),"a030770b0477b349a46b47c473c63dd99be3b1b41247585d9c17bde3b620c2db");
+}else if(homeSourceLessMode){
+ if(before.marker!=='2027.01.01.278'||next!=='2027.01.01.279')throw Error('Verify exact previous Home control release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ apply("public/housebot/app.mjs",s=>homeStepApp(s,278,279),"7f825d483079e04314083bd29b42174c767601fce884c8e4a3916c596aa4743b","2141e47616e36d2b823cfc61a23e76d44146437fe611ee0c2a5e0f7ab47502fb");
+ apply("public/housebot/root-app.mjs",s=>homeStepApp(s,278,279),"f6396c1ce5cb7d456efeb9440bbdb9a6b60cb29abe2e674feff454f13c778e7c","e8ce58189a9b7a2fd408f31e765b3cadebf884f9633f16bc05290f6f4aeb5d0c");
+ apply("public/housebot/index.html",s=>homeStepHTML(s,278,279),"fb85b3a8933e61b8f5151399e1fb5ef2915e0996d96d2b6e6407dad537f7320c","956d7f09b8e64b323e6b584700d7bfe4067cf3087fd989773670410bd4a019a3");
+ apply("public/housebot/root.html",s=>homeStepHTML(s,278,279),"bd27b9512dcab015b650d63ce46cf6e21fb448d525240dc9f624d0fa4160d606","4f7d1b69ab96dd1b7b33785ccf1b712c741a841304300c97de759abbb75d1245");
+ apply("public/harness-app.mjs",s=>homeStepVersion(s,278,279),"72128c940f677d6a86526d46f4209b4eb92415261bd32bc374ac5576bf044cee","06f4519f2c113306cbc5b90dfcd39bcd30d0ee3ac0582f8f38758b7f9bc114c6");
+ apply("public/harness-new-shell.html",s=>homeStepVersion(s,278,279),"85d7e661b996900b6e9038b6f3e14ee11be12ded6c79d2d372fadc6858c0e5ef","a320ff87805f859b845c9c2a81cf41f61b4fbbcd89219f3487347cec67b85161");
+ apply("public/host-layout-worker.js",s=>homeStepWorker(s,278,279),"e50dfe34ea7df8fb3c94398690b532d80632149c32986e9aef15b092f6432fe3","7cc64cc3eac6c930cfdeee8595d25f79e2539c948433e1955f06d69102d6eba1");
+ add("public/housebot/housebot-home-279.mjs",homeSourceLessJS(homePreimage(read(join(base,"public/housebot/housebot-home-278.mjs")),"cea298817b393df216f14795b97f8251e13d52c8b0d1e6b7894f27e63b16ab3d")),"83f8d5529b2ff165e1cdbe46d91a93b9fca9f5dd700c9aa0ea1df6630385c63e");
+ add("public/housebot/housebot-home-279.css",homeSourceLessCSS(homePreimage(read(join(base,"public/housebot/housebot-home-278.css")),"a030770b0477b349a46b47c473c63dd99be3b1b41247585d9c17bde3b620c2db")),"65387331376499070defac3191e172642265dda97a41330e171be23d81795cfb");
+}else if(homePolishMode){
+ if(before.marker!=='2027.01.01.276'||next!=='2027.01.01.277')throw Error('Verify exact previous Home polish release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ apply("public/housebot/app.mjs",homePolishApp,"a61b0d16f5c5a572e85a49c5e2a657a8df656755a2d2d7d476ea42495517655a","9f75b24c3df892b3891696a4a7922498cf45dff925e62b3db7a70beeef5dcba4");
+ apply("public/housebot/root-app.mjs",homePolishApp,"591bcd3f4d167b8c1dfe46ba6dc5f157c1d7d9cdcac784de54725230892da427","1a9398d0e9fe3f49affc3ae1b1de1bb16adfe85aa99a8e3b06cc3dcb36d8e93d");
+ apply("public/housebot/index.html",homePolishHTML,"aa1d9eeeaaec88796c81562d21c54f77abc44abaae8759c79f129572059aeadf","0f576926548a85176065bedb9a28ef2a2efc9d6a4b3b5bb4484a442989d9a8bb");
+ apply("public/housebot/root.html",homePolishHTML,"b84c07bbe39174197b679199cb849530efe5fc06c74972900a278b7776581c95","de640627cd0b4d8ec20016dfd20d0f20890ad522aa4bf3c8eb208108e97edcc6");
+ apply("public/harness-app.mjs",homePolishVersion,"e6c2f216787de3da6dcc137f4efb8185cb096152e08f1fd3e13033f9294422d8","5135e10cd751a265092920ac94ebaea67972371c1620e25de790af949dc40160");
+ apply("public/harness-new-shell.html",homePolishVersion,"302bb3163ec408a06c8fdadf775ed419324e2b3bd631fbfa1776b01315531abf","264d58de55f475ca4a3ea3fee617ac046ff9bc79b8a1cd6b4d87fc990bff12dc");
+ apply("public/host-layout-worker.js",homePolishWorker,"c0f373561ed10cc4bd7b98c83311617a80ea3ba9cf838ec5081975c0c7201c56","e07b92554d50d0551a5e843e64b8a2466ddafe11143abc532781d11b0d33b2cc");
+ add('public/housebot/housebot-home-277.mjs',homePolishComponent(read(join(root,'packages/ui/housebot-home-277.mjs.in')),read(join(base,'shell.html'))),'8907f463dff4c77bc78345837f0d7961812a6e549175cb6509337946c1d6de1d');
+ add('public/housebot/housebot-home-277.css',homePolishCSS(read(join(root,'packages/ui/housebot-home-277.css.in')),read(join(base,'public/now-playing.css'))),'c8154e39e4cbebed5b2c34fac8b8c9351e4ecd936f5f6dddff3959fb43e6d53c');
+}else if(homeMusicMode){
+ if(before.marker!=='2027.01.01.275'||next!=='2027.01.01.276')throw Error('Verify exact previous Home music release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ apply("public/housebot/app.mjs",homeApp,"6008e18a5054016a94b5b80c2646d4a35f6b5bcb22bb21222a602495623df8fc","a61b0d16f5c5a572e85a49c5e2a657a8df656755a2d2d7d476ea42495517655a");
+ apply("public/housebot/root-app.mjs",homeApp,"cefa75363a912d0f70ec6b200b677d6e4419d1a9555d27e6a1d6bcb9cb35c8cc","591bcd3f4d167b8c1dfe46ba6dc5f157c1d7d9cdcac784de54725230892da427");
+ apply("public/housebot/index.html",homeHTML,"89ebd7c2d1d104a40e6065dda6ff857b4bc7e16aad8c16c23c0f61815c27b4e9","aa1d9eeeaaec88796c81562d21c54f77abc44abaae8759c79f129572059aeadf");
+ apply("public/housebot/root.html",homeHTML,"a42a013f91cb8bd42720669da55d3a0f9fc8718f7c5a286b96a365c9ec1106e9","b84c07bbe39174197b679199cb849530efe5fc06c74972900a278b7776581c95");
+ apply("public/harness-app.mjs",homeVersion,"f598ef7eb24b0e5699ed5c33b99d3cbad90e6dc5727f907e1c35aaec4f40b909","e6c2f216787de3da6dcc137f4efb8185cb096152e08f1fd3e13033f9294422d8");
+ apply("public/harness-new-shell.html",homeVersion,"50d1d10f588808b4e941a6227dda69175aeaed8e7de92b36697ab3a291cdef5e","302bb3163ec408a06c8fdadf775ed419324e2b3bd631fbfa1776b01315531abf");
+ apply("public/host-layout-worker.js",homeWorker,"9bb88b1aaeab12b198ebb34d90fe104433d5a7b95857f44ccdef05dd6db37f1c","c0f373561ed10cc4bd7b98c83311617a80ea3ba9cf838ec5081975c0c7201c56");
+ add("public/housebot/pwa-shell-276.mjs",homePWA(homePreimage(read(join(base,"public/housebot/pwa-shell-265.mjs")),"7a90e31cedd7d1c3b529d809a638a04870819b45774879431db060cf2f68bd8d")),"4849b282c2868d92070467eee1fe516c56c1896310150554ee0f31b6c87b9223");
+ add("public/housebot/root-pwa-shell-276.mjs",homePWA(homePreimage(read(join(base,"public/housebot/root-pwa-shell-265.mjs")),"71c4721aa49efaad050159622c94aec680080859280880d8b4af1f0396b6fe26")),"7e95f97a24dc84fd14e88c6067f8a3c6a6723c7045ae94e4d16ac66d457d7785");
+ add("public/housebot/owner-video-startup-276.js",homeEarly(homePreimage(read(join(base,"public/housebot/owner-video-startup-273.js")),"46afaeeee1f0154b672c8d35e0369acb7fd4064591fb6ecd8084f11aa20da0ac")),"ff10bf227005ba36f7be6bd1bef3a4015e88fa081ef6a52882c2137630b2efe7");
+ add("public/housebot/housebot-home-276.mjs",read(join(root,"packages/ui/housebot-home-276.mjs")),"f5c09585182b2fa509be574b09d63937b4a8187d8d4e6bfd8a32c4b57726ab29");
+ add("public/housebot/housebot-home-276.css",read(join(root,"packages/ui/housebot-home-276.css")),"1a3a92148789d14fcd66a03010a06e0fdba38437db9fd446298b5a52fd060522");
+}else if(roomProgressMode){
  if(before.marker!=='2027.01.01.274'||next!=='2027.01.01.275')throw Error('Verify exact previous room progress release');
  const apply=(path,fn,expected)=>{edit(path,s=>fn(progressPreimage(s,expected)));brand.push(path)};
  apply('public/housebot/shared-room-camera.mjs',progressShared,'fec77c47d9801472de737c6a6a048a3c4903fc2f90aa5c0f8ff2ec0bc82b6835');
