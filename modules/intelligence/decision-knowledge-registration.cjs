@@ -260,7 +260,7 @@ function registerDecisionKnowledge({mcp,catalogDefinitions,z,connect,address,aut
           status:'page-expired',reopen:route,
           note:'The prior client closed. The old page cannot be read here. For the original record request this ordinary authorized lookup. Metadata can change. No new sample or action occurred.'
         })}]};
-        return {isError:true,content:[{type:'text',text:'Page unavailable in the current client. Use this runÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢s exact page token. For an older client use pageRecovery.reopen when supplied, or the original evidence or assertion ID. This failure says nothing about the evidence.'}]}
+        return {isError:true,content:[{type:'text',text:'Page unavailable in the current client. Use this run\'s exact page token. For an older client use pageRecovery.reopen when supplied, or the original evidence or assertion ID. This failure says nothing about the evidence.'}]}
       }
       if(!part.recoverySlice&&!part.delivery?.seen?.has(part.number)){
         try{cognition?.recordPage?.(part,Math.round(performance.now()-readStarted))}
@@ -546,7 +546,9 @@ function registerDecisionKnowledge({mcp,catalogDefinitions,z,connect,address,aut
           if(repeatedRead?.index)view=repeatedRead.index;
         }catch{/* Preserve the whole response if comparison fails. */}
       }
-      const wakeContext=housebot.wakeContext(automationRun,def.name,args,result)
+      const wakeContext=housebot.wakeContext(automationRun,def.name,args,result,{state:cfg.state,authorizedSources:sources.filter(s=>recheckedSources.includes(s))})
+      const progress=wakeContext.rawSourceProgress;
+      if(progress)boundSources=[...new Set([...boundSources,...(progress.sources||[]).map(s=>s.source)])];
       let advisory;
       if(cognition){
         try{

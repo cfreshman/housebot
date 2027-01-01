@@ -37,6 +37,11 @@ function inputLedger(){
       ...(incomplete?{unidentified:incomplete}:{}),
       basis:'Input counts by source, time and digest on this client. Different crops or windows can overlap. Multiple interpretations can share one input.'};
  }
- return {observe};
+ function latestImages(){
+  const latest=new Map();
+  for(const {type,source,end} of inputs.values())if(type==='image'&&(!latest.has(source)||Date.parse(end)>Date.parse(latest.get(source))))latest.set(source,end);
+  return latest;
+ }
+ return {observe,latestImages};
 }
 module.exports={inputLedger};
