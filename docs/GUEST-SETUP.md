@@ -10,7 +10,7 @@ From the checkout, with Node 24, create a new directory outside the maintained s
 node tools/guest-ui.mjs --portable ../guest-public 2027.01.01.1
 ```
 
-The portable build includes the checked-in signed guest client, shared theme/brand, current vendored visual dependencies, room renderer, icons, and font. It writes a `guest-static.json` with hashes for exactly twelve assets. The original signed client code remains unchanged. The separate existing-home overlay modes of `tools/guest-ui.mjs` still require the operator's own reviewed prior guest build. They are neither a fresh-install prerequisite nor a guarantee that the portable guest matches every later deployed guest UI feature.
+The portable build includes the checked-in signed guest client, shared theme/brand, current vendored visual dependencies, room renderer, icons, and font. It writes a `guest-static.json` with hashes for exactly thirteen assets. The original signed client code remains unchanged. The separate existing-home overlay modes of `tools/guest-ui.mjs` still require the operator's own reviewed prior guest build. They are neither a fresh-install prerequisite nor a guarantee that the portable guest matches every later deployed guest UI feature.
 
 ## Bind the existing guest service
 
@@ -50,4 +50,4 @@ node tests/portable-guest.mjs
 node --test modules/guest/owner-release/tests/test-owner-invite.mjs
 ```
 
-The first check builds all twelve assets from source, verifies served bytes and owner gate using newly generated temporary credentials/database, confirms the configured read capabilities, rejects an unauthorized owner/origin and nonexistent grant, and verifies zero invitations or guest grants were created. The second uses only disposable in-memory fixture grants to test existing signed authorization, expiry and revocation. Neither connects to a real house, opens a call, or discloses media. An independent operator still must qualify their actual paired publisher, TLS, read availability and physical guest behavior before inviting another person.
+The first check builds all thirteen assets from source, verifies served bytes and owner gate using newly generated temporary credentials/database, confirms the configured read capabilities, rejects an unauthorized owner/origin and nonexistent grant, and verifies zero invitations or guest grants were created. The second uses only disposable in-memory fixture grants to test existing signed authorization, expiry and revocation. Neither connects to a real house, opens a call, or discloses media. An independent operator still must qualify their actual paired publisher, TLS, read availability and physical guest behavior before inviting another person.

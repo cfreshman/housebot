@@ -9,7 +9,7 @@ import {createPairAuthority} from '../services/enrollment/housebot-pairing.mjs'
 import {hostId} from '../services/enrollment/profile.mjs'
 import {qrcode} from '../packages/enrollment/vendor/pair-code.mjs'
 import {installation,ownerViews} from '../services/providers/installed.mjs'
-import {appName,lockup,manifestFor} from '../packages/ui/brand.mjs'
+import {appName,installedAppName,lockup,manifestFor} from '../packages/ui/brand.mjs'
 import {python} from './runtime.mjs'
 import {browserProvider,verifyMediaPython} from '../services/providers/browser.mjs'
 import {captureRuntime} from '../services/scan/runtime.mjs'
@@ -174,15 +174,16 @@ export async function serve({folder,preview=false,harness=false,port=0,adapters}
    if(path==='/noto-sans-mono.ttf')return send(200,await readFile(join(root,'packages/ui/fonts/noto-sans-mono.ttf')),'font/ttf')
    const asset=/^\/(?:housebot\/|harness\/)?(housebot\.svg|favicon\.ico|apple-touch-icon\.png|icon-(?:16|32|48|180|192|512|1024)\.png)$/.exec(path)
    if(asset){
-    const file=asset[1]==='apple-touch-icon.png'?'icon-180.png':asset[1]
+    const harnessIcon=path.startsWith('/harness/');let file=asset[1]==='apple-touch-icon.png'?'icon-180.png':asset[1];if(harnessIcon)file=file==='housebot.svg'?'harness-icon.svg':file==='favicon.ico'?'harness-favicon.ico':'harness-'+file
     const type=file.endsWith('.svg')?'image/svg+xml':file.endsWith('.ico')?'image/x-icon':'image/png'
     return send(200,await readFile(join(root,'packages/ui/icons',file)),type)
    }
    if(path==='/harness/store/table-data.mjs'&&service.info.harness)return send(200,await readFile(join(root,path)),'text/javascript')
    if(app){
     const page=(await readFile(join(root,'packages/ui/shell.html'),'utf8')).replace('{{app}}',app)
-     .replaceAll('{{name}}',appName(app)).replace('{{lockup}}',lockup(app)).replace('{{background}}',background)
+     .replaceAll('{{name}}',installedAppName(app)).replace('{{lockup}}',lockup(app)).replace('{{background}}',background)
      .replace('{{manifest}}',app==='device'?'':`<link rel="manifest" href="/${app}/manifest.webmanifest">`)
+      .replace('href="/housebot.svg"',app==='harness'?'href="/harness/housebot.svg"':'href="/housebot.svg"').replace('href="/icon-32.png"',app==='harness'?'href="/harness/icon-32.png"':'href="/icon-32.png"').replace('href="/apple-touch-icon.png"',app==='harness'?'href="/harness/apple-touch-icon.png"':'href="/apple-touch-icon.png"')
      .replace('{{styles}}',style[app]?`<link rel="stylesheet" href="/apps/${app}/${style[app]}.css">`:'')
     return send(200,page,'text/html')
    }

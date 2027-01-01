@@ -6,6 +6,9 @@ import {fileURLToPath} from 'node:url'
 import {createHash} from 'node:crypto'
 import {mark} from '../packages/ui/brand.mjs'
 import {nativePlaybackFollowup} from './continuity-followup.mjs'
+import {recoveryImport,recoveryEntry} from './video-recovery-followup.mjs'
+import {mapRecoveryImport,mapRecoveryEntry,mapRecoveryMedia,verifyMapPreimage} from './map-recovery-followup.mjs'
+import {startupVersion} from './owner-startup-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -24,12 +27,41 @@ const previous=Object.fromEntries(['index.html','guest.css','guest.mjs'].map(fil
 if(portable){
  let html=previous['index.html'];html=replace(html,'<html lang="en">','<html lang="en" class="hb-visit">');html=replace(html,'name="theme-color" content="#000"','name="theme-color" content="'+workspace+'"');html=replace(html,'<body><header><div class="brand"><strong>Housebot</strong><span>Guest</span></div>','<body><header class="housebot-header"><div class="brand">'+mark()+'<span>housebot guest</span></div>');html=replace(html,'<title>Housebot Guest</title>','<title>housebot guest</title>');html=html.replace(/guest\.css\?v=[^"']+/, 'guest.css?v='+version).replace(/guest\.mjs\?v=[^"']+/, 'guest.mjs?v='+version);
  const guestCSS=previous['guest.css']+'\n'+ui('theme.css')+'\n'+ui('visit.css');
- const files=new Map([['housebot/guest/index.html',Buffer.from(html)],['housebot/guest/guest.css',Buffer.from(guestCSS)],['housebot/guest/guest.mjs',readFileSync(join(from,'guest.mjs'))],['housebot/guest/guest-media.mjs',readFileSync(join(from,'guest-media.mjs'))],['housebot/guest/orbit-controls-r180.mjs',readFileSync(join(from,'orbit-controls-r180.mjs'))],['icons.svg',readFileSync(join(root,'modules/client-harness/icons.svg'))],['noto-sans-mono.ttf',readFileSync(join(root,'packages/ui/fonts/noto-sans-mono.ttf'))],['housebot/room-viewer.mjs',readFileSync(join(root,'modules/client-browser/public/housebot/room-viewer.mjs'))]]);
+ const files=new Map([['housebot/guest/index.html',Buffer.from(html)],['housebot/guest/guest.css',Buffer.from(guestCSS)],['housebot/guest/guest.mjs',readFileSync(join(from,'guest.mjs'))],['housebot/guest/guest-media.mjs',readFileSync(join(root,'modules/client-home/integration/guest/guest-media.mjs'))],['housebot/guest/progressive-room-preview.mjs',readFileSync(join(root,'modules/client-home/integration/guest/progressive-room-preview.mjs'))],['housebot/guest/orbit-controls-r180.mjs',readFileSync(join(from,'orbit-controls-r180.mjs'))],['icons.svg',readFileSync(join(root,'modules/client-harness/icons.svg'))],['noto-sans-mono.ttf',readFileSync(join(root,'packages/ui/fonts/noto-sans-mono.ttf'))],['housebot/room-viewer.mjs',readFileSync(join(root,'modules/client-browser/public/housebot/room-viewer.mjs'))]]);
  for(const name of ['three.module.min.js','three.core.min.js','spark.module.min.js','Pass.js'])files.set('housebot/vendor/'+name,readFileSync(join(root,'modules/client-home/vendor',name)));
  mkdirSync(resolve(to));const receipts=[];for(const [name,bytes] of files){const file=join(to,name);mkdirSync(dirname(file),{recursive:true});writeFileSync(file,bytes,{flag:'wx'});receipts.push({path:name,sha256:hash(bytes),bytes:bytes.length})}
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--owner-startup-followup')){
+ if(version!=='2027.01.01.255')throw Error('Verify exact owner startup release');
+ const expected={"index.html": "8df97117c6b3059e7b8c95cd4531b8f533865e190a40c47be49fe50ef4f33ece", "new-host-index.html": "a5a86fdc53fb67e90ceb5b86a38dd4eab17bbb1410e9a03b08e7fe4294b13139", "guest.mjs": "31e66f744c56a45ed473bc403b74cef1f1a23a61fb706370064f00b2a64785c8", "new-host-guest.mjs": "beaecd8c1d837112368bdc34d1e86d5ca06027ea1dbe86553fb32d2a772606bb"};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,digest] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=src(path),value=startupVersion(before,path.endsWith('.html')?'guest.mjs':'shared-room-camera.mjs',digest);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest owner startup version follow-up');process.exit(0)
+}
+if(process.argv.includes('--map-recovery-followup')){
+ if(version!=='2027.01.01.254')throw Error('Verify exact 254 map recovery release');
+ const expected={'index.html':'a439b39b39ffc6208d1bad77b5d542844dd7a5d30cc67e1c64ac8e91b0c187ac','guest.mjs':'c11ac27f629fdbace77b98bf03f146026bf4e679ee4d813744539ff0c3ae1478','guest-media.mjs':'f6816de0c8ee82c3649258e65992346155a4a8d6731f470d9df4dc27cbfc5bff'};
+ const edits={'index.html':s=>mapRecoveryEntry(s,'guest.mjs'),'guest.mjs':mapRecoveryImport,'guest-media.mjs':mapRecoveryMedia};
+ if(existsSync(join(from,'new-host-index.html'))){Object.assign(expected,{'new-host-index.html':'0a589b126de8d388b84af6e51aa8293e54e798f01d6462b27e21a31327433e87','new-host-guest.mjs':'e70068c4646d2b686b1bf8c4dc3af1af2a63c4f048bb944c23df6e9b92cc9648'});Object.assign(edits,{'new-host-index.html':s=>mapRecoveryEntry(s,'guest.mjs'),'new-host-guest.mjs':mapRecoveryImport})}
+ mkdirSync(resolve(to));const receipts=[];for(const [path,fn] of Object.entries(edits)){const before=verifyMapPreimage(src(path),expected[path]),value=fn(before);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest map recovery follow-up');process.exit(0)
+}
+if(process.argv.includes('--video-recovery-followup')){
+ if(version!=='2027.01.01.253')throw Error('Verify exact video recovery release')
+ const expected={'index.html':'4cb7e714d8f472da52c5e67147a40dccd9ede1dcf0abc7afd1fde3d794dd5c7d','guest.mjs':'94a228fbe26b46cbc2e38bc8e6ecfb90ec5a10dea23e2535fa044a3717a154f0'};
+ for(const [name,digest] of Object.entries(expected))if(hash(previous[name])!==digest)throw Error('Review exact prior guest '+name)
+ const files={'index.html':recoveryEntry(previous['index.html'],'guest.mjs',version),'guest.mjs':recoveryImport(previous['guest.mjs'],version)};
+ if(['new-host-index.html','new-host-guest.mjs'].some(path=>existsSync(join(from,path)))){
+  const extra={'new-host-index.html':'b57302a1c56aa7e60462507744a7971fe0afdcbe972f2c846f6c30e833492935','new-host-guest.mjs':'d7442600f22a01fc01e05067709913fbacd63e003d2042568c65a3cbf631cb45'};
+  for(const [path,expected] of Object.entries(extra)){
+   const before=src(path);if(hash(before)!==expected)throw Error('Review exact prior second guest layout '+path);previous[path]=before;
+   files[path]=path.endsWith('.html')?recoveryEntry(before,'guest.mjs',version):recoveryImport(before,version);
+  }
+ }
+ mkdirSync(resolve(to));const receipts=[];for(const [path,value] of Object.entries(files)){writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(previous[path]),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest video recovery follow-up');process.exit(0)
+}
 if(process.argv.includes('--gesture-followup')){
  const prior='2027.01.01.250',expected={"index.html": "50eb606fc218c0fae18e9b3dcd29ee98cf2256f0d8d6ccf5b5f6406668a1cb5e", "guest.css": "3a92294c47381c8b87f62deb6ffee5f757e66fccced6cacb2c8253052ecb173f", "guest.mjs": "7a69e75f93a67ade833efd4a480d823804f6be139ef9cb77c7a67193c6d05724"};
  for(const [name,digest] of Object.entries(expected))if(hash(previous[name])!==digest)throw Error('Review actual previous guest '+name)

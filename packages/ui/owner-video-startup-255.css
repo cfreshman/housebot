@@ -1,0 +1,17 @@
+/* Same first layout as the shared media deck; never render a temporary text card. */
+#hb-first-video-layout {display:none}
+html[data-hb-video-startup] #views[hidden]{display:flex!important}
+html[data-hb-video-startup] #liveStage[hidden]{display:flex!important}
+html[data-hb-video-startup] #shell.hb-home #page #content>#liveStage{display:flex;flex:1 1 auto;min-height:0;min-width:0;position:relative}
+html[data-hb-video-startup] #hb-first-video-layout{display:grid;flex:1;min-height:0;min-width:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:8px;container-type:inline-size}
+html[data-hb-video-startup] #hb-first-video-layout .hb-first-map{min-height:0;background:var(--surface,#111);border-radius:var(--card-radius,12px)}
+html[data-hb-video-startup] #hb-first-video-layout .hb-first-feeds{height:calc(25cqi - 4px);min-height:44px;border-radius:var(--card-radius,12px);background:var(--surface,#111);display:grid;place-items:center;position:relative}
+html[data-hb-video-startup=cameras] #hb-first-video-layout{grid-template-rows:minmax(0,1fr);align-items:start}
+html[data-hb-video-startup=cameras] #hb-first-video-layout .hb-first-map{display:none}
+html[data-hb-video-startup=cameras] #hb-first-video-layout .hb-first-feeds{height:auto;aspect-ratio:16/9}
+html[data-hb-video-startup] #hb-first-video-tap{min-height:44px;padding:0 15px;background:var(--accent,#65a5ff);color:var(--action-ink,#000);font:700 13px var(--mono,monospace);border:0;border-radius:var(--control-radius,8px);cursor:pointer}
+html[data-hb-video-startup] #notice{display:none}
+html[data-hb-video-startup] #refresh{visibility:hidden}
+html[data-hb-video-startup] #state{visibility:hidden}
+
+#hb-first-video-seeds{position:absolute;inset:0;pointer-events:none}

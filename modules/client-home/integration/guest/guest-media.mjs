@@ -16,7 +16,7 @@ async function orderedRoomDownload({asset,workers=2,request,onProgress=()=>{},ac
 
 import {OrbitControls} from './orbit-controls-r180.mjs?v=190e03bd';
 import * as THREE from '/housebot/vendor/three.module.min.js';
-import {createProgressiveRoomPreview} from './progressive-room-preview.mjs';
+import {createProgressiveRoomPreview} from './progressive-room-preview.mjs?v=roomfit257';
 const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')
 const waitEvent=(target,event,signal,{ready=()=>false,timeout=15000}={})=>new Promise((resolve,reject)=>{
@@ -28,9 +28,9 @@ const waitVisible=signal=>new Promise((resolve,reject)=>{const cleanup=()=>{docu
 // decoder-buffer lead only: it is not a claim of actual capture-to-display latency.
 export function liveEdgeDecision(start,end,time,starting=false){
  if(![start,end,time].every(Number.isFinite)||end<=start)return null;
- const target=Math.max(start,end-Math.min(.45,(end-start)*.45)),lead=end-time;
- const seek=starting||time<start-.05||time>end+.05||lead>1.15?target:null;
- return {lead,seek,rate:seek!==null?1:lead>.75?1.12:lead>.55?1.04:1};
+ const target=Math.max(start,end-Math.min(.25,(end-start)*.45)),lead=end-time;
+ const seek=starting||time<start-.05||time>end+.05||lead>.75?target:null;
+ return {lead,seek,rate:seek!==null?1:lead>.60?1.12:lead>.50?1.04:1};
 }
 export function attachCameraStream(video,client,camera,status){
  let alive=true,session=null,url=null,media=null,buffer=null,webmStream=false,playPending=false;const cancel=new AbortController(),signal=cancel.signal
@@ -56,13 +56,21 @@ export function attachCameraStream(video,client,camera,status){
  })();run.catch(()=>{})
  return {close}
 }
-export function attachMeasuredRoom(container,client,status,{variant='hybrid',onPreview=()=>{},onReady=()=>{},onFrame=()=>{}}={}){
- let alive=true,viewer=null,preview=null,unmountPreview=null,unmountNavigation=null
- const budget=createRoomRequestBudget(2);const close=()=>{alive=false;budget.close();unmountNavigation?.();unmountNavigation=null;client.close();unmountPreview?.();unmountPreview=null;preview?.dispose();preview=null;viewer?.dispose();viewer=null}
+export function attachMeasuredRoom(container,client,status,{variant='hybrid',viewPreferences=null,onPreview=()=>{},onReady=()=>{},onFrame=()=>{}}={}){
+ let alive=true,viewer=null,preview=null,unmountPreview=null,unmountNavigation=null,baseIdentity=null,previewStarted=false,retryDelay=1000
+ const cancel=new AbortController(),signal=cancel.signal;
+ const retryWait=ms=>new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort)},abort=()=>{clean();reject(Error('Room closed'))};if(signal.aborted)return abort();timer=setTimeout(()=>{clean();resolve()},ms);signal.addEventListener('abort',abort,{once:true})});
+ const revoked=e=>/grant unavailable|proof rejected|capability not granted|revoked|owner scope ended|^Closed$|^Room closed$/i.test(String(e?.message));
+ const sameBase=m=>JSON.stringify([m.format,m.bounds,m.floor,m.transform,m.architecture,m.levels?.[0]]);
+ const yaw=Math.atan2(.85,1.25)+Math.PI/2,elevation=1.1/Math.hypot(.85,1.25),defaultDirection=[Math.sin(yaw),elevation,Math.cos(yaw)],responsiveFraming=!!viewPreferences,initialSavedView=viewPreferences?.load();
+ let userView=initialSavedView;
+ const saveView=state=>{if(alive){userView=state;viewPreferences?.save(state)}};
+
+ const budget=createRoomRequestBudget(2);const close=()=>{if(!alive)return;alive=false;cancel.abort();budget.close();unmountNavigation?.();unmountNavigation=null;client.close();unmountPreview?.();unmountPreview=null;preview?.dispose();preview=null;viewer?.dispose();viewer=null}
  async function download(m,label){
    if(!Number.isSafeInteger(m.size)||m.size<=0||m.size>250000000||!Number.isSafeInteger(m.chunkBytes)||m.chunkBytes<=0)throw Error('Invalid measured-room manifest')
    return orderedRoomDownload({asset:m,workers:2,active:()=>alive,onProgress:(done,size)=>status(label+' '+Math.round(done/size*100)+'%'),request:offset=>budget.run(async()=>{
-     if(!alive)throw Error('Cancelled');
+     if(!alive)throw Error('Cancelled');await waitVisible(signal);
      const chunk=await client.request('room.asset.chunk',{key:m.key,offset,version:m.version}),b=chunk.bytes??decode(chunk.base64);
      if(chunk.key!==m.key||chunk.offset!==offset||chunk.version!==m.version||b.length!==Math.min(m.chunkBytes,m.size-offset)||hex(await crypto.subtle.digest('SHA-256',b))!==chunk.sha256)throw Error('Room asset changed or failed integrity check')
      return b
@@ -73,36 +81,57 @@ export function attachMeasuredRoom(container,client,status,{variant='hybrid',onP
   for(const a of l.assets){const b=await download(a,'Loading '+l.name+' '+a.key.split('.')[1]);result[{splat:'checkpointUrl',mesh:'measuredSurfaceUrl',orientation:'orientationUrl'}[a.key.split('.')[1]]]=b}
   return result
  }
- const run=(async()=>{
-  try{
-   let compact=null;try{compact=await client.request('room.asset.manifest',{variant:'hybrid-preview'})}catch{}
+    function showPreview(m){if(preview||!alive)return;try{
+    // Only discard an exact old owner auto-fit receipt (no absolute radius,
+    // canonical unmanipulated target/direction and old responsive zoom formula).
+    if(viewPreferences?.legacyOwner&&userView&&userView.baseRadius===undefined){
+     const center=m.bounds?.min?.map((x,i)=>(x+m.bounds.max[i])/2),d=new THREE.Vector3(...defaultDirection).normalize().toArray(),old=Math.max(1.17,Math.min(1.45,container.clientHeight/container.clientWidth*1.22));
+     if(center&&userView.target?.every((v,i)=>Math.abs(v-center[i])<1e-7)&&userView.direction?.every((v,i)=>Math.abs(v-d[i])<1e-7)&&Math.abs(userView.zoomFactor-old)<1e-7){userView=null;viewPreferences.clearLegacyAutoFit?.()}
+    }preview=createProgressiveRoomPreview(container,{THREE,bounds:m.bounds,floor:m.floor,architecture:m.architecture,direction:defaultDirection,responsiveFraming,initialView:userView,onViewChange:saveView,onFrame});onPreview(preview);unmountPreview=bindGuestOrbitControls(container,preview);status('Room wireframe ready · loading points')}catch{preview?.dispose();preview=null}}
+ async function attempt(){
+   await waitVisible(signal);if(!alive)return;
+   if(!viewer&&!previewStarted){
+   let compact=null;try{compact=await client.request('room.asset.manifest',{variant:'hybrid-preview'})}catch(e){if(revoked(e))throw e}
    if(!alive)return;
-   function showPreview(m){if(preview||!alive)return;try{const yaw=Math.atan2(.85,1.25)+Math.PI/2,elevation=1.1/Math.hypot(.85,1.25);preview=createProgressiveRoomPreview(container,{THREE,bounds:m.bounds,floor:m.floor,architecture:m.architecture,direction:[Math.sin(yaw),elevation,Math.cos(yaw)],onFrame});onPreview(preview);unmountPreview=bindGuestOrbitControls(container,preview);status('Room wireframe ready · loading points')}catch{preview?.dispose();preview=null}}
-   if(compact?.format==='hybrid-preview')showPreview(compact);
+
+   if(compact?.format==='hybrid-preview'){showPreview(compact);previewStarted=!!preview}
    async function pointChunk(a,offset){const c=await budget.run(()=>client.request('room.asset.chunk',{key:a.key,offset,version:a.version})),b=c.bytes??decode(c.base64);if(c.key!==a.key||c.offset!==offset||c.version!==a.version||b.length!==Math.min(a.chunkBytes,a.size-offset)||hex(await crypto.subtle.digest('SHA-256',b))!==c.sha256)throw Error('Preview integrity failed');if(alive&&preview)preview.addPointChunk(b,offset,a.version)}
-   const a=compact?.preview;if(preview&&a?.key==='preview.points'&&a.format==='station-display-f32-rgba8-v1'&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=1048576&&a.size%16===0&&a.chunkBytes===65536){try{await pointChunk(a,0);void(async()=>{for(let o=a.chunkBytes;o<a.size&&alive&&preview;o+=a.chunkBytes)try{await pointChunk(a,o)}catch{break}})()}catch{}}
-   const m=await client.request('room.asset.manifest',{variant});if(!alive)return;showPreview(m)
-   const {createRoomSplatViewer}=await import('/housebot/room-viewer.mjs');if(!alive)return
+   const a=compact?.preview;if(preview&&a?.key==='preview.points'&&a.format==='station-display-f32-rgba8-v1'&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=1048576&&a.size%16===0&&a.chunkBytes===65536){try{await pointChunk(a,0);void(async()=>{for(let o=a.chunkBytes;o<a.size&&alive&&preview;o+=a.chunkBytes)try{await pointChunk(a,o)}catch{break}})()}catch(e){if(revoked(e))throw e}}
+   }
+   const m=await client.request('room.asset.manifest',{variant});if(!alive)return;
+   if(!viewer){showPreview(m);
+   const {createRoomSplatViewer}=await import('/housebot/room-viewer.mjs?v=roomfit257');if(!alive)return
    const measured=m.format==='hybrid-ply'
    const opts=measured?await level(m.levels[0]):{name:'full',checkpointUrl:await download(m,'Loading original')}
    if(!alive)return
    status('Initializing Gaussian renderer')
    let firstFrame=false,expired=false,timeout
-   const initialView=preview?.viewState();const loading=createRoomSplatViewer(container,{...opts,initialView,lodLevel:opts.name,referenceBounds:m.bounds,architecture:m.architecture,transform:m.transform,floor:m.floor??undefined,cutaway:true,objectSurfaces:m.architecture?.objects||[],pixelRatio:1,onFrame:data=>{firstFrame=true;if(alive&&!expired&&!preview)onFrame(data)}})
+   const initialView=userView;const loading=createRoomSplatViewer(container,{...opts,initialView,responsiveFraming,...(responsiveFraming?{direction:defaultDirection,onViewChange:state=>{if(viewer)saveView(state)}}:{}),lodLevel:opts.name,referenceBounds:m.bounds,architecture:m.architecture,transform:m.transform,floor:m.floor??undefined,cutaway:true,objectSurfaces:m.architecture?.objects||[],pixelRatio:1,onFrame:data=>{firstFrame=true;if(alive&&!expired&&!preview)onFrame(data)}})
    loading.then(v=>{if(expired||!alive)v.dispose()},()=>{})
-   let v;try{v=await Promise.race([loading,new Promise((_,reject)=>timeout=setTimeout(()=>{expired=true;reject(Error('Gaussian renderer initialization timed out'))},30000))])}finally{clearTimeout(timeout)}
+   let v;try{v=await Promise.race([loading,new Promise((_,reject)=>timeout=setTimeout(()=>{expired=true;reject(Error('Gaussian renderer initialization timed out'))},30000))])}catch(e){if(expired)await loading.catch(()=>{});throw e}finally{clearTimeout(timeout)}
    if(!alive)return
    status('Rendering first Gaussian frame')
    const deadline=performance.now()+12000;while(alive&&!firstFrame&&performance.now()<deadline)await new Promise(ok=>setTimeout(ok,100))
    if(!alive){v.dispose();return}if(!firstFrame){v.dispose();throw Error('Gaussian first frame timed out')}
-   if(!alive){v.dispose();return}if(preview){const latest=preview.viewState();v.setView(latest.direction);const state=v.viewState();v.zoom(latest.zoomFactor/state.zoomFactor);const delta=new THREE.Vector3(...latest.target).sub(new THREE.Vector3(...v.viewState().target)),unit=2*v.camera.top/Math.max(1,container.clientHeight),right=new THREE.Vector3().setFromMatrixColumn(v.camera.matrixWorld,0),up=new THREE.Vector3().setFromMatrixColumn(v.camera.matrixWorld,1);if(unit>0)v.pan(-delta.dot(right)/unit,delta.dot(up)/unit);unmountPreview?.();unmountPreview=null;preview.dispose();preview=null}viewer=v;v.roomArchitecture=m.architecture||null;onReady(v);status(measured?'Room ready · refining detail':'Original room ready')
+   if(!alive){v.dispose();return}if(preview){if(userView)v.restoreView(userView);unmountPreview?.();unmountPreview=null;preview.dispose();preview=null}viewer=v;baseIdentity=sameBase(m);v.roomArchitecture=m.architecture||null;onReady(v);status(measured?'Room ready · refining detail':'Original room ready')
    unmountNavigation=bindGuestOrbitControls(container,v);
-   if(measured)for(const l of m.levels.slice(1).filter(l=>l.name==='full')){
-     if(!alive)return
-     try{const next=await level(l);if(!alive)return;await v.addDetailLevel(next);if(alive)status(l.name==='full'?'Room ready':'Room ready · refining detail')}catch(e){if(alive)status('Room ready · further detail unavailable');break}
    }
-  }catch(e){if(alive){if(preview){status('Room wireframe ready · full detail unavailable');return}status('Measured 3D room unavailable: '+e.message);close()}}
- })();run.catch(()=>{})
+   if(!alive||!viewer)return;
+   if(m.format!=='hybrid-ply')return true;
+   if(viewer.stats().bestLodLevel==='full')return true;
+   if(baseIdentity!==sameBase(m))throw Error('Room manifest changed while refining');
+   const full=m.levels.slice(1).find(l=>l.name==='full');
+   if(!full)throw Error('Full room detail not available yet');
+   const next=await level(full);if(!alive)return;
+   await waitVisible(signal);if(!alive)return;
+   await viewer.addDetailLevel(next);
+   if(!alive)return;if(viewer.stats().bestLodLevel!=='full')throw Error('Room detail not installed');
+   status('Room ready');return true;
+ }
+ // A dropped authority request, tab suspension, or incomplete level is not
+ // a terminal renderer state. Retain the existing scene and one bounded loader.
+ // Each retry obtains the currently authorized manifest and verifies all chunks.
+ const run=(async()=>{while(alive){try{if(await attempt())return;if(!alive)return;throw Error('Room detail incomplete')}catch(e){if(!alive)return;if(revoked(e)){close();return}status(viewer?'Room ready – retrying detail':preview?'Room preview ready – retrying detail':'Reconnecting measured room');try{await retryWait(retryDelay);await waitVisible(signal)}catch{return}retryDelay=Math.min(10000,retryDelay*2)}}})();run.catch(()=>{})
  return {close}
 }
 

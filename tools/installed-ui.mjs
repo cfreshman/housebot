@@ -3,7 +3,8 @@
 import {join,resolve} from 'node:path'
 import {readFile,writeFile,mkdir} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
-import {lockup,appName} from '../packages/ui/brand.mjs'
+import {lockup,appName,installedAppName} from '../packages/ui/brand.mjs'
+import {ownerWorkspace} from './map-recovery-followup.mjs'
 const source=fileURLToPath(new URL('../packages/ui/',import.meta.url))
 const stage=resolve(process.argv[2])
 const installed=process.argv.includes('--deployed-site')
@@ -52,29 +53,32 @@ for(const app of ['housebot','harness']){
  for(const n of [16,32,40,48,180,192,512,1024]){
    const fn='icon-'+n+'.png'
    await save(join(dir,fn),await readFile(join(source,'icons',fn)))
-   if([192,512,1024].includes(n))icons.push({src:base+fn,sizes:n+'x'+n,type:'image/png',purpose:'any maskable'})
+   if(!isHome)await save(join(dir,'harness-'+fn),await readFile(join(source,'icons','harness-'+fn)))
+   if([192,512,1024].includes(n))icons.push({src:base+(isHome?fn:'harness-'+fn),sizes:n+'x'+n,type:'image/png',purpose:'any maskable'})
  }
  await save(join(dir,'favicon.ico'),await readFile(join(source,'icons','favicon.ico')))
  await save(join(dir,'favicon.svg'),await readFile(join(source,'icons','housebot.svg')))
- const name=appName(app)
- await save(manifest,JSON.stringify({...prior,name,short_name:name,theme_color:installed?workspace:'#000000',background_color:installed?workspace:'#000000',icons},null,2)+'\n')
+ if(!isHome){await save(join(dir,'harness-icon.svg'),await readFile(join(source,'icons','harness-icon.svg')));await save(join(dir,'harness-favicon.ico'),await readFile(join(source,'icons','harness-favicon.ico')))}
+ const name=installedAppName(app)
+ await save(manifest,JSON.stringify({...prior,name,short_name:name,theme_color:isHome?ownerWorkspace:installed?workspace:'#000000',background_color:isHome?ownerWorkspace:installed?workspace:'#000000',icons},null,2)+'\n')
  const html=isHome?join(dir,'index.html'):join(site,'shell.html')
  let body=await text(html)
  body=body.replace(/<title>[^<]*<\/title>/,'<title>'+name+'</title>')
    .replace(/(<meta name="apple-mobile-web-app-title" content=")[^"]+"/,'$1'+name+'"')
    .replace(/(<meta name="theme-color" content=")[^"]+"/,'$1#000000"')
    .replace('name="color-scheme" content="light"','name="color-scheme" content="dark"')
-   .replace('</head>','<link rel="icon" type="image/svg+xml" href="'+base+'favicon.svg"><link rel="stylesheet" href="/housebot-brand.css"></head>')
- if(installed){
-   body=body.replace(/(<meta name="theme-color" content=")[^"]+"/,()=>'<meta name="theme-color" content="'+workspace+'"')
+   .replace('</head>','<link rel="icon" type="image/svg+xml" href="'+base+(isHome?'favicon.svg':'harness-icon.svg')+'"><link rel="stylesheet" href="/housebot-brand.css"></head>')
+ if(installed||isHome){
+   body=body.replace(/(<meta name="theme-color" content=")[^"]+"/,()=>'<meta name="theme-color" content="'+(isHome?ownerWorkspace:workspace)+'"')
     .replace(/<meta name="apple-mobile-web-app-status-bar-style"[^>]*>/g,'')
     .replace(/<meta name="color-scheme"[^>]*>/g,'')
-    .replace('<head>',()=>'<head><meta name="color-scheme" content="dark"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><style>html:root,html body{background-color:'+workspace+'!important;color-scheme:dark}</style>')
+    .replace('<head>',()=>'<head><meta name="color-scheme" content="dark"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><style>'+(isHome?'html:root{--workspace:'+ownerWorkspace+'}html:root,html body{background-color:var(--workspace)!important;color-scheme:dark}':'html:root,html body{background-color:'+workspace+'!important;color-scheme:dark}')+'</style>')
  }
  if(isHome){
    body=body.replace(/<header><strong>[Hh]ousebot<\/strong>/,'<header class="housebot-header">'+brand)
      .replace('Pair Housebot','Pair housebot')
  }else{
+   body=body.replace(/(rel="apple-touch-icon"[^>]*href=")[^"]+"/,'$1/harness-icon-180.png"').replace(/(rel="icon"[^>]*href=")\/icon-192\.png(?:\?[^"]*)?"/,'$1/harness-icon-192.png"')
    body=body.replace('<main id="shell">','<main id="shell"><header class="housebot-header">'+brand+'</header>')
     .replace('<b>turtle-hares</b>','<b>housebot harness</b>')
  }

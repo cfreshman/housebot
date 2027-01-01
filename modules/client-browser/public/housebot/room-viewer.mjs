@@ -17,6 +17,15 @@ export function referenceMatrix({center,basis,threejs_column_major_elements:elem
 export function displayPoint(point,transform) {return new THREE.Vector3(...point).applyMatrix4(referenceMatrix(transform)).toArray();}
 const pct=(values,p)=>values[Math.min(values.length-1,Math.floor(p*(values.length-1)))];
 const vec=a=>new THREE.Vector3(...a);
+// Four marginal tails each <= 0.25%; their union excludes at most 1% of
+// actual drawable centers. Fit in screen axes, not the corners of a world AABB.
+export function projectedRoomEnvelope(xs,ys){
+ if(!xs.length||xs.length!==ys.length)return null;
+ xs.sort((a,b)=>a-b);ys.sort((a,b)=>a-b);
+ const k=Math.floor(xs.length*.0025),last=xs.length-1-k;
+ const lo=[xs[k],ys[k]],hi=[xs[last],ys[last]];
+ return {lo,hi,count:xs.length};
+}
 // A soft capsule projected along the orthographic camera rays; only foreground is faded.
 export function bodyOcclusionFactor(point,a,b,radius,view){
  const d=(x,y)=>x.reduce((s,v,i)=>s+v*y[i],0),sub=(x,y)=>x.map((v,i)=>v-y[i]),s=(x,y,t)=>x.map((v,i)=>v+y[i]*t),project=x=>s(x,view,-d(x,view)),ab=sub(b,a),q=sub(point,a),ap=project(ab),qp=project(q),u=Math.max(0,Math.min(1,d(ap,qp)/Math.max(1e-6,d(ap,ap)))),closest=s(a,ab,u),delta=sub(point,closest),depth=d(delta,view),dist=Math.hypot(...project(delta)),smooth=(lo,hi,v)=>{const x=Math.max(0,Math.min(1,(v-lo)/(hi-lo)));return x*x*(3-2*x)};
@@ -137,7 +146,7 @@ export async function createRoomSplatViewer(container,{checkpointUrl,measuredSur
   const span=upper.distanceTo(lower);
   const restored=initialView&&validVec(initialView.direction)&&Math.hypot(...initialView.direction)>1e-6&&validVec(initialView.target)&&vec(initialView.target).distanceTo(roomCenter)<span*20&&(responsiveFraming||(Number.isFinite(initialView.baseRadius)&&initialView.baseRadius>0))&&Number.isFinite(initialView.zoomFactor)&&initialView.zoomFactor>=.35&&initialView.zoomFactor<=4&&typeof initialView.cutaway==='boolean'?initialView:null;
   if(restored)target.copy(vec(restored.target));
-  let view=vec(restored?.direction||direction).normalize(),cutEnabled=false,hidden=0,fitScale=restored?.zoomFactor??1,baseRadius=responsiveFraming?null:(restored?.baseRadius??null),fitAspect=null;const fitDirection=vec(direction).normalize();const largeScale=maxSplatScale??Math.max(upper.x-lower.x,upper.z-lower.z)*.025;
+  let view=vec(restored?.direction||direction).normalize(),cutEnabled=false,hidden=0,fitScale=restored?.zoomFactor??1,baseRadius=Number.isFinite(restored?.baseRadius)&&restored.baseRadius>0?restored.baseRadius:null,fitAspect=null,userFraming=!!restored;const fitDirection=vec(direction).normalize();const largeScale=maxSplatScale??Math.max(upper.x-lower.x,upper.z-lower.z)*.025;
   function selectLevel(name){const next=levels.get(name);if(!next||next===active)return false;active.mesh.visible=false;if(active.surface)active.surface.mesh.visible=false;active=next;mesh=next.mesh;measuredSurface=next.surface;packed=next.packed;positions=next.positions;opacities=next.opacities;finite=next.finite;mesh.visible=true;if(measuredSurface)measuredSurface.mesh.visible=true;setCutaway(cutEnabled,false);mesh.updateVersion();requestRender(4);return true;}
   async function addDetailLevel({name,checkpointUrl,measuredSurfaceUrl,orientationUrl}){if(disposed||!Object.hasOwn(levelOrder,name)||levels.has(name)||detailLoading)return false;detailLoading=name;try{const next=await loadLevel(name,checkpointUrl,measuredSurfaceUrl,orientationUrl);levels.set(name,next);if(levelOrder[name]>levelOrder[bestLevel])bestLevel=name;if(!navigating)selectLevel(bestLevel);if(name==='full'&&levels.has('medium')&&active.name!=='medium'){const m=levels.get('medium');root.remove(m.mesh);m.mesh.dispose();if(m.surface){scene.remove(m.surface.mesh);m.surface.dispose();}levels.delete('medium');}return true;}finally{detailLoading=null;}}
   let contourProjectionKey='';
@@ -191,15 +200,34 @@ export async function createRoomSplatViewer(container,{checkpointUrl,measuredSur
    clearTimeout(fadeExpiry);observedBodies=(Array.isArray(bodies)?bodies:[]).filter(x=>x&&[x.a,x.b].every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite))&&Number.isFinite(x.radius)&&x.radius>0).slice(0,bodyFade.slots.length).map(x=>({a:x.a.map(v=>Math.round(v*100)/100),b:x.b.map(v=>Math.round(v*100)/100),radius:Math.max(.2,Math.min(1.4,x.radius)),joints:Object.fromEntries(Object.entries(x.joints||{}).filter(([,p])=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)).map(([n,p])=>[n,p.map(v=>Math.round(v*100)/100)])),visualHull:x.visualHull}));
    if(bodyVolumes.set(observedBodies))requestRender(3);if(observedBodies.length)fadeExpiry=setTimeout(()=>{observedBodies=[];bodyVolumes.set([]);updateBodyFade();requestRender()},1300);updateBodyFade();
   }
+  const framingSupport=active; // coarse evidence remains stable across detail upgrades
+  let screenEnvelope=null;
+  function envelope(){
+    if(screenEnvelope)return screenEnvelope;
+    const right=new THREE.Vector3().crossVectors(normal,fitDirection).normalize(),up=new THREE.Vector3().crossVectors(fitDirection,right).normalize();
+    if(!right.lengthSq()||!up.lengthSq())return null;
+    const forward=fitDirection.clone().addScaledVector(normal,-fitDirection.dot(normal)).normalize();let mask=0;
+    for(let j=0;j<wallSegments.length;j++){const w=wallSegments[j];if(w.out.dot(forward)>.18&&w.mid.clone().sub(roomCenter).dot(forward)>-.35)mask|=1<<j;}
+    const a=framingSupport,xs=[],ys=[],p=new THREE.Vector3();
+    for(let i=0;i<a.opacities.length;i++){if(!(a.opacities[i]>0))continue;
+      if(cutaway&&(a.largest[i]>largeScale||a.roofFlags[i]||(a.flags[i]&mask)||(a.signed&&(a.signed[i*3]*fitDirection.x+a.signed[i*3+1]*fitDirection.y+a.signed[i*3+2]*fitDirection.z)<-.12)))continue;
+      p.fromArray(a.positions,i*3).sub(roomCenter);xs.push(p.dot(right));ys.push(p.dot(up));
+    }
+    const q=projectedRoomEnvelope(xs,ys);if(!q)return null;
+    const halfW=(q.hi[0]-q.lo[0])/2,halfH=(q.hi[1]-q.lo[1])/2;if(!(halfW>0&&halfH>0))return null;
+    screenEnvelope={halfW,halfH,center:roomCenter.clone().addScaledVector(right,(q.lo[0]+q.hi[0])/2).addScaledVector(up,(q.lo[1]+q.hi[1])/2),count:q.count};return screenEnvelope;
+  }
   function fit(){if(!container.clientWidth||!container.clientHeight)return;
     const w=Math.max(1,container.clientWidth),h=Math.max(1,container.clientHeight),aspect=w/h;
     camera.up.copy(normal);camera.position.copy(target).addScaledVector(view,upper.distanceTo(lower)*2.5);camera.lookAt(target);camera.updateMatrixWorld(true);
     // Fit once. Orbiting changes only the camera orientation; its target,
     // distance and vertical orthographic extent stay fixed until explicit zoom.
-    if(baseRadius===null||(responsiveFraming&&fitAspect!==aspect)){
+    if(baseRadius===null||(responsiveFraming&&!userFraming&&fitAspect!==aspect)){
       const framing=responsiveFraming?camera.clone():camera;if(responsiveFraming){framing.position.copy(roomCenter).addScaledVector(fitDirection,span*2.5);framing.lookAt(roomCenter);framing.updateMatrixWorld(true)}const points=corners.map(p=>p.clone().applyMatrix4(framing.matrixWorldInverse));
       const halfW=Math.max(...points.map(p=>Math.abs(p.x))),halfH=Math.max(...points.map(p=>Math.abs(p.y)));
-      baseRadius=Math.max(halfH,halfW/aspect)*(responsiveFraming?1.03:1.09);fitAspect=aspect;
+      const measured=responsiveFraming?envelope():null;
+      if(measured&&!userFraming){target.copy(measured.center);camera.position.copy(target).addScaledVector(view,span*2.5);camera.lookAt(target);camera.updateMatrixWorld(true);}
+      baseRadius=Math.max(measured?.halfH??halfH,(measured?.halfW??halfW)/aspect)*(responsiveFraming?1.03:1.09);fitAspect=aspect;
     }
     const radius=baseRadius*fitScale;
     camera.left=-radius*aspect;camera.right=radius*aspect;camera.top=radius;camera.bottom=-radius;
@@ -221,10 +249,11 @@ export async function createRoomSplatViewer(container,{checkpointUrl,measuredSur
     requestRender();if(notify)onViewChange(viewState());return hidden;
   }
   function viewState(){return {direction:view.toArray(),target:target.toArray(),baseRadius,zoomFactor:fitScale,cutaway:cutEnabled}}
-  function setView(d){view=vec(d).normalize();if(view.lengthSq()===0)throw Error('Zero view direction');fit();if(cutEnabled)setCutaway(true,false);onViewChange(viewState());}
-  function zoom(factor){if(!Number.isFinite(factor)||factor<=0)return;fitScale=Math.min(4,Math.max(.35,fitScale*factor));fit();onViewChange(viewState());}
+  function setView(d){userFraming=true;view=vec(d).normalize();if(view.lengthSq()===0)throw Error('Zero view direction');fit();if(cutEnabled)setCutaway(true,false);onViewChange(viewState());}
+  function zoom(factor){if(!Number.isFinite(factor)||factor<=0)return;userFraming=true;fitScale=Math.min(4,Math.max(.35,fitScale*factor));fit();onViewChange(viewState());}
   // Pixel pan uses the current camera's actual right/up axes; no scene or world frame changes.
-  function pan(dx,dy){if(!Number.isFinite(dx)||!Number.isFinite(dy))return;const unitsPerPixel=2*camera.top/Math.max(1,container.clientHeight),right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0),up=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1);target.addScaledVector(right,-dx*unitsPerPixel).addScaledVector(up,dy*unitsPerPixel);fit();if(cutEnabled)setCutaway(true,false);onViewChange(viewState());}
+  function pan(dx,dy){if(!Number.isFinite(dx)||!Number.isFinite(dy))return;const unitsPerPixel=2*camera.top/Math.max(1,container.clientHeight),right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0),up=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1);userFraming=true;target.addScaledVector(right,-dx*unitsPerPixel).addScaledVector(up,dy*unitsPerPixel);fit();if(cutEnabled)setCutaway(true,false);onViewChange(viewState());}
+  function restoreView(state){if(!validVec(state?.direction)||!validVec(state.target)||!Number.isFinite(state.baseRadius)||state.baseRadius<=0||!Number.isFinite(state.zoomFactor)||state.zoomFactor<.35||state.zoomFactor>4)return false;userFraming=true;target.copy(vec(state.target));view=vec(state.direction).normalize();baseRadius=state.baseRadius;fitScale=state.zoomFactor;fit();setCutaway(state.cutaway,false);return true;}
   function render(){
     if(disposed)return;const start=performance.now();renderer.render(scene,camera);
     if(objectGroups.length||bodyVolumes.stats().count){
@@ -249,7 +278,7 @@ export async function createRoomSplatViewer(container,{checkpointUrl,measuredSur
   spark.onDirty=()=>requestRender();
   function tick(){animation=0;if(disposed)return;if(dirty||settle>0){dirty=false;settle--;render();}if((dirty||settle>0)&&!animation)animation=requestAnimationFrame(tick);}
   const resize=new ResizeObserver(fit);resize.observe(container);fit();if(restored?.cutaway??cutaway)setCutaway(true,false);requestRender(12);
-  return {scene,camera,renderer,get mesh(){return mesh},addDetailLevel,transformMatrix:matrix,project,setView,setCutaway,zoom,pan,viewState,requestRender,beginNavigation,endNavigation,navigationPulse,setObservedBodies,objectScene,stats(){return {splats:finite,lodLevel:active.name,bestLodLevel:bestLevel,detailLoading,cutawayWallIds:wallSegments.filter((_,i)=>wallMask&(1<<i)).map(w=>w.id),geometryMode:measuredSurface?"measured-hybrid":"original",measuredVertices:measuredSurface?.vertices||0,measuredFaces:measuredSurface?.faces||0,orientedFaces:measuredSurface?.trustedFaces||0,orientedSplats:active.orientedSplats||0,hidden,frame,renderMs:last,navigating,occlusionBodies:observedBodies.length,solidBodies:bodyVolumes.stats().count,solidBodyParts:bodyVolumes.stats().parts,silhouetteBodies:bodyVolumes.stats().hullCount,rasterPixelRatio:renderer.getPixelRatio(),rasterWidth:renderer.domElement.width,rasterHeight:renderer.domElement.height,minPixelRadius:spark.minPixelRadius,objectContours:objectGroups.length,measuredSurfaceContours:objectGroups.filter(o=>o.surface).map(o=>({edges:o.edgeCount,measuredSamples:o.surface.length})),bounds,target:target.toArray(),direction:view.toArray(),camera:camera.position.toArray(),cutaway:cutEnabled,cutawayMaxSplatScale:largeScale,orthographicHalfHeight:camera.top,cameraDistance:camera.position.distanceTo(target),zoomFactor:fitScale,webgl2:renderer.capabilities.isWebGL2,checkpointUrl}},dispose(){disposed=true;clearTimeout(qualityTimer);clearTimeout(fadeExpiry);cancelAnimationFrame(animation);resize.disconnect();for(const l of levels.values()){l.mesh.dispose();l.surface?.dispose();}levels.clear();spark.dispose();bodyVolumes.dispose();for(const o of objectGroups){o.geometry.dispose();o.material.dispose();o.tex.dispose();o.mat.dispose()}renderer.dispose();renderer.domElement.remove();}};
+  return {scene,camera,renderer,get mesh(){return mesh},addDetailLevel,transformMatrix:matrix,project,setView,setCutaway,zoom,pan,viewState,restoreView,requestRender,beginNavigation,endNavigation,navigationPulse,setObservedBodies,objectScene,stats(){return {splats:finite,lodLevel:active.name,bestLodLevel:bestLevel,detailLoading,cutawayWallIds:wallSegments.filter((_,i)=>wallMask&(1<<i)).map(w=>w.id),geometryMode:measuredSurface?"measured-hybrid":"original",measuredVertices:measuredSurface?.vertices||0,measuredFaces:measuredSurface?.faces||0,orientedFaces:measuredSurface?.trustedFaces||0,orientedSplats:active.orientedSplats||0,hidden,frame,renderMs:last,navigating,occlusionBodies:observedBodies.length,solidBodies:bodyVolumes.stats().count,solidBodyParts:bodyVolumes.stats().parts,silhouetteBodies:bodyVolumes.stats().hullCount,rasterPixelRatio:renderer.getPixelRatio(),rasterWidth:renderer.domElement.width,rasterHeight:renderer.domElement.height,minPixelRadius:spark.minPixelRadius,objectContours:objectGroups.length,measuredSurfaceContours:objectGroups.filter(o=>o.surface).map(o=>({edges:o.edgeCount,measuredSamples:o.surface.length})),bounds,target:target.toArray(),direction:view.toArray(),camera:camera.position.toArray(),cutaway:cutEnabled,cutawayMaxSplatScale:largeScale,orthographicHalfHeight:camera.top,cameraDistance:camera.position.distanceTo(target),zoomFactor:fitScale,webgl2:renderer.capabilities.isWebGL2,checkpointUrl}},dispose(){disposed=true;clearTimeout(qualityTimer);clearTimeout(fadeExpiry);cancelAnimationFrame(animation);resize.disconnect();for(const l of levels.values()){l.mesh.dispose();l.surface?.dispose();}levels.clear();spark.dispose();bodyVolumes.dispose();for(const o of objectGroups){o.geometry.dispose();o.material.dispose();o.tex.dispose();o.mat.dispose()}renderer.dispose();renderer.domElement.remove();}};
 }
 
 

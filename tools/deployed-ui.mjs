@@ -9,6 +9,12 @@ import {sharedCameraFollowup,ownerContinuityFollowup,nativePlaybackFollowup} fro
 import {presentationFollowup} from './presentation-followup.mjs'
 import {cameraGestureFollowup} from './camera-gesture-followup.mjs'
 import {harnessLightFollowup} from './harness-light-followup.mjs'
+import {recoverNativeVideo,recoverSharedVideo,recoverVideoCSS,recoveryImport,recoveryEntry} from './video-recovery-followup.mjs'
+import {mapRecoveryShared,mapRecoveryCSS,mapRecoveryImport,mapRecoveryOwnerHTML,mapRecoveryOwnerManifest,mapRecoveryVersion,mapRecoveryWorker,verifyMapPreimage} from './map-recovery-followup.mjs'
+import {startupOwnerAsset,startupVersion,startupWorker} from './owner-startup-followup.mjs'
+import {brandPreimage,harnessBrandShell,harnessBrandWorker,harnessBrandManifest,harnessBrandVersion,harnessBrandHostWorker,harnessBrandAssets} from './harness-brand-followup.mjs'
+import {negativePreimage,negativeHarnessShell,negativeHarnessManifest,negativeHarnessVersion,negativeHarnessWorker,negativeHarnessAssets} from './harness-negative-followup.mjs'
+import {restorePreimage,restoreHarnessShell,restoreHarnessManifest,restoreHarnessVersion,restoreHarnessWorker,restoreHarnessAssets} from './harness-restore-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -32,8 +38,14 @@ const followupMode=process.argv.includes('--continuity-followup')
 const presentationMode=process.argv.includes('--presentation-followup')
 const gestureMode=process.argv.includes('--gesture-followup')
 const harnessMode=process.argv.includes('--harness-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const recoveryMode=process.argv.includes('--video-recovery-followup')
+const mapMode=process.argv.includes('--map-recovery-followup')
+const startupMode=process.argv.includes('--owner-startup-followup')
+const brandMode=process.argv.includes('--harness-brand-followup')
+const negativeMode=process.argv.includes('--harness-negative-followup')
+const restoreMode=process.argv.includes('--harness-restore-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -75,7 +87,94 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(harnessMode){
+if(restoreMode){
+ if(before.marker!=='2027.01.01.260'||next!=='2027.01.01.261')throw Error('Verify exact prior Harness restore release');
+ const apply=(path,fn,expected)=>{edit(path,s=>fn(restorePreimage(s,expected)));brand.push(path)};
+ apply('shell.html',restoreHarnessShell,'a0cbc4fbc02f817da9411482fc6a720deaac027fbda6eecb91dc6d63a8df65b4');
+ apply('public/app.webmanifest',restoreHarnessManifest,'e9f867e492302f50c22701dcf89bbe406bf49e1462d31dd8cfc73c16d03f4125');
+ if(existsSync(join(base,'public/harness-new-shell.html'))){
+  apply('public/harness-new-shell.html',s=>restoreHarnessShell(restoreHarnessVersion(s)),'e7c1e4e4b34e036c98e99524d8a2af7d766612186860f4f64c1995caee659ae1');
+  apply('public/harness-app.mjs',restoreHarnessVersion,'19952aacbbac9b391db737c972dc5333b9fb9cd9dc04f198d3a9c003c48a20cf');
+  apply('public/host-layout-worker.js',restoreHarnessWorker,'a01a03bfa13fa7be6e342fb6c1e92db517fa6703eec6f58f5081ca7a8163ed15');
+  apply('public/harness-app.webmanifest',restoreHarnessManifest,'7630a58fc691b7718b150879ec1429bf859241d129078eb50843955eae93bd58');
+ }
+ for(const [name,[expected,approved]] of Object.entries(restoreHarnessAssets)){
+  const path='public/'+name,old=readFileSync(join(base,path)),value=readFileSync(join(root,'packages/ui/icons',name));restorePreimage(old,expected);restorePreimage(value,approved);writeFileSync(join(site,path),value);brand.push(path)
+ }
+}else if(negativeMode){
+ if(before.marker!=='2027.01.01.259'||next!=='2027.01.01.260')throw Error('Verify exact prior Harness negative-space release');
+ const apply=(path,fn,expected)=>{edit(path,s=>fn(negativePreimage(s,expected)));brand.push(path)};
+ apply('shell.html',negativeHarnessShell,'b4e177f4e6b76ae263ea391b2f208f6c9021962f5a5db9a58daa0d065548a8c9');
+ apply('public/app.webmanifest',negativeHarnessManifest,'fcb9c26dbc4a26c11fdc6b70ce1960cffef1013836f96b0fae09d061f9984135');
+ if(existsSync(join(base,'public/harness-new-shell.html'))){
+  apply('public/harness-new-shell.html',s=>negativeHarnessShell(negativeHarnessVersion(s)),'e78956098a03b2d28ccc35e6a408c5eecae6b03ce67f8ee7f221eaa2daa7731c');
+  apply('public/harness-app.mjs',negativeHarnessVersion,'e858584ee1e1cf3ce549a74211b6f8f0d0527ef405d7f3ff53c046cb4c2c6b54');
+  apply('public/host-layout-worker.js',negativeHarnessWorker,'f50b8ce8fdd0be0722565bb5924d376859c1b1622cba8d434a0cdf9b4da5e704');
+  apply('public/harness-app.webmanifest',negativeHarnessManifest,'556540eeeb8a05e220b88ba89fafa010706e3f9c68d188ed6c1a3e97e6fc861f');
+ }
+ for(const [name,[expected,approved]] of Object.entries(negativeHarnessAssets)){
+  const path='public/'+name,old=readFileSync(join(base,path)),value=readFileSync(join(root,'packages/ui/icons/harness-260',name));negativePreimage(old,expected);negativePreimage(value,approved);writeFileSync(join(site,path),value);brand.push(path)
+ }
+}else if(brandMode){
+ if(before.marker!=='2027.01.01.255'||next!=='2027.01.01.256')throw Error('Verify exact prior Harness branding release');
+ const apply=(path,fn,expected)=>{edit(path,s=>fn(brandPreimage(s,expected)));brand.push(path)};
+ apply('shell.html',harnessBrandShell,'5bb965cd4c78623fd3baac73d52a4bb032ea529e0e612df23df7121f2c61e96e');
+ apply('public/worker.js',harnessBrandWorker,'e20a01417e40e3dc82a827577178e7f91a597794685061ad83e94dc3accf3d37');
+ apply('public/app.webmanifest',harnessBrandManifest,'a097bd0dfd1e0bedfcc9cc366550fcec3eab99a84264a17b25a091d650de8b27');
+ if(existsSync(join(base,'public/harness-new-shell.html'))){
+  apply('public/harness-new-shell.html',s=>harnessBrandShell(harnessBrandVersion(s)),'b89978add1090594dbe16299c0688456b121c5996bd8b8f726f7e801e699f6c6');
+  apply('public/harness-app.mjs',harnessBrandVersion,'ff7bbdea8951dd744efc0bfc9828c68988b1bb063f6a6cd82a3d111e21c1b986');
+  apply('public/host-layout-worker.js',harnessBrandHostWorker,'c58597154af4ef8d2a15337c348f1446417fad8cc864acba15d37ce990912e20');
+  apply('public/harness-app.webmanifest',harnessBrandManifest,'9569957e25e137a366b88bb7b16290d0feb330f88ab243f8f7f6eec5e74509c9');
+ }
+ for(const name of harnessBrandAssets){const path='public/'+name;if(existsSync(join(base,path)))throw Error('Dedicated Harness icon must be new');writeFileSync(join(site,path),readFileSync(join(root,'packages/ui/icons/harness-256',name)),{flag:'wx'});brand.push(path)}
+}else if(startupMode){
+ if(before.marker!=='2027.01.01.254'||next!=='2027.01.01.255')throw Error('Verify exact prior owner startup release');
+ const apply=name=>{const path='public/housebot/'+name;edit(path,s=>startupOwnerAsset(s,name));brand.push(path)};
+ for(const name of ['index.html','app.mjs','shared-room-camera.mjs','shared-room-camera.css'])apply(name);
+ for(const name of ['owner-video-startup-255.js','owner-video-startup-255.css']){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Startup asset must be new');writeFileSync(join(site,path),read(join(root,'packages/ui',name)),{flag:'wx'});brand.push(path)}
+ if(existsSync(join(base,'public/housebot/root.html'))){
+  apply('root.html');apply('root-app.mjs');
+  for(const [name,expected] of [["host-layout-worker.js", "9ce5c9dd0986e36d44d1ce473e5e900e046700c0325bac63e11a422248a7063a"], ["harness-app.mjs", "5438d7cc5ad1d9330887b21c58a27bc6decfdc975406ae8948ef5fa46a5bb32f"], ["harness-new-shell.html", "078d127be24f7ff800a9f326b88be3b1d85addd91c6e998a41bc44ecdbe7a3e0"]]){const path='public/'+name;edit(path,s=>name.endsWith('worker.js')?startupWorker(s,expected):startupVersion(s,null,expected));brand.push(path)}
+ }
+}else if(mapMode){
+ if(before.marker!=='2027.01.01.253'||next!=='2027.01.01.254')throw Error('Verify preceding exact map recovery release');
+ const apply=(path,fn,sha)=>{edit(path,s=>fn(sha?verifyMapPreimage(s,sha):s));brand.push(path)};
+ apply('public/housebot/shared-room-camera.mjs',mapRecoveryShared);
+ apply('public/housebot/shared-room-camera.css',mapRecoveryCSS);
+ apply('public/housebot/app.mjs',mapRecoveryImport,'c4b0fe34dcd8b30dde1d7157e38942a67c22ed8e3efcc1c1e71649568b1ff4ec');
+ apply('public/housebot/index.html',s=>mapRecoveryOwnerHTML(s,'app.mjs'),'c9c4dcc4db111fff7b045ab3e9b6ba3bb2a7879b4b8255573fb95456c4b3fad9');
+ apply('public/housebot/manifest.webmanifest',mapRecoveryOwnerManifest,'19ca3939c0f17b65d80a62ae5b7714b06ad341188eefb4ad645cb26e9e6bea6d');
+ // The second host layout is optional; if present, the complete exact group is required.
+ if(existsSync(join(base,'public/housebot/root.html'))){
+  apply('public/housebot/root-app.mjs',mapRecoveryImport,'1458bf35b29cd9544ed1adade4bf8871708fee848686bd766ade85c183c4608e');
+  apply('public/housebot/root.html',s=>mapRecoveryOwnerHTML(s,'root-app.mjs'),'3a9f370c1826f614b93491b67a1dbb2c0cf86aab2449467fee4572b4b183637b');
+  apply('public/housebot/root-manifest.webmanifest',mapRecoveryOwnerManifest,'acb2e0c056f26d19cfafafc6bdcbde82be70128e8ccff07c4f535714bd32e397');
+  apply('public/host-layout-worker.js',mapRecoveryWorker,'055257a7151182c2087f51635aa0ecc4ce89bb5195a0eb5d3e8aa10376694a48');
+  apply('public/harness-app.mjs',mapRecoveryVersion,'d7ec2afdfac5b54486df397e60e26c41572f250ef7df87ac7c39ed93571853b8');
+  apply('public/harness-new-shell.html',mapRecoveryVersion,'41bc3e26117205860a5287c1b318cdc42995b8db5dca7cee401a369bd6e445eb');
+ }
+}else if(recoveryMode){
+ if(before.marker!=='2027.01.01.252'||next!=='2027.01.01.253')throw Error('Verify preceding exact video recovery release')
+ edit('public/housebot/shared-room-camera.mjs',s=>recoverSharedVideo(s,next))
+ edit('public/housebot/shared-room-camera.css',recoverVideoCSS)
+ edit('public/housebot/app.mjs',s=>recoveryImport(s,next))
+ edit('public/housebot/index.html',s=>recoveryEntry(s,'app.mjs',next))
+ const nativeAsset='public/housebot/native-camera-playback-253.mjs'
+ if(existsSync(join(base,nativeAsset)))throw Error('Native recovery module must be new')
+ writeFileSync(join(site,nativeAsset),recoverNativeVideo(read(join(base,'public/housebot/native-camera-playback-249.mjs'))),{flag:'wx'})
+ brand.push('public/housebot/shared-room-camera.mjs','public/housebot/shared-room-camera.css','public/housebot/app.mjs','public/housebot/index.html',nativeAsset)
+ // Optional second layout must be a complete exact reviewed preimage group.
+ const second=[
+  ['public/housebot/root-app.mjs','c8350b3e270a32febb4e42898baa9f904d46d265e21e75050d509c973cdf0851',s=>recoveryImport(s,next)],
+  ['public/housebot/root.html','ec542fa16abae3cb7d0dd084790b9e88123af76e752e0517b8790af45efd0ef6',s=>recoveryEntry(s,'root-app.mjs',next)],
+  ['public/host-layout-worker.js','caa0f777548acceb08bed3d6288ce68cee0f21784c1d40a9ad706e975648a7d2',s=>one(s,'th-shell-new-host-252','th-shell-new-host-253')],
+  ['public/harness-app.mjs','1d4e71889b4648d29f0923faf7757acbab9456fc7a65365608d4bedc0b9edfe8',s=>one(s,before.marker,next)],
+  ['public/harness-new-shell.html','ea5d6442e99543cb4e4fed9849ff2e50d6d56e6275b7780efa08f00408247a7c',s=>one(s,before.marker,next)]];
+ if(second.some(([path])=>existsSync(join(base,path))))for(const [path,expected,fn] of second){
+  edit(path,s=>{if(createHash('sha256').update(s).digest('hex')!==expected)throw Error('Review exact 252 second layout '+path);return fn(s)});brand.push(path)
+ }
+}else if(harnessMode){
  if(before.marker!=='2027.01.01.251')throw Error('Verify preceding gesture release')
  edit('shell.html',harnessLightFollowup)
  edit('public/housebot-brand.css',x=>x+'\n'+read(join(root,'packages/ui/harness-light.css')))

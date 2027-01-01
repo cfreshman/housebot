@@ -14,7 +14,7 @@ const tmp=await mkdtemp(join(tmpdir(),'housebot-portable-guest-')),publicDir=joi
 const digest=b=>createHash('sha256').update(b).digest('hex'),owner='neutral-owner',origin='https://home.example.invalid'
 let child
 try{
- const build=spawnSync(process.execPath,[join(root,'tools/guest-ui.mjs'),'--portable',publicDir,'2027.01.01.1'],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(build.status,0,build.stderr);const manifest=JSON.parse(await readFile(join(publicDir,'guest-static.json'),'utf8'));assert.equal(manifest.kind,'portable-guest-public-source');assert.equal(manifest.receipts.length,12)
+ const build=spawnSync(process.execPath,[join(root,'tools/guest-ui.mjs'),'--portable',publicDir,'2027.01.01.1'],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(build.status,0,build.stderr);const manifest=JSON.parse(await readFile(join(publicDir,'guest-static.json'),'utf8'));assert.equal(manifest.kind,'portable-guest-public-source');assert.equal(manifest.receipts.length,13)
  for(const r of manifest.receipts){const b=await readFile(join(publicDir,r.path));assert.equal(b.length,r.bytes);assert.equal(digest(b),r.sha256)}
  const original=await readFile(join(up,'public/housebot/guest/guest.mjs'));assert.deepEqual(await readFile(join(publicDir,'housebot/guest/guest.mjs')),original)
  const token=randomBytes(32).toString('base64url'),db=new DatabaseSync(pair);db.exec('CREATE TABLE peer(id INTEGER PRIMARY KEY,code TEXT)');db.prepare('INSERT INTO peer VALUES(1,?)').run(owner);db.close();await mkdir(state);await writeFile(descriptor,JSON.stringify({hash:createHash('sha256').update(token).digest('base64url')}));await writeFile(caps,JSON.stringify([{op:'map.live.read',resource:'neutral-room',label:'Neutral room'},{op:'camera.live.read',resource:'neutral-camera',label:'Neutral camera'}]))
@@ -27,5 +27,5 @@ try{
  const result=await post('owner-preset-list',{device:owner},token);assert.equal(result.status,200);const list=(await result.json()).result;assert.equal(list.length,1);assert.deepEqual(list[0].capabilities.map(x=>x.resource),['neutral-room','neutral-camera']);assert.equal(list[0].intercomAvailable,false)
  const blocked=await post('real-read-challenge',{grantId:'not-a-grant',op:'map.live.read',resource:'neutral-room',action:'map',recipientKey:{kty:'EC',crv:'P-256',x:'a'.repeat(43),y:'b'.repeat(43)}});assert.equal(blocked.status,403)
  const guestDb=new DatabaseSync(join(state,'guests.sqlite'),{readOnly:true});assert.equal(guestDb.prepare('SELECT count(*) n FROM guest').get().n,0);assert.equal(guestDb.prepare('SELECT count(*) n FROM invite').get().n,0);guestDb.close()
- console.log('PASS portable 12 asset build and exact served bytes, same-origin existing owner authentication, configured real read caps, unauthorized access denied, zero invitations/grants')
+ console.log('PASS portable 13 asset build and exact served bytes, same-origin existing owner authentication, configured real read caps, unauthorized access denied, zero invitations/grants')
 } finally {if(child){child.kill();await new Promise(ok=>child.once('close',ok))}await rm(tmp,{recursive:true,force:true})}
