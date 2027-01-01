@@ -8,6 +8,7 @@
 - [Capabilities](docs/PLATFORMS.md): Choose browser and native endpoints from the hardware already available.
 - [Pairing](docs/PAIRING.md): Understand enrollment and existing installations.
 - [Providers](docs/PROVIDERS.md): Attach authorized existing local services and check the tested boundaries.
+- [First relay and guest setup](docs/GUEST-SETUP.md): New household signed release, persistent HTTPS relay prerequisites, and the existing Windows desktop signing requirement.
 
 - [Media and mapping](docs/MEDIA.md): The normal profile runs capture and mapping independently. Keep registration separate from verified physical measurements.
 

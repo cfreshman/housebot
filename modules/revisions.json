@@ -44,6 +44,7 @@
   "modules/perception/joint-pose-model/latest_common_pose_stream.py": "eadd30aaedebc79f14108bced7a2249a1ba8460151d8ed8726acd146924807db",
   "modules/perception/joint-pose-model/shadow_evidence_native_candidate.py": "cd5fabe077192ca0919dde703906e0203431d9acabe1fa64652961215ac5a8be",
   "modules/perception/joint-pose-model/shadow_pose_native_candidate.py": "054f91f315a7e65a86e912af83e5f6e2b6bd2b44550130f5388c161da2a9c367",
+  "modules/platform/config/machines.mjs": "8d2099d00f829eeccb145c2ce2045e98ef4c299b42612d0ba3c87d1028add295",
   "modules/relay/server/node-app.mjs": "d8df8c1c979f79030ca382c06901bc0ea04b95a6fec24a5d070e28692e626d7a",
   "modules/sensors/ingress/raw-snapshot-broker.py.in": "419695bdf34ca3566963e9446161a32d05545f9d09a3f370c78d87697ea5071c",
   "modules/sensors/ipad-sensor/browser_sensor_ingest.py": "d149c79f4c9780675805dee2d51d0310eceb5ebd7810cdc3b20e019812d57c0f",

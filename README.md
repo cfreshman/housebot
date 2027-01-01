@@ -10,6 +10,8 @@ Give this repository to **Codex or another capable coding agent** and ask:
 
 Your agent will inspect the repository and your equipment, explain the required setup and costs, and guide you through installation. Start with [SETUP.md](SETUP.md).
 
+The portable enrollment, room capture and browser sensor profile can be installed independently. The original remote guest service also needs a paired desktop publisher and a signed relay release; its current first-release signing backend is Windows. See [guest setup](docs/GUEST-SETUP.md) for that separate path.
+
 ## What you need
 
 - **A home computer.** An always-on desktop with a supported GPU is recommended for the full perception stack.

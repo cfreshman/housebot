@@ -2,6 +2,26 @@
 
 The basic independent enrollment/media profile in [SETUP.md](../SETUP.md) does not install the full existing guest relay or intercom. A home with its own configured paired relay and owner publisher can build the checked-in guest client from public source, without an operator's previous deployment assets. The guest portal uses the existing signed guest challenge, owner authorization and encrypted real-read broker. This path is not the installation-specific 248–252 overlay or a complete production intercom provisioning procedure.
 
+## First remote relay release (new household)
+
+This is the original relay/publisher path, not an extension of the portable enrollment account. Start with the [ordinary new-home checklist](../SETUP.md) and ask which features the owner actually needs. A household that only wants local enrollment, browser sensing and capture does not need the original relay. For remote guest access choose an always-on owner compute host, a persistent Linux HTTPS relay/reverse-proxy host (an existing host is fine), and a domain/subdomain the owner controls. Explain hosting/DNS cost and obtain consent before provisioning. Node and SQLite run on the relay; camera/room/intercom capabilities come from the home’s actual local providers, not the cloud server merely being online.
+
+The existing **desktop pairing and signed receiver key storage currently uses Windows CurrentUser DPAPI**. There is no checked-in macOS Keychain or Linux Secret Service backend for this original desktop identity and signer. The portable enrollment/media profile works independently on compatible Windows, Linux and macOS, with its own private persisted identity. Do not substitute that identity, ephemeral test keys, another household’s descriptor, or unsigned receiver artifacts for a real original relay. A future platform adapter should use the native OS protected key store for the same desktop private key/token and Ed25519 signing-key contracts, with durable restart and signature verification tests; it is not implemented here.
+
+On the intended owner Windows account, prepare a new private assembly using the documented `tools/assemble.py` instructions in [assembly and rollback](CUTOVER.md), selecting its real machine configuration and exact HTTPS origin. Keep the output outside the source checkout. Run the existing locked desktop dependencies from `turtle-hares/messages` (the original credential helper uses `web-push`); install the build dependencies in an approved isolated environment containing `messages/site/node_modules/esbuild`. The existing hub builder and relay package lock are used, not a new relay implementation. A minimal separate build dependency root may be prepared with `npm install --prefix <build-root>/messages/site --no-audit --no-fund esbuild@0.28.2` (in PowerShell use the actual absolute path). No package installation is performed automatically by the first-release helper.
+
+From the public checkout, after verifying the private assembly and operator’s chosen origin:
+
+```powershell
+node tools/first-relay-release.mjs --assembly C:/private/housebot-first --origin https://home.example.org --dependency-root C:/private/housebot-build-deps
+```
+
+This one-time preparation uses the existing Windows credential bootstrap and existing Ed25519 signer, derives the initial release version from the original source stamps, builds and verifies the signed receiver, writes the public pairing descriptor and initial release files only into the selected private assembly, and invokes the original `hub/build.mjs`. It does not start a server. The generated release is under that assembly’s `turtle-hares/hub/dist/<version>`. Keep the signing/private identity keys in the original Windows account. The generated build contains the public descriptor and signed receiver, not those private keys. Never copy the descriptor or generated release from another household. Run this one-time helper on a new private assembly only; existing homes use [ordinary release updates](RELEASES.md). A failed preparation can be retried from a new verified assembly, retaining the intended newly generated Windows account identity rather than overwriting it.
+
+With the owner’s approval, deploy that private release on the Linux relay host, install its exact `package-lock.json` via `npm ci`, and use the ordinary `node server-entry.mjs` with `TH_STATE` set to a dedicated writable data directory under `/var/lib/turtle-hares/` (required by the existing entrypoint) and optional `TH_PORT` for the local relay port (default 3877). Keep this directory persistent across upgrades. Set the same origin in the private deployment and the home’s owner publisher configuration. Use the chosen hostname’s trusted HTTPS reverse proxy for the entire relay, preserve the Origin header and WebSocket upgrade, and verify `/healthz`, `/housebot/` and `/connect/` through the public hostname before pairing. The home browser must independently approve the original normal phone pairing on the intended desktop; never reuse generated fixture identities. The guest routes are attached in the next sections.
+
+The first-release neutral regression builds a real initial signed receiver, imports it on a clean runtime without executing any receiver operation, starts the original relay with temporary SQLite migrations, exercises ordinary generated phone pairing and restart durability, and binds the actual guest server to that same relay database and descriptor for a signed guest claim, an encrypted generated room map through the original read projection/broker, and revoke. The generated test does not provision a real host, open a camera or call, or prove a working physical publisher. The native home provider configuration, actual local/remote owner route, real map/camera/intercom availability, DNS, TLS, and device behavior remain operator acceptance checks. The private source assembly is not itself the running home.
+
 ## Build public assets
 
 From the checkout, with Node 24, create a new directory outside the maintained source:
@@ -16,11 +36,11 @@ The portable build includes the checked-in signed guest client, shared theme/bra
 
 Use the home's existing authenticated paired relay database and desktop descriptor, not an enrollment test identity or an example credential. The existing owner publisher must already serve the intended home, process the broker's `owner-read-poll` and `owner-read-complete` operations, and provide the requested real map/camera/kiosk resources. Identify and verify those resources first. Keep the actual capability registry and database outside source.
 
-Create an external private folder for guest state and a JSON array of the exact real read capabilities the installed owner publisher actually supports. Each record has `op`, `resource`, and `label`. The admitted read ops are `map.live.read`, `camera.live.read`, and `kiosk.live.read`. For example, the following IDs are placeholders that must be replaced with the installed operator's verified resources:
+Create an external private folder for guest state and a JSON array of the exact real read capabilities the installed owner publisher actually supports. Each record has `op`, `resource`, and `label`. The admitted read ops are `map.live.read`, `camera.live.read`, and `kiosk.live.read`. For example, the existing map reader uses `home-room`; camera IDs must be the installed operator's verified source IDs:
 
 ```json
 [
-  {"op":"map.live.read","resource":"example-room","label":"Room"},
+  {"op":"map.live.read","resource":"home-room","label":"Room"},
   {"op":"camera.live.read","resource":"example-camera","label":"Camera"}
 ]
 ```
@@ -47,6 +67,9 @@ Verify the static guest page and actual owner-authenticated preset inventory bef
 
 ```sh
 node tests/portable-guest.mjs
+# Optional QA: set HOUSEBOT_BUILD_DEPENDENCIES to a root containing
+# messages/site/node_modules with esbuild, ws and web-push.
+node tests/first-relay-release.mjs
 node --test modules/guest/owner-release/tests/test-owner-invite.mjs
 ```
 

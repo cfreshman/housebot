@@ -159,6 +159,10 @@ Local notes, projects, the task board and the schedule queue work without a conn
 
 If the operator already has an authorized Station, intercom host or harness controller, follow [provider setup and test boundaries](docs/PROVIDERS.md). This optional integration reads an existing service on the same host. It is independent of the portable capture and mapping path. The browser uses the paired home session. No service address or key is entered on a phone. A home with no provider continues to support enrollment and device inventory. Homes with their own configured paired relay and publisher can [build the guest portal from public source](docs/GUEST-SETUP.md), using only their own external private configuration.
 
+## Add remote guest access to an independent home
+
+Use [first relay and guest setup](docs/GUEST-SETUP.md) if the owner wants the original signed remote guest portal. It is a separate profile from the browser-first enrollment/media service. The current desktop signer uses the intended Windows account’s protected identity; a new household creates its own identity and first signed receiver, not another home’s credentials or release. A Mac/Linux enrollment/media host does not need this desktop signer. Explain the reachable HTTPS name and persistent relay hosting costs, obtain the owner’s approval, and verify the real paired publisher and its capabilities before proposing a real guest invitation.
+
 ## Recovery
 
 - For an expired code refresh the target screen. Confirm the same HTTPS origin, working clocks and phone camera permission. Keep the original browser profile.
