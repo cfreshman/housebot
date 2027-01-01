@@ -4,6 +4,7 @@
   "modules/adapters/khronos-native-provider/run_mesh_composition.py": "654c0a14d9d13b49c0de97c32de86d63dc33b18aaa1f5ea34254bc8cc2a88edd",
   "modules/client-home/integration/guest/guest-media.mjs": "f1a9fec97c779cf3eaca9e4e58b5a1cff4914c6a7104d2edf8f7966a368a067c",
   "modules/client-home/integration/guest/progressive-room-preview.mjs": "bdba5f70228bcf6c6b98202525f6b38033649d60f5749b516bd143ba9ecb1400",
+  "modules/client-home/integration/intercom/intercom-owner-audio-settings.mjs": "39ac1d262cfbd9defe0090a9ae3265bfd6d0303bac1b698395f0183aafc57bee",
   "modules/client-home/integration/sensor/sensor-browser-livekit-producer.candidate.mjs": "f301c9d470e88d8a320da65e8df301f88a8643a3d50b411fc6f3a5f972b93aba",
   "modules/displays/KioskArchive/LoadingSite/publish.mjs.in": "d55db6578c2af22067d898f4b9adbab88953502eb73245719b4a62d7ec12a90d",
   "modules/guest/guest-progressive-map/real-reader.progressive-candidate.mjs": "7a4ec1d4a5fd23e69729750d11ad7b8d09aff1b8f4b49671379a974a8e338c10",

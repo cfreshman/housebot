@@ -10,6 +10,7 @@ import {recoveryImport,recoveryEntry} from './video-recovery-followup.mjs'
 import {mapRecoveryImport,mapRecoveryEntry,mapRecoveryMedia,verifyMapPreimage} from './map-recovery-followup.mjs'
 import {startupVersion} from './owner-startup-followup.mjs'
 import {promptPreimage,promptSharedImport,promptEntry} from './video-prompt-followup.mjs'
+import {stripPreimage,filmstripSharedImport,filmstripEntry} from './room-filmstrip-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -34,6 +35,12 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--room-filmstrip-followup')){
+ if(version!=='2027.01.01.270')throw Error('Verify exact Room filmstrip guest release');
+ const expected={'index.html':'f5ea4e21a7307fcfe207bfaf3714d17d86edea601f92ab83fbfb9cffd3ea49fd','guest.mjs':'3fe7c56e5350233d175d03680fc6fbd51173f10305c2268d29b6e8032c1504e4','new-host-index.html':'4a69cb22dba55ada335818ead7e195abfe79f80e24aa23d30557f93cb6d34f25','new-host-guest.mjs':'4487b5341382d5cf2a8abf2612a7fe2d75cc2051e2e3699a3af65b5f9bcdd432'};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,want] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=stripPreimage(src(path),want),value=path.endsWith('.html')?filmstripEntry(before,'guest.mjs','2027.01.01.267'):filmstripSharedImport(before);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest Room filmstrip follow-up');process.exit(0)
+}
 if(process.argv.includes('--video-prompt-followup')){
  if(version!=='2027.01.01.267')throw Error('Verify exact camera-prompt guest release');
  const expected={'index.html':'81ead2caba0cd31fc0c813dd4481d1aba3d576ab8661c376d7a9bcc06d8f0c94','guest.mjs':'9f012c636e263d49d0c797e1da8e0b34270db482785a00e8c19becfd364f4d9c','new-host-index.html':'b6708d40681776c287cba4a3ebd67a07cc4d04736b181c658bf1d837bac9a465','new-host-guest.mjs':'e07db04b397cfeb5e056b1205e6f07a59d240cfe cce18df573623585648dc37f'.replace(' ','')};

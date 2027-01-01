@@ -20,6 +20,8 @@ import {startupViewportAsset,viewportPwa,earlyViewportStartup,startupViewportSta
 import {ownerContentAsset,ownerContentStamp} from './owner-content-followup.mjs'
 import {promptPreimage,recoverVideoPrompt,promptSharedImport,promptEntry,promptVersion,promptWorker} from './video-prompt-followup.mjs'
 import {startupStabilityJS,startupStabilityHTML,startupStabilityStamp} from './owner-startup-stability-followup.mjs'
+import {ownerAudioEntry,ownerAudioModule,ownerAudioStamp} from './owner-audio-autosave-followup.mjs'
+import {stripPreimage,nativeRoomFilmstrip,nativeRoomFilmstripCSS,filmstripSharedImport,filmstripEntry,filmstripVersion,filmstripWorker} from './room-filmstrip-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -56,8 +58,10 @@ const viewportMode=process.argv.includes('--owner-startup-viewport')
 const ownerContentMode=process.argv.includes('--owner-content-followup')
 const promptMode=process.argv.includes('--video-prompt-followup')
 const stabilityMode=process.argv.includes('--owner-startup-stability')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const ownerAudioMode=process.argv.includes('--owner-audio-autosave')
+const filmstripMode=process.argv.includes('--room-filmstrip-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -99,7 +103,27 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(stabilityMode){
+if(filmstripMode){
+ if(before.marker!=='2027.01.01.269'||next!=='2027.01.01.270')throw Error('Verify exact prior filmstrip release');
+ const apply=(path,fn,expected)=>{edit(path,s=>fn(stripPreimage(s,expected)));brand.push(path)};
+ apply('public/housebot/shared-room-camera.mjs',nativeRoomFilmstrip,'eb0045c0de9afac4ebeadb717c435ff15c2b4ebb9af4b6e68358e6e8ce3a85ff');
+ apply('public/housebot/shared-room-camera.css',nativeRoomFilmstripCSS,'a577e30ff7da8c738916eb6f0c5909e5e88165c1fe32083392dc768867542116');
+ apply('public/housebot/app.mjs',filmstripSharedImport,'73b5b48e55e3033120192c4fe650a3711a45d4068885f323e2a53d2aef435519');
+ apply('public/housebot/index.html',s=>filmstripEntry(s,'app.mjs','2027.01.01.269'),'5985b2c296ad8a3d64773b3f07158981e6772b7201a68c3c6f988669bbfc1892');
+ if(existsSync(join(base,'public/housebot/root.html'))){
+  apply('public/housebot/root-app.mjs',filmstripSharedImport,'85a9bb6801f29b56d3acc9aea386de16393b96863357c358c51b6ecaddad94e6');
+  apply('public/housebot/root.html',s=>filmstripEntry(s,'root-app.mjs','2027.01.01.269'),'79d1c2331f71d4e9e75bc23262497ba04cf4eb4a1e405dbc0bd1bfbef75a5c63');
+  apply('public/harness-app.mjs',filmstripVersion,'378a31ecf5c6c2f36dc63e3549b7ed0eb0854c4e8feb8a86a41ee6ae1d7d53bc');
+  apply('public/harness-new-shell.html',filmstripVersion,'d87db42a520dde382bcc1daf02f0edb168fae6370e2bcf5f59409fe1e6bb0ede');
+  apply('public/host-layout-worker.js',filmstripWorker,'ef6edd061bd04e5d16826e1e908f922482910d42c774a0ae3e8c741f45fb8094');
+ }
+}else if(ownerAudioMode){
+ if(before.marker!=='2027.01.01.268'||next!=='2027.01.01.269')throw Error('Review prior owner audio release');
+ const apply=name=>{const path='public/housebot/'+name;edit(path,s=>ownerAudioEntry(s,name));brand.push(path)};
+ for(const name of ['index.html','app.mjs'])apply(name);
+ const path='public/housebot/intercom/intercom-owner-audio-settings.mjs';edit(path,s=>ownerAudioModule(s,read(join(root,'modules/client-browser',path))));brand.push(path);
+ if(existsSync(join(base,'public/housebot/root.html'))){apply('root.html');apply('root-app.mjs');for(const [name,expected] of [['harness-app.mjs','a827d3207086b292bcbcaaa9487c16843459f943025793c50bca1f03e1d4e040'],['harness-new-shell.html','364ca693793bfe0fa5bff9968eaa2d4f1eecdc6c412dd964bc8e03300b7906d1'],['host-layout-worker.js','2eb6fc7656522de5d25074ed828260314a0796ad858a03de583cb5bca04741c7']]){const key='public/'+name;edit(key,s=>ownerAudioStamp(s,name,expected));brand.push(key)}}
+}else if(stabilityMode){
  if(before.marker!=='2027.01.01.267'||next!=='2027.01.01.268')throw Error('Verify exact preceding startup stability release');
  const apply=name=>{const path='public/housebot/'+name;edit(path,s=>startupStabilityHTML(s,name));brand.push(path)};
  apply('index.html');if(existsSync(join(base,'public/housebot/root.html'))){apply('root.html');for(const [name,expected] of [["harness-app.mjs", "0ad527fb83f82042275358a29fdc927b2bb709a0a9174675ea54a0cdccd97500"], ["harness-new-shell.html", "6f374d0d83e037ecc8cb86779c88926a2edf495458f3b6889f31c6f6973f78e9"], ["host-layout-worker.js", "6ba70a3a4813cf8e4ad8db1786efd2f91dc86ee59328e2256a2d883e2f5b1bae"]]){const path='public/'+name;edit(path,s=>startupStabilityStamp(s,name,expected));brand.push(path)}}
