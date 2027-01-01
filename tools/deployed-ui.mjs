@@ -24,6 +24,7 @@ import {ownerAudioEntry,ownerAudioModule,ownerAudioStamp} from './owner-audio-au
 import {stripPreimage,nativeRoomFilmstrip,nativeRoomFilmstripCSS,filmstripSharedImport,filmstripEntry,filmstripVersion,filmstripWorker} from './room-filmstrip-followup.mjs'
 import {sunDefaultAsset} from './sun-default-followup.mjs'
 import {metadataPreimage,metadataShared,metadataCSS,metadataSharedImport,metadataEntry,metadataVersion,metadataWorker} from './feed-metadata-followup.mjs'
+import {revealPreimage,revealShared,revealCSS,revealEarly,revealSharedImport,revealEntry,revealVersion,revealWorker} from './tap-reveal-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -64,8 +65,9 @@ const ownerAudioMode=process.argv.includes('--owner-audio-autosave')
 const filmstripMode=process.argv.includes('--room-filmstrip-followup')
 const sunDefaultMode=process.argv.includes('--sun-default-followup')
 const metadataMode=process.argv.includes('--feed-metadata-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const revealMode=process.argv.includes('--tap-reveal-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -107,7 +109,22 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(metadataMode){
+if(revealMode){
+ if(before.marker!=='2027.01.01.272'||next!=='2027.01.01.273')throw Error('Verify exact prior tap reveal release');
+ const apply=(path,fn,expected)=>{edit(path,s=>fn(revealPreimage(s,expected)));brand.push(path)};
+ apply('public/housebot/shared-room-camera.mjs',revealShared,'e0d45e51d56dab5676d8386ac534e9a4ec64708322b19410e626ae0569909a64');
+ apply('public/housebot/shared-room-camera.css',revealCSS,'b48aa4ff10ae89cf391e5eaac0387bf99d02a48033277cc4059af6936d27422f');
+ apply('public/housebot/app.mjs',revealSharedImport,'4ba2d323a9ba2493f67ae14ddb40abb8332880f20f8e883862e2836702a3f746');
+ apply('public/housebot/index.html',s=>revealEntry(s,'app.mjs',true),'7d3e37a812947d4a588cff72de2d83185ad772fb3263249458887948b452f2eb');
+ if(existsSync(join(base,'public/housebot/root.html'))){
+  apply('public/housebot/root-app.mjs',revealSharedImport,'b4ebeab53e4fa7b89055c13ca3877bd7c3d146f4554512f954a31f8d201d43c9');
+  apply('public/housebot/root.html',s=>revealEntry(s,'root-app.mjs',true),'61ad0bbe48ce002854d05b486165e6c9025cfbebd9ffffbbbbdb15a2b025b671');
+  apply('public/harness-app.mjs',revealVersion,'8c566891f928811fe5e471f5f66d4e01f698de25a36f61675d09134b0b0b100f');
+  apply('public/harness-new-shell.html',revealVersion,'e2d90bf1b71164d0cf43481ffe9d853d3849135eff724e3d6b4a1f952ce62bc4');
+  apply('public/host-layout-worker.js',revealWorker,'d034fc769c481e7e2905679f75268afc7a06e741f6f47308631bf2e08c6a73a6');
+ }
+ for(const [name,value] of [['owner-video-startup-273.js',revealEarly(read(join(base,'public/housebot/owner-video-startup-268.js')))],['guest-header-273.css',read(join(root,'packages/ui/guest-header-273.css'))]]){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Shared reveal asset must be new');writeFileSync(join(site,path),value,{flag:'wx'});brand.push(path)}
+}else if(metadataMode){
  if(before.marker!=='2027.01.01.271'||next!=='2027.01.01.272')throw Error('Verify exact prior feed metadata release');
  const apply=(path,fn,expected)=>{edit(path,s=>fn(metadataPreimage(s,expected)));brand.push(path)};
  apply('public/housebot/shared-room-camera.mjs',metadataShared,'b92bbbc4e27d3b60cf1861874e3dc6d993594afa6db0660fd68ec8c45ba87d7e');

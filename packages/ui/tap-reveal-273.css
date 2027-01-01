@@ -1,0 +1,8 @@
+
+/* After the trusted tap, show each discovered source as a black card until actual media. */
+:host .camera-row-shell[data-gesture-revealed] .camstrip .camera[data-state=pending] .camera-media .media-empty{visibility:hidden}
+
+/* Gallery badges use one shared box height and matching insets. Room strip remains label-free. */
+:host .hb-feeds .camera-grid .camera .caption{height:24px;min-height:0;bottom:5px;left:5px;right:5px;padding:0;align-items:stretch}
+:host .hb-feeds .camera-grid .camera .caption>span{height:24px;min-height:0;flex:0 1 auto;padding:0 7px;box-sizing:border-box;border-radius:var(--control-radius)}
+:host .hb-feeds .camera-grid .camera .caption>.icon{height:24px;width:24px;flex:0 0 24px;padding:4px;box-sizing:border-box;border-radius:var(--control-radius)}

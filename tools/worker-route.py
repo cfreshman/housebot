@@ -14,7 +14,7 @@ import sys
 import psutil
 
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument('mode',choices=['check','activate','restore','status','inspect','drain','resume'])
+parser.add_argument('mode',choices=['check','activate','restore','status','inspect','drain','resume','recover'])
 parser.add_argument('--stage',required=True,type=Path)
 parser.add_argument('--home',required=True,type=Path)
 parser.add_argument('--pid',required=True,type=int)
@@ -109,12 +109,19 @@ def start(row,mode):
         if worker.poll() is None:stop(p)
         raise
 
-row=json.loads(record.read_bytes()) if record.exists() else inventory()
-if a.mode=='resume':
-    if row.get('mode')!='drained' or not record.exists():raise SystemExit('No matching drain receipt')
+def resume_existing(row):
+    expected='drained' if a.mode=='resume' else 'assembled'
+    if row.get('mode')!=expected or not record.exists():raise SystemExit('No matching '+('drain' if a.mode=='resume' else 'assembled')+' receipt')
+    # Recovery is the existing single-worker resume path, but only a dead
+    # recorded assembled owner may recover. Verify both source identities
+    # before launching; never fabricate a drain or rewrite an old receipt.
     if sha(Path(row['target']))!=receipt['files'][row['key']]:raise SystemExit('Update receipt differs')
-    if psutil.pid_exists(row['active']) and psutil.Process(row['active']).create_time()==row['created']:
-        raise SystemExit('Recorded worker still present')
+    if a.mode=='recover' and (sha(Path(row['original']))!=index[row['key']]['sha'] or sha(Path(row['original']))!=row['source']):raise SystemExit('Original source receipt differs')
+    try:
+        if psutil.Process(row['active']).create_time()==row['created']:
+            raise SystemExit('Recorded worker still present')
+    except psutil.NoSuchProcess:
+        pass
     for proc in psutil.process_iter(['name']):
         if (proc.info['name'] or '').lower() not in ('python.exe','pythonw.exe'):continue
         try:
@@ -124,6 +131,26 @@ if a.mode=='resume':
         except (psutil.AccessDenied,psutil.NoSuchProcess):pass
     start(row,'assembled')
     print(Path(row['original']).name,row['mode'],row['active'])
+    return
+if a.mode=='recover':
+    # Windows byte-range lock serializes concurrent recovery of the same route;
+    # the OS releases it on process exit. Re-read the receipt under ownership.
+    import msvcrt
+    with record.with_suffix('.recover.lock').open('a+b') as gate:
+        if gate.tell()==0:gate.write(b'0');gate.flush()
+        gate.seek(0)
+        try:msvcrt.locking(gate.fileno(),msvcrt.LK_NBLCK,1)
+        except OSError:raise SystemExit('Route recovery already in progress')
+        try:
+            if not record.exists():raise SystemExit('No matching assembled receipt')
+            row=json.loads(record.read_bytes())
+            resume_existing(row)
+        finally:
+            gate.seek(0);msvcrt.locking(gate.fileno(),msvcrt.LK_UNLCK,1)
+    raise SystemExit(0)
+row=json.loads(record.read_bytes()) if record.exists() else inventory()
+if a.mode=='resume':
+    resume_existing(row)
     raise SystemExit(0)
 active=validate(row)
 if a.mode in ('inspect','drain'):

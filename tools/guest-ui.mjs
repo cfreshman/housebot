@@ -13,6 +13,7 @@ import {promptPreimage,promptSharedImport,promptEntry} from './video-prompt-foll
 import {stripPreimage,filmstripSharedImport,filmstripEntry} from './room-filmstrip-followup.mjs'
 import {sunDefaultAsset} from './sun-default-followup.mjs'
 import {metadataPreimage,metadataSharedImport,metadataEntry} from './feed-metadata-followup.mjs'
+import {revealPreimage,revealSharedImport,revealEntry} from './tap-reveal-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -37,6 +38,12 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--tap-reveal-followup')){
+ if(version!=='2027.01.01.273')throw Error('Verify exact tap reveal guest release');
+ const expected={"index.html":"3b12dcfe4c6b9d0ad12887779aac6008adcdfa834678f18c9f58c200123d0b4c","new-host-index.html":"e191606bf2b398fe9effd4897829bb1a610172d62909cb90f099e316ef497772","guest.mjs":"0ea5d3965b330cf4e73a119a71a40110f59ecfb9f4d6c2caca43cd3d82c0f4c0","new-host-guest.mjs":"cda7dd07a3000fb2abd6d118b59c95ed14c9f59a655bcb00b68fc6e52c6623a8"};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,want] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=revealPreimage(src(path),want),value=path.endsWith('.html')?revealEntry(before,'guest.mjs',false):revealSharedImport(before);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest tap reveal follow-up');process.exit(0)
+}
 if(process.argv.includes('--feed-metadata-followup')){
  if(version!=='2027.01.01.272')throw Error('Verify exact feed metadata guest release');
  const expected={"index.html":"16156d93a3649186c8c3d64640a0a1da62a5d02d2bb0356885fe44e696041a4a","new-host-index.html":"60886a442665284847e330d1b123a4621ba8443f6c78b1850f4bdd059b2a788e","guest.mjs":"c1568c59cf43d9ad17838be822cd0da4607553df681f6f0e5317dee81e5cd684","new-host-guest.mjs":"346f41e8aad3d70e26763c98f52478f372ae405b74a92dcbe09ae5fb290a2038"};

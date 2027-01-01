@@ -169,3 +169,14 @@ The existing owner publisher and guest read worker import distinct ordinary inst
 ```
 
 Use the existing plan-specific apply/rollback. Recheck real Station `mapCameras` output and both owner/guest filtered projections; no new grant or sensor capture. Preserve authoritative registered frustums across transient availability, clear explicit relocation and genuine access loss.
+
+
+## Recover an exited independent assembled worker
+
+An existing assembled worker that exited unexpectedly has a stale route receipt, not a deliberately drained receipt. Check the exact recorded process identity and the original exit log first. Resolve the resource or dependency failure before retrying. Recovery reuses the recorded launcher, arguments, working directory, priority and existing assembly environment. It checks both source identities against the current assembly, refuses a matching live owner or duplicate, serializes recovery of the same receipt with an OS lock, and only replaces the receipt after the existing launcher passes validation. A failed launch leaves the old receipt in place. This does not restart managed scheduled services or change sensor, model, or recording scope.
+
+```powershell
+& $py -B tools/worker-route.py recover --pid $routeReceipt @target
+```
+
+Use the route receipt number, not an unrelated current PID. After recovery, verify real fresh output from the expected source and monitor the resource that caused the exit. `resume` still applies only to an intentionally drained receipt. The isolated Windows fixture `tools/test-worker-route-recovery.py` exercises the exact route code with generated source and process receipts, not live workers.

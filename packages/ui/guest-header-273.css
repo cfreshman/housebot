@@ -1,0 +1,7 @@
+/* Guest header keeps its existing 49px card and 44px call target, with an even 41px visual control matching the owner header width. */
+html.hb-visit body>header.housebot-header{padding:2.5px;gap:8px}
+html.hb-visit .housebot-header .header-side{gap:8px}
+html.hb-visit .housebot-header .badge{padding:0;gap:0}
+html.hb-visit .housebot-header #callButton{margin:0;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;flex:0 0 44px;border-radius:var(--control-radius);position:relative;background:transparent}
+html.hb-visit .housebot-header #callButton::before{content:"";position:absolute;inset:1.5px;background:var(--accent);border-radius:var(--control-radius);pointer-events:none}
+html.hb-visit .housebot-header #callButton svg{position:relative;z-index:1}
