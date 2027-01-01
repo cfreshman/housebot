@@ -452,6 +452,16 @@ export function compactCameraFrames(frames,visible,gap=0){
  }
  return {height:Math.max(0,...placed.map(f=>f.y+f.height)),frames:result}
 }
+// Round only convex vertices of the visible rectangle union. A corner adjacent
+// to another tile (including a T-junction or a concave notch) stays square.
+export function cameraMosaicCorners(frames,visible){
+ const occupancy=(x,y)=>frames.some((f,i)=>visible[i]&&x>f.x&&x<f.x+f.width&&y>f.y&&y<f.y+f.height)
+ const probes=[[-1,-1],[1,-1],[1,1],[-1,1]],epsilon=1e-4
+ return frames.map((f,i)=>{
+  if(!visible[i])return [false,false,false,false]
+  return [[f.x,f.y],[f.x+f.width,f.y],[f.x+f.width,f.y+f.height],[f.x,f.y+f.height]].map(([x,y])=>probes.filter(([dx,dy])=>occupancy(x+dx*epsilon,y+dy*epsilon)).length===1)
+ })
+}
 function cameraFramePresentable(card){
  const v=card.video,i=card.img,f=card.freeze
  return !v.hidden&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0||
@@ -479,12 +489,12 @@ function layoutCameraArea(){
  const key=JSON.stringify([width,height,cards.map(c=>c.id),aspects,visible])
  if(key===cameraPackKey)return
  cameraPackKey=key
- const packed=compactCameraFrames(packCameraFrames(aspects,width,height,0).frames,visible,0)
+ const packed=compactCameraFrames(packCameraFrames(aspects,width,height,0).frames,visible,0),corners=cameraMosaicCorners(packed.frames,visible)
  holder.style.height=packed.height+'px'
  for(const [i,card] of cards.entries()){
   const f=packed.frames[i];if(!f)continue
   card.card.dataset.packVisible=String(visible[i])
-  Object.assign(card.card.style,{left:f.x+'px',top:f.y+'px',width:f.width+'px',height:f.height+'px'})
+  Object.assign(card.card.style,{left:f.x+'px',top:f.y+'px',width:f.width+'px',height:f.height+'px',borderRadius:corners[i].map(round=>round?'var(--hb-camera-mosaic-radius)':'0').join(' ')})
  }
 }
 function scheduleCameraLayout(){

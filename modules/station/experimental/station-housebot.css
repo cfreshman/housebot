@@ -111,7 +111,7 @@
 
 #station-housebot-view{grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr)}
 .hb-side{overflow:hidden}
-#station-housebot-view .hb-sensing{--hb-camera-outer-gutter:4px;flex:0 0 auto;min-height:0;padding:var(--hb-camera-outer-gutter);gap:0;overflow:hidden;border-radius:8px}
+#station-housebot-view .hb-sensing{--hb-camera-outer-gutter:4px;--hb-camera-outer-radius:8px;--hb-camera-mosaic-radius:calc(var(--hb-camera-outer-radius) - var(--hb-camera-outer-gutter));flex:0 0 auto;min-height:0;padding:var(--hb-camera-outer-gutter);gap:0;overflow:hidden;border-radius:var(--hb-camera-outer-radius)}
 #station-housebot-view .hb-sensing-head{display:none}
 #hb-cameras{display:block;position:relative;width:100%;height:0;flex:none;min-height:0;min-width:0;overflow:hidden}
 #hb-cameras>.hb-camera-card{position:absolute;display:block;box-sizing:border-box;width:0;height:0;min-width:0;min-height:0;overflow:hidden;padding:0;background:#000;border:0;outline:0;border-radius:0}
