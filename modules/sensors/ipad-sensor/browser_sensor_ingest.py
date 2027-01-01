@@ -17,7 +17,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'question-loop-stag
 import ingress_spool
 from browser_archive_outbox import ArchiveOutbox
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"src"))
-from housebot.runtime.observation import pcm_observation
+from housebot.runtime.observation import pcm_observation,channel_observation,source_clock_observation
 worker_startup("imports-complete")
 UUID=re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 KEY=re.compile(r'^[a-z][a-z0-9-]{0,31}$')
@@ -260,7 +260,9 @@ class Ingest:
                 arrival_domain_id='box-utc-observed',evidence_id='sha256:'+meta['sha256'],capture_time=None,
                 quality={'processingStage':'original-browser-native-pcm','packetIdentity':pid,
                          'browserClockDomainId':src+':'+epoch+':performance-now',
-                         'browserMonotonicMs':m['monotonicMs'],'browserObservedAtMs':m['observedAtMs'],'channels':ch})
+                         'browserMonotonicMs':m['monotonicMs'],'browserObservedAtMs':m['observedAtMs'],'channels':ch,
+                         'channelIdentity':channel_observation(src,epoch,doc.get('reportedChannels'),ch,body),
+                         'sourceClockIdentity':source_clock_observation(src,epoch,rate,offset,offset+count,m['monotonicMs'],m['observedAtMs'],observed)})
         self.timing_mark('sample.derivative')
         derived,state=self.derivative(src,m,body,t,observed,pid) if kind=='microphone' else ([],None)
         rows=[(t,meta,body),*derived]

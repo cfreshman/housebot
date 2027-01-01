@@ -11,7 +11,7 @@ import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
 const {values:arg,positionals:[op]}=parseArgs({allowPositionals:true,options:{
- platform:{type:'string'},stage:{type:'string'},candidate:{type:'string'},id:{type:'string'}}})
+ platform:{type:'string'},stage:{type:'string'},candidate:{type:'string'},id:{type:'string'},pairing:{type:'boolean',default:false}}})
 assert(['plan','inspect','apply','rollback'].includes(op))
 const repo=fileURLToPath(new URL('..',import.meta.url))
 const platform=await realpath(arg.platform),installation=await realpath(arg.stage)
@@ -19,7 +19,7 @@ const live=join(platform,'work/station-experimental')
 const ledger=join(platform,'work/station-deploy')
 const privateDir=join(dirname(installation),'station-releases')
 const uiState=join(installation,'housebot','state')
-const parts=['station-housebot-read.mjs','station-housebot.mjs']
+const parts=arg.pairing?['station-housebot-pairing-route.mjs','station-housebot-pairing.mjs']:['station-housebot-read.mjs','station-housebot.mjs']
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const json=async p=>JSON.parse(await readFile(p,'utf8'))
 const save=async(p,value)=>writeFile(p,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600})
@@ -52,11 +52,13 @@ async function oldSite(){
 async function verify(expected){
  const display=new Map([['index.html',await file(join(live,'index.html'))]])
  await healthy(18773,display)
- const served=await fetch('http://127.0.0.1:18773/station-housebot.mjs',{cache:'no-store',redirect:'error'})
+ const client=arg.pairing?'station-housebot-pairing.mjs':'station-housebot.mjs'
+ const served=await fetch('http://127.0.0.1:18773/'+client,{cache:'no-store',redirect:'error'})
  assert(served.ok)
- assert.equal(digest(Buffer.from(await served.arrayBuffer())),digest(expected.get('station-housebot.mjs')))
+ assert.equal(digest(Buffer.from(await served.arrayBuffer())),digest(expected.get(client)))
  const read=await fetch('http://127.0.0.1:18773/api/housebot',{cache:'no-store',redirect:'error'})
  assert(read.ok&&(await read.json()).available===true,'Station room API unavailable')
+ if(arg.pairing){const pairing=await fetch('http://127.0.0.1:18773/api/housebot/pairing',{cache:'no-store',redirect:'error'});assert(pairing.ok&&typeof (await pairing.json()).configured==='boolean','Station pairing unavailable')}
  assert.deepEqual(hashes(await from(live)),hashes(expected))
 }
 const testCode=(folder)=>{for(const name of parts)execFileSync(process.execPath,['--check',join(folder,name)],{windowsHide:true})}
@@ -90,7 +92,7 @@ async function plan(){
  }
  testCode(join(dest,'after'))
  await verify(before)
- const record={id,inputs,before:hashes(before),after:hashes(merged),ledger:digest(await file(join(ledger,'current.json'))),
+ const record={id,pairing:arg.pairing,inputs,before:hashes(before),after:hashes(merged),ledger:digest(await file(join(ledger,'current.json'))),
   deployment:old.actual,drift:old.drift,reviewedRoot:live}
  await save(info,record)
  return record
@@ -98,6 +100,7 @@ async function plan(){
 async function perform(){
  const record=await json(info)
  assert.equal(record.reviewedRoot,live)
+ assert.equal(Boolean(record.pairing),arg.pairing,'Plan scope mismatch')
  const back=op==='rollback'
  const previous=await from(join(dest,back?'after':'before')),target=await from(join(dest,back?'before':'after'))
  assert.deepEqual(hashes(previous),back?record.after:record.before)

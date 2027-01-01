@@ -1,0 +1,4 @@
+
+/* Camera-grid prompt uses one natural card area; it never blacks out the full gallery. */
+:host .hb-feeds.video-gallery .camera-row-shell>.camera-play-overlay:not([hidden]){inset:0 0 auto;height:auto;aspect-ratio:16/9;background:transparent;pointer-events:none}
+:host .hb-feeds.video-gallery .camera-play-pill{pointer-events:auto}

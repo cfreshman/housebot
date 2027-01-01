@@ -65,8 +65,13 @@ if(!stateDir||!resolve(stateDir).startsWith(base+sep))""")
     if key=='H/research/housebot-app-stage/housebot-provider.mjs':
         text=change(text,"origin='http://127.0.0.1:18773'","origin=process.env.HOUSEBOT_STATION_ORIGIN||'http://127.0.0.1:18773'")
     if key=='H/research/housebot-app-stage/publisher-entry.mjs':
-        text=change(text,"const baseProvide=createLocalHousebotProvider(", """const station=new URL(process.env.HOUSEBOT_STATION_ORIGIN||'http://127.0.0.1:18773')
-if(station.protocol!=='http:'||station.hostname!=='127.0.0.1')throw Error('Local Station required')
-const baseProvide=createLocalHousebotProvider(""")
-        text=change(text,"fetch('http://127.0.0.1:18773/api/housebot',","fetch(new URL('/api/housebot',station),")
+        declaration="""const station=new URL(process.env.HOUSEBOT_STATION_ORIGIN||'http://127.0.0.1:18773')
+if(station.protocol!=='http:'||station.hostname!=='127.0.0.1')throw Error('Local Station required')"""
+        prior_fetch="fetch('http://127.0.0.1:18773/api/housebot',"
+        normalized_fetch="fetch(new URL('/api/housebot',station),"
+        if text.count(declaration)==1 and text.count(normalized_fetch)==1 and text.count(prior_fetch)==0:
+            # Canonical publisher source now contains the exact existing compatibility normalization.
+            return raw
+        text=change(text,"const baseProvide=createLocalHousebotProvider(",declaration+"\nconst baseProvide=createLocalHousebotProvider(")
+        text=change(text,prior_fetch,normalized_fetch)
     return text.encode('utf8')

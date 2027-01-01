@@ -189,3 +189,31 @@ def pcm_observation(sensor_id, stream_id, epoch, sample_start, sample_end, sampl
     return _observation(sensor_id, stream_id, epoch, None, "audio", source,
                         arrival, {"blobId": _id(evidence_id, "audio evidence ID")},
                         capture_time, None, quality)
+
+"""Native observation channel identity derived at already existing ingress.
+No new capture, device enumeration, clock assumption or extra PCM storage."""
+def channel_observation(source,epoch,reported,wire,body):
+    # Browser reported count is a MediaTrackSettings receipt, never physical
+    # capsule geometry. Wire channels are stable only in this format epoch.
+    if type(wire)is not int or wire<1 or len(body)%(4*wire):raise ValueError("native PCM channel shape")
+    v=memoryview(body).cast("I")
+    groups=[]
+    for ch in range(wire):
+        for g in groups:
+            if v[ch::wire]==v[g[0]::wire]:
+                g.append(ch);break
+        else:groups.append([ch])
+    return {"sourceIdentity":source,"identityBasis":"existing enrolled opaque microphone capability",
+            "formatEpoch":epoch,"reportedCaptureChannels":reported if type(reported)is int and reported>0 else None,
+            "reportedCountBasis":"browser track settings, not physical element count",
+            "wireChannels":wire,"wireChannelIds":[source+":"+epoch+":wire:"+str(i)for i in range(wire)],
+            "exactDuplicateChannelGroups":[g for g in groups if len(g)>1],
+            "distinctWaveformGroups":len(groups),"relationshipBasis":"exact packed float32 bit equality within this packet",
+            "physicalElementIdentity":None,"geometry":None,"independentSpatialChannelsEstablished":None}
+def source_clock_observation(source,epoch,rate,start,end,browser_mono,browser_wall,received):
+    return {"sampleDomainId":source+":"+epoch+":native-samples","sampleRate":rate,
+            "sampleStart":start,"sampleEnd":end,
+            "callbackDomainId":source+":"+epoch+":performance-now","browserMonotonicMs":browser_mono,
+            "browserObservedAtMs":browser_wall,"arrivalDomainId":"box-utc-observed","receivedUtcNs":received,
+            "captureAdcTime":None,"crossDeviceClockTransform":None,"crossDeviceSynchronization":"unverified",
+            "basis":"source-local PCM sample counter, browser callback/UTC estimates and actual owner receipt retained separately"}

@@ -1,0 +1,25 @@
+/* Harness-only light theme; companion/guest retain shared dark tokens. */
+html.hb-harness-page {color-scheme:light;--background:#fff;--workspace:#f3f4f6;--surface:#fff;--field:#edf0f4;--raised:#e2e6ec;--text:#171923;--secondary:#414753;--muted:#656c78;--border:#d9dce4;--paper:#fff;--action-ink:#06111b;--info:#075ea8;--state:#806600;--alert:#b91d27;--overlay:color-mix(in srgb,#171923 35%,transparent)}
+html.hb-harness-page :is(body,#shell,#gate,#thread,#starting,.welcome,dialog){color-scheme:light}
+html.hb-harness-page #shell.hb-harness #thread #tabs #count:not(:empty){background:var(--status-good);color:var(--action-ink)}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento {width:min(680px,90%);align-self:center;margin:6px 0 0;padding:2px;background:var(--surface);border-radius:var(--card-radius);display:flex;flex:0 0 auto;flex-direction:column;gap:0;min-width:0;box-sizing:border-box}
+html.hb-harness-page #shell.hb-harness.typing .hb-bottom-bento,html.hb-harness-page #shell.hb-harness .hb-bottom-bento:has(#tabs[hidden]):has(#nowPlayingFooter[hidden]){display:none!important}
+html.hb-harness-page body #shell.hb-harness #thread .hb-bottom-bento nav#tabs {width:100%;flex:0 0 44px!important;block-size:44px!important;min-block-size:44px!important;max-block-size:44px!important;margin:0!important;padding:0!important;gap:4px;background:transparent;align-self:stretch}
+html.hb-harness-page body #shell.hb-harness #thread .hb-bottom-bento nav#tabs>button:not([hidden]){height:44px!important;min-height:44px!important;max-height:44px!important;min-width:0;flex:1 1 0!important;padding:2px!important;font-size:clamp(10px,2.66vw,11.4px);gap:1px;white-space:nowrap}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowPlayingFooter {order:0;flex:0 0 50px;height:50px;padding:2px 4px;gap:3px;background:var(--field);color:var(--text);border-radius:var(--control-radius);align-items:center;min-width:0;overflow:hidden}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowOpen{padding:2px 0;gap:6px;min-height:44px;min-width:0;flex:1 1 0}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowArt{width:38px;height:38px;background:var(--field)}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowTitle{font-size:12.35px}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowArtist{font-size:10.45px;color:var(--secondary)}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento :is(#nowPlay,#nowNext){width:44px;height:44px;min-height:44px;border-radius:var(--control-radius);padding:0;color:var(--text)}
+html.hb-harness-page #shell.hb-harness .hb-bottom-bento :is(#nowPlay,#nowNext) svg{width:22px;height:22px}
+html.hb-harness-page #shell.hb-harness:not(.typing){--footHeight:calc(54px + max(4px,env(safe-area-inset-bottom,0px)))!important}
+html.hb-harness-page #shell.hb-harness.spotify-active:not(.typing){--footHeight:calc(104px + max(4px,env(safe-area-inset-bottom,0px)))!important}
+html.hb-harness-page #shell.hb-harness #nowPlayingDetail{background:var(--surface);color:var(--text);color-scheme:light}
+html.hb-harness-page #nowPlayingDetail :is(#nowBigTitle,#nowButtons button,#nowTime){color:var(--text)}
+html.hb-harness-page #nowPlayingDetail #nowBigArtist{color:var(--secondary)}
+html.hb-harness-page #nowPlayingDetail #nowButtons #nowBigPlay{background:var(--accent);color:var(--action-ink)}
+html.hb-harness-page #nowPlayingDetail :is(#nowSeek,#nowVolume){accent-color:var(--accent)}
+html.hb-harness-page #nowPlayingDetail :is(#nowSeek,#nowVolume)::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--accent) var(--progress),var(--raised) var(--progress))}
+html.hb-harness-page #nowPlayingDetail :is(#nowSeek,#nowVolume)::-webkit-slider-thumb{background:var(--accent)}
+@media(max-width:350px){html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowTitle{font-size:11.7px}html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowArtist{font-size:9.9px}html.hb-harness-page #shell.hb-harness .hb-bottom-bento #nowArt{width:36px;height:36px}}

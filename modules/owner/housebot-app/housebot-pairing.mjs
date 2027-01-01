@@ -5,20 +5,23 @@ import {readFile,writeFile,rename} from 'node:fs/promises'
 import {createServer} from 'node:http'
 const derive=promisify(scrypt),hash=x=>createHash('sha256').update(x).digest('hex'),secret=()=>randomBytes(32).toString('base64url'),valid=/^[A-Za-z0-9_-]{43}$/
 const eq=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b))
-export function createPairAuthority({file,origin,owner=()=>null,now=Date.now}){
+export function createPairAuthority({file,origin,publicOrigin=origin,publicPath='/housebot/',owner=()=>null,now=Date.now}){
+ const target=new URL(publicOrigin);if(publicOrigin!==origin&&(target.protocol!=='https:'||target.port||target.origin!==publicOrigin)||!['/','/housebot/'].includes(publicPath))throw Error('Expected exact owner configured public pairing target');
+ const publicTarget=target.origin+publicPath,legacyTarget=new URL(origin).origin+'/housebot/';
  let qr=null,serial=Promise.resolve()
  const locked=f=>{const p=serial.then(f);serial=p.catch(()=>{});return p}
  async function read(){try{return JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code==='ENOENT')return {password:null,grants:[]};throw e}}
  async function save(x){const tmp=file+'.'+randomUUID()+'.tmp';await writeFile(tmp,JSON.stringify(x),{flag:'wx',mode:0o600});await rename(tmp,file)}
  async function status(){return {configured:!!(await read()).password}}
- function issue(action,password){return locked(async()=>{
+ function issue(action,password,destination='public'){return locked(async()=>{
+   if(!['public','legacy'].includes(destination))throw Object.assign(Error('Invalid pairing destination'),{status:400});
    if(!owner())throw Object.assign(Error('Turtle Hares owner unavailable'),{status:503})
    if(typeof password!=='string'||!password.length||password.length>256)throw Object.assign(Error('Password required'),{status:400})
    const db=await read()
    if(action==='create'&&!db.password){const salt=randomBytes(16).toString('hex');const key=await derive(password,salt,32);db.password={salt,hash:key.toString('hex')};await save(db)}
    else if(action==='unlock'&&db.password){const key=await derive(password,db.password.salt,32);if(!eq(key.toString('hex'),db.password.hash))throw Object.assign(Error('Incorrect password'),{status:401})}
    else throw Object.assign(Error('Password state changed'),{status:409})
-   const token=secret(),expiresAt=now()+120000;qr={hash:hash(token),expiresAt,owner:owner()};return {url:origin+'/housebot/#pair='+token,expiresAt}
+   const token=secret(),expiresAt=now()+120000;qr={hash:hash(token),expiresAt,owner:owner()};return {url:(destination==='legacy'?legacyTarget:publicTarget)+'#pair='+token,expiresAt}
  })}
  const enrollment=sensorEnrollment({owner,lookup,now,grantSensor:({pk,desk,current,valid})=>locked(async()=>{
   const db=await read()
@@ -56,7 +59,7 @@ export function startPairingLoopback(authority,{port=18784,stationIntercom=null}
   try{if(req.method==='GET')return reply(200,await authority.status())
    if(req.method!=='POST'||!String(req.headers['content-type']).startsWith('application/json'))return reply(405,{error:'Unavailable'})
    let raw='';for await(const b of req){raw+=b;if(raw.length>2048)return reply(413,{error:'Request too large'})}
-   const input=JSON.parse(raw);return reply(200,await authority.issue(input.action,input.password))
+   const input=JSON.parse(raw);return reply(200,await authority.issue(input.action,input.password,input.target))
   }catch(e){reply(e.status||503,{error:e.status===401?'Incorrect password':e.status===409?'Password state changed':'Pairing unavailable'})}
  })
  server.listen(port,'127.0.0.1');return server

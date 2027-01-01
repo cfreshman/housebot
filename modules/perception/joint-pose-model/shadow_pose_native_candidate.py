@@ -39,13 +39,39 @@ def choose_bundle(evidence,max_arrival_skew=.150,max_views=4):
         if bestkey is None or key>bestkey:best,bestkey=selected,key
     return sorted(best,key=lambda e:e['source'])
 
-def roi_rectified(e,basis,room,width=960,height=512):
+def roi_projection_map(cam,fc,ccx,ccy,width,height,base=None):
+    # Compose the current virtual pinhole ROI with the same precomputed calibrated
+    # optical remap. OpenCV interpolates coordinate fields, not an already-resampled
+    # video image; the original frame is resampled exactly once. Outside known
+    # map support, evaluate the original optical function directly, not extrapolate.
+    X,Y=np.meshgrid(np.arange(width),np.arange(height))
+    tx=(X-ccx)/fc;ty=(Y-ccy)/fc
+    if base is None:
+        uv,known=camera_points_to_uv(np.stack([tx,ty,np.ones_like(tx)],axis=-1).reshape(-1,3),cam)
+        return uv.reshape(height,width,2),known.reshape(height,width)
+    mc,base_uv,base_valid=base
+    mx=(tx*mc['fx']+mc['cx']).astype(np.float32);my=(ty*mc['fy']+mc['cy']).astype(np.float32)
+    uv=cv2.remap(base_uv.astype(np.float32,copy=False),mx,my,cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT)
+    # Boundary pixels use the exact optical function, including the map edge and
+    # measured lens-support boundary; only the known interior is interpolated.
+    interior=cv2.erode(base_valid.astype(np.uint8,copy=False),np.ones((3,3),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0).astype(np.float32)
+    known=cv2.remap(interior,mx,my,cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT)==1.
+    unknown=~known
+    if unknown.any():
+        q=np.column_stack([tx[unknown],ty[unknown],np.ones(int(unknown.sum()))]);direct,valid=camera_points_to_uv(q,cam)
+        uv[unknown]=direct;known[unknown]=valid
+    return uv,known
+
+def roi_rectified(e,basis,room,width=960,height=512,base=None):
     # Same proven optical model and virtual pinhole as shared rectifier, but compute only coarse tangent fit before direct ROI remap.
     cam=e['geometry']['camera'];p=observed_2d(e)[0];box=np.asarray(crop_boxes(e)[0],float)
     if box.shape!=(4,) or not np.isfinite(box).all() or not np.all(box[2:]>box[:2]):raise ValueError('invalid exact source person crop')
-    xx,yy=np.meshgrid(np.linspace(0,1,65),np.linspace(0,1,37));tan,valid=pixel_to_tangent(np.column_stack([xx.ravel(),yy.ravel()]),cam)
-    if valid.sum()<100:raise ValueError('insufficient optical model support')
-    extent=np.maximum(np.quantile(np.abs(tan[valid]),.94,axis=0),.05);cx=(width-1)/2;cy=(height-1)/2;f=float(min(cx/extent[0],cy/extent[1]));
+    if base is not None and base[1].shape[:2]==(height,width):
+        f,cx,cy=base[0]['fx'],base[0]['cx'],base[0]['cy']
+    else:
+        base=None;xx,yy=np.meshgrid(np.linspace(0,1,65),np.linspace(0,1,37));tan,valid=pixel_to_tangent(np.column_stack([xx.ravel(),yy.ravel()]),cam)
+        if valid.sum()<100:raise ValueError('insufficient optical model support')
+        extent=np.maximum(np.quantile(np.abs(tan[valid]),.94,axis=0),.05);cx=(width-1)/2;cy=(height-1)/2;f=float(min(cx/extent[0],cy/extent[1]));
     xx,yy=np.meshgrid(np.linspace(box[0],box[2],7),np.linspace(box[1],box[3],7));detector=np.column_stack([xx.ravel(),yy.ravel()]);observed=np.array([[v['x'],v['y']]for v in p if (v.get('visibility')or 0)>.55 and 0<=v['x']<=1 and 0<=v['y']<=1]);
     if len(observed)<6:raise ValueError('insufficient exact observed body support')
     t,ok=pixel_to_tangent(np.vstack([detector,observed]),cam)
@@ -55,7 +81,7 @@ def roi_rectified(e,basis,room,width=960,height=512):
     left,top=center-np.array([h*aspect,h])/2;scale=height/h;fc=f*scale;ccx=(cx-left)*scale;ccy=(cy-top)*scale
     R=np.asarray(cam['R_world_to_camera'])@np.asarray(basis)@room.display_to_model.T;T=room.points_to_mm(cam['position_display']);mc={'R':R.tolist(),'T':T.reshape(3,1).tolist(),'fx':fc,'fy':fc,'cx':ccx,'cy':ccy,'k':[[0.],[0.],[0.]],'p':[[0.],[0.]]}
     if not np.allclose(R@R.T,np.eye(3),atol=.01) or np.linalg.det(R)<.99:raise ValueError('bad rectified orientation')
-    X,Y=np.meshgrid(np.arange(width),np.arange(height));q=np.stack([(X-ccx)/fc,(Y-ccy)/fc,np.ones_like(X)],axis=-1).reshape(-1,3);uv,known=camera_points_to_uv(q,cam);uv=uv.reshape(height,width,2);known=known.reshape(height,width)
+    uv,known=roi_projection_map(cam,fc,ccx,ccy,width,height,base)
     attached=e.get('nativeFrame')
     if attached is not None:
         from native_roi_ring import sha

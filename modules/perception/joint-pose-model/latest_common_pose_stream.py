@@ -154,9 +154,6 @@ class LiveCollector:
 
 _STATIC_CALIBRATED_MAPS={}
 def prepare(e,basis,room):
-    if len(observed_2d(e))==1 and len(crop_boxes(e))==1:
-        try:return roi_rectified(e,basis,room)
-        except ValueError:pass
     # Direct multi-person model, not per-camera 2D fusion. Whole calibrated view
     # remains valid when exact one-person ROI is unavailable.
     cam=e['geometry']['camera'];g=e['geometry'];key=(g['registrationSha256'],g['mapTransformSha256'],g['lensEpoch'],room.display_units_per_metre,tuple(room.display_to_model.ravel()),tuple(room.origin_display))
@@ -164,6 +161,9 @@ def prepare(e,basis,room):
     if prior is None or prior[0]!=key:
         mc,uv,valid=rectifier(cam,basis,room);_STATIC_CALIBRATED_MAPS[e['source']]=(key,mc,uv,valid)
     else:_,mc,uv,valid=prior
+    if len(observed_2d(e))==1 and len(crop_boxes(e))==1:
+        try:return roi_rectified(e,basis,room,base=(mc,uv,valid))
+        except ValueError:pass
     n=e.get('nativeFrame')
     if n is not None:rgb=n['rgb']
     else:
@@ -215,6 +215,15 @@ def attach_exact_validation(result,probes,db):
     result['rankedProvisionalWorldCandidateIndex']=min(rankable,key=lambda v:max(m['normalizedMedianBodyDiagonal']for m in v[1]['independentReprojection'].values()))[0]if rankable else None
     return True
 
+def publication_result(result,now_ns,max_age_ns,observed):
+    # The existing join age applies to finished output too, not only dequeue.
+    # Never re-label an obsolete hypothesis with a fresh publication timestamp.
+    if result.get('kind')=='common-frame-stream-shadow':
+        age_ns=now_ns-result['commonPacketMonoNs'];result['commonFrameAgeMs']=age_ns/1e6
+        if age_ns>max_age_ns:
+            return {'kind':'observed-2d-only','physicalClockQualified':False,'observed2d':observed,'productionAccepted':False,'predictions':[],'reason':'common timestamp tuple expired before publication','discardedCommonFrameAgeMs':age_ns/1e6}
+    return result
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--seconds',type=float,default=20);p.add_argument('--stream',action='store_true');p.add_argument('--run-model',action='store_true');p.add_argument('--station-provisional',action='store_true');p.add_argument('--source',action='append');p.add_argument('--output',default=str(ROOT/'latest-common-stream.numeric.json'));a=p.parse_args()
     state=HOUSE/'state';sources=a.source or ['living','kitchen'];output=pathlib.Path(a.output).resolve()
@@ -227,28 +236,32 @@ def main():
             stop.wait(.10)
     th=threading.Thread(target=feed,daemon=True);th.start();last_output=0.;last_kind=None;last_result=None;last_probes=[];vdb=sqlite3.connect((state/'observations.sqlite').as_uri()+'?mode=ro',uri=True,timeout=.2);vdb.execute('PRAGMA query_only=ON')
     def publish(result):
+        result=publication_result(result,time.monotonic_ns(),buffer.age_ns,shared['observed'])
+        if result.get('reason')=='common timestamp tuple expired before publication':counts['expiredBeforePublication']+=1
         result.setdefault('resultProducedAt',dt.datetime.now(dt.timezone.utc).isoformat())
         result['scope']='owner-local-station-provisional' if a.station_provisional else 'research-shadow'
         tmp=output.with_suffix('.tmp');tmp.write_text(json.dumps(result,separators=(',',':')))
         try:tmp.replace(output)
         except PermissionError:counts['metadataReplaceMisses']+=1
+        return result
     try:
         while a.stream or time.monotonic()-begin<a.seconds:
             b=buffer.take(time.monotonic_ns());observed=shared['observed']
             if b:
                 counts['commonBundles']+=1
-                result={'kind':'common-frame-stream-shadow','physicalClockQualified':False,'packetSkewMs':b['skewSeconds']*1000,'commonPacketMonoNs':b['commonMonoNs'],'sourcePts90k':[w['sourcePts90k']for w in b['packetWitnesses']],'commonFrameAgeMs':(time.monotonic()-b['commonNewestSeconds'])*1000,'sources':[e['source']for e in b['frames']],'nativeSourceCount':sum(bool(e.get('nativeFrame'))for e in b['frames']),'packetToDecodeMs':[w['packetToDecodeMs']for w in b['packetWitnesses']],'observed2d':observed,'productionAccepted':False,'predictions':[],'sourceFrameReceipts':[frame_receipt(e)for e in b['frames']],'observations':[observation_envelope(e,w)for e,w in zip(b['frames'],b['packetWitnesses'])],'packetWitnesses':b['packetWitnesses']}
+                result={'kind':'common-frame-stream-shadow','physicalClockQualified':False,'packetSkewMs':b['skewSeconds']*1000,'commonPacketMonoNs':b['commonMonoNs'],'sourcePts90k':[w['sourcePts90k']for w in b['packetWitnesses']],'inferenceStartAgeMs':(time.monotonic()-b['commonNewestSeconds'])*1000,'sources':[e['source']for e in b['frames']],'nativeSourceCount':sum(bool(e.get('nativeFrame'))for e in b['frames']),'packetToDecodeMs':[w['packetToDecodeMs']for w in b['packetWitnesses']],'observed2d':observed,'productionAccepted':False,'predictions':[],'sourceFrameReceipts':[frame_receipt(e)for e in b['frames']],'observations':[observation_envelope(e,w)for e,w in zip(b['frames'],b['packetWitnesses'])],'packetWitnesses':b['packetWitnesses']}
                 if a.run_model:
                     if backend is None:backend=load_model(state,collector)
                     start=time.perf_counter();pred,timing=infer(b,backend,collector.basis,collector.room);result['predictions']=pred;result.update(timing);rankable=[(i,x) for i,x in enumerate(pred) if all(m.get('comparableJoints',0)>=3 and m.get('normalizedMedianBodyDiagonal') is not None for m in x['independentReprojection'].values())];result['rankedProvisionalWorldCandidateIndex']=min(rankable,key=lambda v:max(m['normalizedMedianBodyDiagonal']for m in v[1]['independentReprojection'].values()))[0] if rankable else None;result['inferenceMs']=(time.perf_counter()-start)*1000;counts['inferences']+=1;counts['acceptedModelProposals']+=sum(x['passesOfficialThreshold']for x in pred)
                 last_probes=[{k:e[k] for k in ('source','frameSha256','observedAt','width','height','geometry')}|({'nativeFrame':{'receipt':e['nativeFrame']['receipt']}}if e.get('nativeFrame')else {})for e in b['frames']]
-                attach_exact_validation(result,last_probes,vdb);last_result=result
-                publish(result);last_output=time.monotonic();last_kind=result['kind']
-                print(json.dumps({k:v for k,v in result.items()if k not in ('observed2d','predictions','sourceFrameReceipts','observations','packetWitnesses')}|{'proposalCount':len(result['predictions']),'acceptedModelProposals':sum(x['passesOfficialThreshold']for x in result['predictions'])}),flush=True)
-            elif last_kind is None or (last_kind!='observed-2d-only' and time.monotonic()-last_output>1.5):
+                attach_exact_validation(result,last_probes,vdb);published=publish(result);last_result=result if published is result else None
+                last_output=time.monotonic();last_kind=published['kind']
+                print(json.dumps({k:v for k,v in result.items()if k not in ('observed2d','predictions','sourceFrameReceipts','observations','packetWitnesses')}|{'proposalCount':len(result['predictions']),'acceptedModelProposals':sum(x['passesOfficialThreshold']for x in result['predictions']),'publishedKind':last_kind}),flush=True)
+            elif last_kind is None or (last_kind!='observed-2d-only' and (time.monotonic()-last_output>1.5 or (last_result is not None and time.monotonic_ns()-last_result['commonPacketMonoNs']>buffer.age_ns))):
                 result={'kind':'observed-2d-only','physicalClockQualified':False,'observed2d':observed,'productionAccepted':False,'predictions':[],'reason':'no fresh common timestamp tuple'}
                 publish(result);last_kind=result['kind'];last_result=None;last_probes=[];counts['fallbackEvents']+=1
-            elif last_result is not None and time.monotonic()-last_output<=1.5 and attach_exact_validation(last_result,last_probes,vdb):publish(last_result);counts['lateExactValidation']+=1
+            elif last_result is not None and time.monotonic()-last_output<=1.5 and attach_exact_validation(last_result,last_probes,vdb):
+                published=publish(last_result);last_kind=published['kind'];last_result=last_result if published is last_result else None;counts['lateExactValidation']+=1
             time.sleep(.05)
     finally:stop.set();th.join(timeout=2);collector.close();vdb.close()
     print(json.dumps({'summary':dict(counts),'sources':sources,'pendingReplacements':buffer.replaced,'outOfOrderDropped':buffer.out_of_order,'emitted':buffer.emitted,'latestPerSource':{s:1 for s in buffer.latest},'pendingPairCount':int(buffer.pending is not None)}),flush=True)

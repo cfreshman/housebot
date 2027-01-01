@@ -16,6 +16,16 @@ const replace=(s,a,b)=>{
 }
 const workspace=ui('theme.css').match(/--workspace:([^;]+)/)[1]
 const previous=Object.fromEntries(['index.html','guest.css','guest.mjs'].map(file=>[file,src(file)]))
+if(process.argv.includes('--gesture-followup')){
+ const prior='2027.01.01.250',expected={"index.html": "50eb606fc218c0fae18e9b3dcd29ee98cf2256f0d8d6ccf5b5f6406668a1cb5e", "guest.css": "3a92294c47381c8b87f62deb6ffee5f757e66fccced6cacb2c8253052ecb173f", "guest.mjs": "7a69e75f93a67ade833efd4a480d823804f6be139ef9cb77c7a67193c6d05724"};
+ for(const [name,digest] of Object.entries(expected))if(hash(previous[name])!==digest)throw Error('Review actual previous guest '+name)
+ const files={'index.html':previous['index.html'].replaceAll('v='+prior,'v='+version),'guest.mjs':previous['guest.mjs'].replaceAll('v='+prior,'v='+version),'guest.css':previous['guest.css']};mkdirSync(resolve(to));const receipts=[];for(const [path,value] of Object.entries(files)){writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(previous[path]),after:hash(value)})}writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest gesture version follow-up',receipts.map(x=>x.path).join(', '));process.exit(0)
+}
+if(process.argv.includes('--presentation-followup')){
+ const prior='2027.01.01.249',expected={'index.html':'79f26dfa6492ea8f31ede8f39b412e3284b8ad98d4c320722868a358d06b9f97','guest.css':'3a92294c47381c8b87f62deb6ffee5f757e66fccced6cacb2c8253052ecb173f','guest.mjs':'9254cd9f264fc97baad6958125557876924146025e9e928ca12af8ef2e2a6a92'};
+ for(const [name,digest] of Object.entries(expected))if(hash(previous[name])!==digest)throw Error('Review actual previous guest '+name)
+ const files={'index.html':previous['index.html'].replaceAll('v='+prior,'v='+version),'guest.mjs':previous['guest.mjs'].replaceAll('v='+prior,'v='+version),'guest.css':previous['guest.css']};mkdirSync(resolve(to));const receipts=[];for(const [path,value] of Object.entries(files)){writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(previous[path]),after:hash(value)})}writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest presentation version follow-up',receipts.map(x=>x.path).join(', '));process.exit(0)
+}
 if(process.argv.includes('--continuity-followup')){
  const prior='2027.01.01.248';
  const expected={'index.html':'c58dba827ddc5cbaedadbc633a263b1c3ebda8d7f3bb4805e36a062ad8c569de','guest.css':'3a92294c47381c8b87f62deb6ffee5f757e66fccced6cacb2c8253052ecb173f','guest.mjs':'9e4ee3295518a7e1f2709c205f0b2b4816824851963979967c479ba1399ff0e5'}

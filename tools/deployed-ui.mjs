@@ -6,6 +6,9 @@ import {fileURLToPath} from 'node:url'
 import {createHash} from 'node:crypto'
 import {integrateContinuity} from './continuity.mjs'
 import {sharedCameraFollowup,ownerContinuityFollowup,nativePlaybackFollowup} from './continuity-followup.mjs'
+import {presentationFollowup} from './presentation-followup.mjs'
+import {cameraGestureFollowup} from './camera-gesture-followup.mjs'
+import {harnessLightFollowup} from './harness-light-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -26,8 +29,11 @@ mkdirSync(stage,{recursive:false})
 cpSync(base,site,{recursive:true})
 const sensorMode=process.argv.includes('--sensor-only')
 const followupMode=process.argv.includes('--continuity-followup')
-if(followupMode&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const presentationMode=process.argv.includes('--presentation-followup')
+const gestureMode=process.argv.includes('--gesture-followup')
+const harnessMode=process.argv.includes('--harness-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -69,7 +75,29 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(followupMode){
+if(harnessMode){
+ if(before.marker!=='2027.01.01.251')throw Error('Verify preceding gesture release')
+ edit('shell.html',harnessLightFollowup)
+ edit('public/housebot-brand.css',x=>x+'\n'+read(join(root,'packages/ui/harness-light.css')))
+ edit('public/app.webmanifest',x=>{const m=JSON.parse(x);if(m.theme_color!=='#130D21'||m.background_color!=='#130D21')throw Error('Review actual Harness manifest palette');m.theme_color=m.background_color='#f3f4f6';return JSON.stringify(m,null,2)+'\n'})
+ brand.push('shell.html','public/housebot-brand.css','public/app.webmanifest')
+}else if(gestureMode){
+ if(before.marker!=='2027.01.01.250')throw Error('Verify preceding presentation release')
+ edit('public/housebot/shared-room-camera.mjs',x=>cameraGestureFollowup(x,before.marker,next))
+ edit('public/housebot/shared-room-camera.css',x=>x+read(join(root,'packages/ui/camera-gesture.css')))
+ edit('public/housebot/app.mjs',x=>x.replaceAll('v='+before.marker,'v='+next))
+ edit('public/housebot/index.html',x=>one(x,'app.mjs?v='+before.marker,'app.mjs?v='+next))
+ brand.push('public/housebot/shared-room-camera.mjs','public/housebot/shared-room-camera.css','public/housebot/app.mjs','public/housebot/index.html')
+}else if(presentationMode){
+ if(before.marker!=='2027.01.01.249')throw Error('Verify preceding presentation release')
+ edit('public/housebot/guest-owner-settings.mjs',x=>presentationFollowup(x,'settings',before.marker,next))
+ edit('public/housebot/shared-room-camera.mjs',x=>presentationFollowup(x,'shared',before.marker,next))
+ edit('public/housebot/shared-room-camera.css',x=>x+'\n'+read(join(root,'packages/ui/camera-presentation.css')))
+ edit('public/housebot-brand.css',x=>presentationFollowup(x,'brand',before.marker,next))
+ edit('public/housebot/app.mjs',x=>x.replaceAll('v='+before.marker,'v='+next).replace("from './guest-owner-settings.mjs'","from './guest-owner-settings.mjs?v="+next+"'"))
+ edit('public/housebot/index.html',x=>one(x,'app.mjs?v='+before.marker,'app.mjs?v='+next))
+ brand.push('public/housebot/guest-owner-settings.mjs','public/housebot/shared-room-camera.mjs','public/housebot/shared-room-camera.css','public/housebot-brand.css','public/housebot/app.mjs','public/housebot/index.html')
+}else if(followupMode){
  if(before.marker!=='2027.01.01.248')throw Error('Verify exact preceding continuity release')
  edit('public/housebot/shared-room-camera.mjs',x=>sharedCameraFollowup(x,before.marker,next))
  edit('public/housebot/shared-room-camera.css',x=>x+'\n'+read(join(root,'packages/ui/continuity-followup.css')))

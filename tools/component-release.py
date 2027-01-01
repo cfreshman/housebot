@@ -18,6 +18,8 @@ from assemble import ROOT,ROOTS,load
 from installed_inputs import original,RAW_BROKER,broker_paths,OFFLOAD,offload_paths
 
 GUEST_CLOCK='H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs'
+SHARED_MAP={'H/research/guest-progressive-map-stage/real-reader.progressive-candidate.mjs','H/research/spectate/guest-full-stage/real-reader.progressive-candidate.mjs'}
+OWNER_PAIRING={'H/research/housebot-app-stage/housebot-pairing.mjs','H/research/housebot-app-stage/publisher-entry.mjs'}
 VIEWER='H/src/housebot/interfaces/splat-viewer/'
 K='H/research/khronos-native-provider/'
 INDEX='H/research/room-capture-index-20261231/current_mapping_pipeline.py'
@@ -70,7 +72,7 @@ def viewerSyntax(data,key):
         subprocess.run(['node','--input-type='+('module' if 'module' in options else 'commonjs'),'--check'],
                        input=body.encode(),check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 def syntax(data,key):
-    if key==GUEST_CLOCK:
+    if key==GUEST_CLOCK or key in SHARED_MAP or key in OWNER_PAIRING:
         subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return
@@ -132,13 +134,24 @@ def guest(operation,folder=None,expected=None):
             raise RuntimeError(err.read().decode('utf-8-sig',errors='replace')[-520:])
         out.seek(0)
         return json.loads(out.read().decode('utf-8-sig'))
+def owner_refresh(operation,folder=None,expected=None):
+    cmd=['pwsh.exe','-NoProfile','-NonInteractive','-File',str(ROOT/'tools/owner-publisher-refresh.ps1'),
+         '-Installation',str(stage),'-ExistingHome',str(args.home.resolve()),'-ExistingPlatform',str((args.platform or args.home.parent/'turtle-hares').resolve()),'-Backup',str(folder or stage.parent),'-Mode',operation]
+    if expected:cmd+=['-ExpectedPid',str(expected)]
+    with tempfile.TemporaryFile() as out,tempfile.TemporaryFile() as err:
+        run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=out,stderr=err,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        if run.returncode:
+            err.seek(0);raise RuntimeError(err.read().decode('utf-8-sig',errors='replace')[-520:])
+        out.seek(0);return json.loads(out.read().decode('utf-8-sig'))
 def plan():
     global route_khronos
     chosen={select(s) for s in args.modules}
     if GUEST_CLOCK in chosen and (len(chosen)!=1 or args.owner):raise ValueError('Release the one guest clock module separately')
+    if chosen & SHARED_MAP and (chosen!=SHARED_MAP or args.owner):raise ValueError('Release both mapped copies of the shared map reader together')
+    if chosen & OWNER_PAIRING and (chosen!=OWNER_PAIRING or args.owner):raise ValueError('Release exactly the two owner pairing modules together')
     if not chosen:raise ValueError('Choose one or more canonical Python modules')
     for k in chosen:
-        if not (k==GUEST_CLOCK or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
+        if not (k==GUEST_CLOCK or k in SHARED_MAP or k in OWNER_PAIRING or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
             raise ValueError('Use mapped H/ Python, H/ viewer or T/ CommonJS modules')
     route_khronos=bool(current.get('componentPaths',{}).get(K+'run_job_change.py')) or any(k.startswith(K) and Path(k).name in MAPPING for k in chosen)
     if route_khronos and (any(k.startswith(K) and Path(k).name in MAPPING for k in chosen) or INDEX in chosen):
@@ -170,11 +183,20 @@ def plan():
         result['files'][k]=dict(relative=relative,before=expected,after=digest(body),source=layout[k]['file'],sourceSha=canonical,prior=previous)
     if RAW_BROKER in data and not any(read(routes/f'{w}.json')['key']==RAW_BROKER for w in jobs):
         raise ValueError('No matching active broker routes. Check the assembly owner records.')
+    if chosen==SHARED_MAP and any(data.keys() & SHARED_MAP):
+        if set(data)!=SHARED_MAP or len({digest(v[0]) for v in data.values()})!=1 or len({result['files'][k]['source'] for k in data})!=1:raise ValueError('Review mapped shared map copies together')
     if not data:
         print('All requested components already match the installation. No restart.');return
     if INDEX in data:jobs.add(resolve_worker(READER))
     result['workers']=sorted(jobs)
-    if GUEST_CLOCK in data:result['guest']=guest('Inspect')
+    if GUEST_CLOCK in data or data.keys() & SHARED_MAP:result['guest']=guest('Inspect')
+    if data.keys() & SHARED_MAP:
+        if set(data)!=SHARED_MAP or jobs:raise ValueError('Incorrect shared map scope')
+        result['sharedMap']=True
+        result['ownerPairing']=owner_refresh('Inspect')
+    if data.keys() & OWNER_PAIRING:
+        if set(data)!=OWNER_PAIRING or jobs:raise ValueError('Incorrect owner pairing scope')
+        result['ownerPairing']=owner_refresh('Inspect')
     folder=private/result['id']
     for w in result['workers']:worker('inspect',w)
     if args.action=='plan':
@@ -186,7 +208,7 @@ def plan():
             if before is not None:atomic(folder/'prior'/rel,before)
         for w in result['workers']:atomic(folder/'routes.before'/f'{w}.json',(routes/f'{w}.json').read_bytes())
         atomic(folder/'plan.json',encode(result))
-    print(json.dumps(dict(plan=result['id'] if args.action=='plan' else None,files=list(data),workerReceipts=result['workers'],guest=result.get('guest'),writesToOriginal=False),indent=2))
+    print(json.dumps(dict(plan=result['id'] if args.action=='plan' else None,files=list(data),workerReceipts=result['workers'],guest=result.get('guest'),ownerPairing=bool(result.get('ownerPairing')),sharedMap=bool(result.get('sharedMap')),writesToOriginal=False),indent=2))
 def apply(rollback):
     if not re.fullmatch('[0-9a-f]{32}',args.id or ''):raise ValueError('Use the returned plan id')
     folder=private/args.id
@@ -195,13 +217,22 @@ def apply(rollback):
     done='restored' if rollback else 'active'
     if (folder/(done+'.json')).exists():raise ValueError('Already '+done)
     if rollback and not (folder/'active.json').exists():raise ValueError('Release is not active')
-    clock=GUEST_CLOCK in spec['files']
-    if clock and (len(spec['files'])!=1 or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest scope')
+    shared_map=bool(set(spec['files'])&SHARED_MAP)
+    if shared_map and (set(spec['files'])!=SHARED_MAP or spec['workers'] or not spec.get('sharedMap')):raise ValueError('Incorrect shared map scope')
+    clock=GUEST_CLOCK in spec['files'] or shared_map
+    owner_pairing=bool(set(spec['files'])&OWNER_PAIRING) or shared_map
+    if owner_pairing:
+        if set(spec['files'])!=(SHARED_MAP if shared_map else OWNER_PAIRING) or spec['workers'] or not spec.get('ownerPairing'):raise ValueError('Incorrect owner reader scope')
+        incumbent_owner=owner_refresh('Inspect')
+        prior_owner=read(folder/'active.json')['ownerPairing'] if rollback else spec['ownerPairing']
+        if any(incumbent_owner[k]!=prior_owner[k] for k in ('pid','started','programHash','pairingHash','registryHash','media')):raise ValueError('Owner changed since receipt')
+    if clock and (len(spec['files'])!=(len(SHARED_MAP) if shared_map else 1) or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest scope')
     if clock:
         incumbent=guest('Inspect')
         prior=read(folder/'active.json')['guest'] if rollback else spec['guest']
         if any(incumbent[k]!=prior[k] for k in ('pid','started','programHash')):raise ValueError('Guest reader changed since receipt')
         if incumbent['mediaChildren']:raise ValueError('Guest media is active. Wait for a quiet window before applying.')
+    if shared_map and (len({v['after'] for v in spec['files'].values()})!=1 or len({v['source'] for v in spec['files'].values()})!=1):raise ValueError('Shared map copy disagreement')
     before=manifest.read_bytes()
     if not rollback and digest(before)!=spec['baseline']:raise ValueError('Assembly moved. Plan again against the current receipt.')
     updated=json.loads(before)
@@ -238,8 +269,12 @@ def apply(rollback):
     for w in spec['workers']:atomic(log/f'{w}.json',(routes/f'{w}.json').read_bytes())
     drained=[];restarted=[];applied=[]
     drained_guest=False
-    next_guest=None
+    next_guest=None;started_guest=None
+    drained_owner=False;started_owner=None;next_owner=None
     try:
+        if owner_pairing:
+            atomic(log/'owner.before.json',encode(incumbent_owner))
+            owner_refresh('Drain',log,incumbent_owner['pid']);drained_owner=True
         if clock:
             atomic(log/'guest.before.json',encode(incumbent))
             guest('Drain',log,incumbent['pid'])
@@ -270,19 +305,28 @@ def apply(rollback):
             atomic(log/f'{w}.after.json',(routes/f'{w}.json').read_bytes())
         for dst,_,body,_ in changes:check(dst,digest(body) if body is not None else None)
         if clock:
-            ready=guest('Resume',log,incumbent['pid'])
+            ready=guest('Resume',log,incumbent['pid']);started_guest=ready['active']
             next_guest=guest('Inspect')
             if next_guest['pid']!=ready['active']:raise ValueError('Guest readiness mismatch')
             atomic(log/'guest.after.json',encode(next_guest))
-        atomic(folder/(done+'.json'),encode(dict(time=time.time(),receipt=digest(manifest.read_bytes()),workers=restarted,guest=next_guest)))
+        if owner_pairing:
+            ready=owner_refresh('Resume',log,incumbent_owner['pid']);started_owner=ready['active']
+            next_owner=owner_refresh('Inspect')
+            if next_owner['pid']!=started_owner:raise ValueError('Owner readiness mismatch')
+            atomic(log/'owner.after.json',encode(next_owner))
+        atomic(folder/(done+'.json'),encode(dict(time=time.time(),receipt=digest(manifest.read_bytes()),workers=restarted,guest=next_guest,ownerPairing=next_owner)))
     except BaseException:
-        if next_guest:guest('Drain',log,next_guest['pid'])
+        if started_owner:owner_refresh('Drain',log,started_owner)
+        if started_guest:guest('Drain',log,started_guest)
         for w in reversed(restarted):worker('drain',w)
         for dst,previous,postimage in reversed(applied):
             check(dst,postimage)
             if previous is None:dst.unlink()
             else:atomic(dst,previous)
         if applied:atomic(manifest,before)
+        if drained_owner:
+            restored_owner=owner_refresh('Resume',log)
+            atomic(log/'owner.recovered.json',encode(restored_owner))
         if drained_guest:
             restored=guest('Resume',log)
             atomic(log/'guest.recovered.json',encode(restored))

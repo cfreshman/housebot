@@ -51,7 +51,12 @@ def station_preview_snapshot():
  try:
   a=read(current);r=read(receipt)
   if a.get('isAuthoritative') and r.get('mapContentSha256')==a['mapContentSha256'] and r.get('sourceCandidateReceiptSha256')==a['sourceCompositionReceipt']['sha256'] and r.get('candidateFrameSha256')==a['mapFrameSha256'] and sha(surface)==r['surface']['sha256']:
-   return {'phase':'current-station-preview-unchanged','receipt':str(receipt),'mapContentSha256':a['mapContentSha256'],'surfaceSha256':r['surface']['sha256']}
+   provider=H/'state/calibration/registered-floor-footprint-provider.json';footprint=r.get('floorFootprint',{})
+   # Optional derived floor data shares the projection lifecycle, not map authority.
+   # A newly configured provider refreshes metadata once; an unavailable native
+   # provider is explicit pending evidence, never blocks the valid surface.
+   if provider.is_file() and footprint.get('providerConfigSha256')!=sha(provider):return None
+   return {'phase':'current-station-preview-unchanged','receipt':str(receipt),'mapContentSha256':a['mapContentSha256'],'surfaceSha256':r['surface']['sha256'],'floorFootprintPhase':footprint.get('phase'),'floorFootprintProviderSha256':footprint.get('providerConfigSha256')}
  except (OSError,ValueError,KeyError):pass
  return None
 
@@ -88,12 +93,12 @@ def valid_products(job):
      previous=s.get('authorityProvider',{})
      if accepted and previous.get('phase') in ('accepted-current-map','current-map-content-unchanged','already-accepted-current-map','superseded-by-newer-current-map','older-scan-retained-as-evidence'):
       preview=station_preview_snapshot()
-      if preview and s.get('previewProvider',{}).get('surfaceSha256')==preview['surfaceSha256']:return s
+      if preview and s.get('previewProvider',{}).get('surfaceSha256')==preview['surfaceSha256'] and s.get('previewProvider',{}).get('floorFootprintProviderSha256')==preview['floorFootprintProviderSha256']:return s
       return None
      current=H/'state/calibration/current-room-map/current.json'
      if previous.get('phase')=='current-map-content-unchanged' and current.is_file() and previous.get('currentManifestSha256')==sha(current):
       preview=station_preview_snapshot()
-      if preview and s.get('previewProvider',{}).get('surfaceSha256')==preview['surfaceSha256']:return s
+      if preview and s.get('previewProvider',{}).get('surfaceSha256')==preview['surfaceSha256'] and s.get('previewProvider',{}).get('floorFootprintProviderSha256')==preview['floorFootprintProviderSha256']:return s
       return None
     # A pending real composition must remain discoverable by the existing watcher.
     if cp.get('phase')=='native-composition-provider-unavailable' and cp.get('fingerprint')==composition_provider_fingerprint():return s

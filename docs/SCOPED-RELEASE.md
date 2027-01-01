@@ -149,3 +149,13 @@ The sole supported guest ES module is `H/research/spectate/guest-full-stage/nati
 Use the returned ID with apply and rollback during the coordinated guest slot. The guest section identifies the existing guest worker separately from Python workerReceipts. The helper validates the incumbent PID, creation time, launcher, flags and exact script, preserves the approved source registry and uses the original guest worker lifecycle. A running child publisher must finish first. Inspect and plan can run during playback. If the release is held for active media, retry after that session has closed. A stale preimage or worker change requires a new plan. Success requires a fresh owner-poll-ready receipt and matching process identity. A failed launch restores the old code and receipt and resumes the guest reader. Verify both native owner support responses, the paired camera interface and a previously working camera or kiosk. The lifecycle receipt alone is not proof of a usable feed.
 
 Use `& $py -B tests/guest-clock-release.py` for disposable process and receipt tests. That test never accesses the live account or media.
+
+## Shared authoritative map reader
+
+The existing owner publisher and guest read worker import distinct ordinary installed copies of one canonical map reader: `modules/guest/guest-progressive-map/real-reader.progressive-candidate.mjs`. A release must include both mapped H/ paths together and no unrelated module, worker or permission change. The same source digest and rendered bytes are required, and the existing owner and guest lifecycle owners are both inspected, drained, resumed and verified against exact assembly preimages. No active call or guest publisher is permitted during the coordinated maintenance window.
+
+```powershell
+& $py -B tools/component-release.py plan H/research/guest-progressive-map-stage/real-reader.progressive-candidate.mjs H/research/spectate/guest-full-stage/real-reader.progressive-candidate.mjs @target
+```
+
+Use the existing plan-specific apply/rollback. Recheck real Station `mapCameras` output and both owner/guest filtered projections; no new grant or sensor capture. Preserve authoritative registered frustums across transient availability, clear explicit relocation and genuine access loss.

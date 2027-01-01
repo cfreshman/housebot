@@ -1,0 +1,5 @@
+
+/* Standard full-frame camera cards; original feed aspect remains contained. */
+:host .camera-only .hb-feeds .camera-grid .camera .camera-media {aspect-ratio:16/9;width:100%;height:auto;min-height:0}
+:host .camera-only .hb-feeds .camera-grid .camera-media :is(video,canvas,img){object-fit:contain}
+@media(max-width:799px){:host .camera-only .hb-feeds .camera-grid .camera{flex:0 0 auto;max-width:100%;height:auto}}
