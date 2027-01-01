@@ -1,9 +1,9 @@
 """Local, replayable zone/portal evidence projection. No identity, raw frames, or inferred unseen location."""
 from __future__ import annotations
-import argparse, collections, datetime as dt, hashlib, json, math, os, time, uuid
+import argparse, collections, copy, datetime as dt, hashlib, json, math, os, time, uuid
 from pathlib import Path
-try:from .object_registry import ObjectRegistry,verified_surface_anchor,stamp as registry_stamp
-except ImportError:from object_registry import ObjectRegistry,verified_surface_anchor,stamp as registry_stamp
+try:from .object_registry import ObjectRegistry,verified_surface_anchor,public_track,stamp as registry_stamp
+except ImportError:from object_registry import ObjectRegistry,verified_surface_anchor,public_track,stamp as registry_stamp
 
 def utc(s=None):
     if isinstance(s,(int,float)):return float(s)
@@ -371,10 +371,18 @@ def map_objects(geometry,graph):
            'outline':outline,'planeEvidence':o.get('planeEvidence'),'reprojection':o.get('reprojection'),
            'note':'Mapped structural object candidate; not automatically linked to camera labels or assumed to move.'})
     return result
+def durable_checkpoint(value):
+    # The old schema may carry derived ages. Keep every timestamp/evidence field,
+    # but omit the read-time age from the durable comparison and future writes.
+    payload=copy.deepcopy({k:v for k,v in value.items() if k!='asOf'})
+    for q in ((payload.get('objectRegistry') or {}).get('tracks') or {}).values():
+        if isinstance(q,dict):q.pop('lastModelAgeSeconds',None)
+    return payload
 class WorldModel:
     def __init__(self,root,geometry_path=None,history_path=None):
         self.root=Path(root);self.geometry_path=Path(geometry_path) if geometry_path else self.root/'calibration/architectural-wireframe.json';self.history_path=Path(history_path) if history_path else None;self.graph=None;self.tracker=PersonTracker()
         previous=load_json(self.history_path) if self.history_path else None
+        self._checkpoint_committed=durable_checkpoint(previous) if isinstance(previous,dict) and previous.get('schema')==1 else None
         self.object_registry=ObjectRegistry((previous or {}).get('objectRegistry'))
         self.inventory_receipt_signature=None
         self._static_json={};self._graphs=collections.OrderedDict()
@@ -392,10 +400,18 @@ class WorldModel:
         return value,sig
     def checkpoint(self):
         if self.history_path and self._registry_inputs and getattr(self.object_registry,'_cold_projection',None) is not None:
-            # Cold derived ages/expiry refreshed at actual durable checkpoint, not repeated hot polling.
+            # Expiry and other durable state transitions still refresh at the
+            # existing checkpoint interval; time-derived ages are read projections.
             geometry,graph,frames=self._registry_inputs
             self._registry_cache=self.object_registry.update(geometry,graph,frames,time.time(),publish_tracks=False)
-        if self.history_path:atomic(self.history_path,{'schema':1,'asOf':iso(time.time()),'heatmaps':self.tracker.heatmaps,'routes':self.tracker.routes,'recentEvents':list(self.tracker.events),'objectRegistry':self.object_registry.checkpoint()})
+        if self.history_path:
+            payload={'schema':1,'heatmaps':self.tracker.heatmaps,'routes':self.tracker.routes,'recentEvents':list(self.tracker.events),'objectRegistry':self.object_registry.checkpoint()}
+            if self._checkpoint_committed==payload:return False
+            # Update the comparison only after the old atomic checkpoint has
+            # succeeded. A denied replacement retries on the next normal tick.
+            if atomic(self.history_path,{'asOf':iso(time.time()),**payload}):
+                self._checkpoint_committed=copy.deepcopy(payload);return True
+        return False
     def snapshot(self,scene=None,now=None,*,_defer_tracks=False):
         now=time.time() if now is None else now
         scene=scene if scene is not None else load_json(self.root/'station-room.json')
@@ -452,7 +468,7 @@ class WorldModel:
         object_registry['structuralCandidates']=list(self.object_registry.structuralCandidates.values())
         object_registry['inventoryEnrichment']=self.object_registry.inventoryStatus
         if not (_defer_tracks and self.history_path):
-            object_registry['tracks']=self.object_registry.public_tracks()
+            object_registry['tracks']=self.object_registry.public_tracks(now)
         return {'schema':1,'trackerRunId':self.tracker.run_id,'asOf':iso(now),'sourceObservedAt':scene.get('updatedAt'),'worldEvidenceFresh':fresh,'graph':self.graph.public(),'people':people,'recentEvents':list(self.tracker.events),'heatmaps':self.tracker.public_heatmaps(),'routes':self.tracker.public_routes(),'objectRegistry':object_registry,'objects':{'cameraObservations':camera_objects(self.root,cameras,now,frames),'mappedCandidates':map_objects(geometry,self.graph)},
            'heatmapNote':'Time-weighted intervals between adjacent fresh confirmed actual observations, split across endpoint cells only; no predicted or interpolated occupancy.','routeNote':'Counts and shares of repeated observed transitions; not intention or an estimate of unseen routes.','note':'Anonymous observed state only. Unobserved location is unknown; no personal identity or assumed destination. Camera-coverage zones are hypotheses, not semantic room boundaries.'}
 def recent_projection(tracks,history_path,now):
@@ -462,7 +478,7 @@ def recent_projection(tracks,history_path,now):
         by_source[q.get('source')]+=1
         last=q.get('lastSeenAt')
         if q.get('state') in ('observed-2d','propagated-2d') or ((registry_stamp(last) if type(last)is str else utc(last)) or 0)>=now-120:
-            selected.append({k:v for k,v in q.items()if k!='_recentInventoryFrames'})
+            selected.append(public_track(q,now))
     return dict(tracks=selected,knownTrackCount=len(tracks),knownTrackCountBySource=dict(by_source),
                 trackStorage={'mode':'current-and-recent-with-cold-checkpoint','recentSeconds':120,
                               'coldHistoryFilename':Path(history_path).name,'countsIncludeHistorical':True})
@@ -483,8 +499,9 @@ def hot_projection(value,history_path,now=None,*,registry=None):
 def atomic(path,value):
     tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(value,separators=(',',':')),encoding='utf-8')
     for i in range(4):
-        try:os.replace(tmp,path);return
+        try:os.replace(tmp,path);return True
         except OSError:time.sleep(.02*(i+1))
+    return False
 def main():
     p=argparse.ArgumentParser();p.add_argument('--state-root',default='state');p.add_argument('--geometry');p.add_argument('--output');p.add_argument('--history');p.add_argument('--watch',action='store_true');p.add_argument('--interval',type=float,default=.25);args=p.parse_args()
     root=Path(args.state_root);model=WorldModel(root,args.geometry,args.history);out=Path(args.output) if args.output else root/'zone-world-state.json';last_checkpoint=0.

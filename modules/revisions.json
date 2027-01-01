@@ -9,6 +9,9 @@
   "modules/guest/spectate/guest-full-stage/native-clock-source.candidate.mjs": "6446c8df12b04e7cca935a3a4b2488fbb1e42fd0c2513576dbf287cb39b7c78c",
   "modules/home/interfaces/splat-viewer/room-viewer.mjs": "e85d61075924cfd640859244b640ff725083e9d9552c6124f182b248b0046926",
   "modules/home/world/camera_registration_runtime.py": "5b01f870c4b28c4b57738979b4066d2141508752b6dba652a0cc2f77285c69a4",
+  "modules/home/world/object_registry.py": "e9448be8e51c2c0e3da58414a6af24ff748f253622714263a6768d797a7214bd",
+  "modules/home/world/zone_query.py": "d9b6ea2e3c83a6660f9dc05b78c9a862a25f25daf09fe9f7101d8010bd859248",
+  "modules/home/world/zone_world.py": "00ed60fb76218326319e0f3837d3ac74314c0c979496961e6d29bba150c09481",
   "modules/intelligence/decision-knowledge-registration.cjs": "493a6a308600120e3ccb70d0073f1260aa657847817f8d12c3d9a44a9549603d",
   "modules/intelligence/graph-path.cjs": "1ff499d3b3c76790aeb873d3772961679d5440a48ac04ab3b1d6778e56c570a1",
   "modules/intelligence/reading-links.cjs": "63e52339c6d13fcfaf3ac012a32351ef7699b4deb1e0cb55aa8f218232d5bd1f",
@@ -19,6 +22,7 @@
   "modules/mapping/room-capture-index/sfm_watch.py": "dbf0620fdf7f8740847bf23915b7d59a539c747c530aa329671521cebdc8338e",
   "modules/mapping/room-capture-index/stage_station_surface.py": "839b115cceed994a4e868829f0fea3c5bb1f5b0fd21a14691fc5594953aef807",
   "modules/media/archive-isolation/queue-overlay.ps1.in": "0ff74c25f774616354abc6bba99da878d5162d7ac602e689ad006f206d284f46",
+  "modules/native/dot-box-tv-window/kiosk-presentation-receipt.mjs": "f7a46929e8e5cfeb910077e3f6bad94e530379b3dad505aa501339de107b5731",
   "modules/owner/housebot-app/housebot-pairing.mjs": "ad8f33a880d440f741e78f0220d085b7684fc929e254d6d29651d50e111dbde4",
   "modules/owner/housebot-app/publisher-entry.mjs.in": "e40dd3d581a0c8a92083e42ebae1b3089a10444753ac75c3786e6948567b3550",
   "modules/perception/joint-pose-model/joint_pose_pipeline.py": "032020642915c1e539ad7e53a86c57a8209215bb5afcffcc8683614bc6922902",
@@ -33,7 +37,7 @@
   "modules/station/experimental/station-housebot-pairing.mjs.in": "b88c33dd92a5c9f497dfd9f9c0ec036b7f3ddf90eb1304aa57c855709e96d14f",
   "modules/station/experimental/station-housebot.mjs": "d4f08b6bb59d124b61597be44a2d7241b1b122c321c23cffd8976be38dbfa34a",
   "modules/world/question-loop/history_sensor.py": "6773ff9dfd4cd685f3c1134f8e90f4a824851b2184f193541032b8acb3b11564",
-  "modules/world/question-loop/segment_inference_libre.py": "9a95a9eabf279807422dfd23981d5e3e7c479ec7b4733e3d10c7d14d3477587f",
+  "modules/world/question-loop/segment_inference_libre.py": "ebff6d972642d4ffd9e26ac54e3d19f23c8941e41e23916a94e8263145602c48",
   "modules/world/question-loop/yamnet_sound.py": "b33b81e17c49ee126424cf183214ad306412fc4ec4d88ed609c482edceb9a605",
   "src/housebot/runtime/observation.py": "dc89ae08aca84e6246e82e20c17481c0ec4962c7edd74930d00af29330eb94c6"
 }

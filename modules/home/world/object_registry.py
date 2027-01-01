@@ -23,6 +23,12 @@ def stamp(x):
         if type(x)is str and x.endswith(('Z','+00:00')):return _utc_stamp(x)
         return dt.datetime.fromisoformat(x.replace('Z','+00:00')).timestamp()
     except (TypeError,ValueError,AttributeError):return None
+def public_track(q,now):
+    # Age is a projection of the retained observation timestamp, not evidence.
+    r={k:v for k,v in q.items() if k not in ('_recentInventoryFrames','lastModelAgeSeconds')}
+    first,last=stamp(q.get('firstModelObservedAt')),stamp(q.get('lastModelObservedAt'))
+    if first is not None and last is not None:r['lastModelAgeSeconds']=round(max(0,now-last),3)
+    return r
 def finite3(v):return isinstance(v,(list,tuple)) and len(v)==3 and all(isinstance(t,(int,float)) and math.isfinite(t) for t in v)
 def verified_surface_anchor(o,geometry):
     # Carry the existing validated surface anchor; this is not an outline
@@ -166,7 +172,7 @@ class ObjectRegistry:
             if not q.get('latestProposal'):q=merge_candidate(None,candidate_evidence(q),id,structure)
             target[id]=q
         # State after process restart is last-known until new authentic observation.
-        for q in self.tracks.values():q['state']='not-currently-observed';q['currentBboxNormalized']=None
+        for q in self.tracks.values():q.pop('lastModelAgeSeconds',None);q['state']='not-currently-observed';q['currentBboxNormalized']=None
     def checkpoint(self):return {'tracks':self.tracks,'nodes':self.nodes,'links':self.links,'semanticCandidates':self.semanticCandidates,'structuralCandidates':self.structuralCandidates,'inventoryStatus':self.inventoryStatus,'inventoryRetention':self.inventoryRetention}
 
     def prune_unverified_inventory(self,now,ttl=600,limit=128):
@@ -218,8 +224,9 @@ class ObjectRegistry:
         self.inventoryStatus={'scanId':receipt.get('scanId'),'completedAt':receipt.get('completedAt'),**stats,'note':'Inventory evidence is historical. Current object geometry/presence is provided only by the perception tracker.'}
         return self.inventoryStatus
 
-    def public_tracks(self):
-        return [{k:v for k,v in q.items() if k!='_recentInventoryFrames'} for q in self.tracks.values()]
+    def public_tracks(self,now=None):
+        now=time.time() if now is None else now
+        return [public_track(q,now) for q in self.tracks.values()]
 
     def update(self,geometry,graph,camera_frames,now,*,publish_tracks=True):
         active_nodes=set()
@@ -306,7 +313,7 @@ class ObjectRegistry:
             if q.get('source') not in camera_frames or last is None or now-last>2:
                 q['state']='not-currently-observed';q['currentBboxNormalized']=None
             first_model,last_model=stamp(q.get('firstModelObservedAt')),stamp(q.get('lastModelObservedAt'));until=stamp(q.get('existenceUntil'));confirmed=stamp(q.get('confirmedAt'))
-            if first_model is not None and last_model is not None:q['modelEvidenceSpanSeconds']=round(max(0,last_model-first_model),3);q['lastModelAgeSeconds']=round(max(0,now-last_model),3)
+            if first_model is not None and last_model is not None:q['modelEvidenceSpanSeconds']=round(max(0,last_model-first_model),3)
             if confirmed is not None:q['confirmedDurationSeconds']=round(max(0,min(now,until if until is not None else now)-confirmed),3)
             if until is not None and now>until:q['existenceState']='expired-last-known';q['visualState']='not-currently-observed'
             elif q.get('state')=='not-currently-observed' and q.get('confirmationStatus')=='established' and q.get('existenceState') not in ('expired-last-known','last-known-may-be-occluded'):q['existenceState']='last-known-may-be-occluded';q['visualState']='not-currently-observed'
@@ -328,5 +335,5 @@ class ObjectRegistry:
             elif finite3(node.get('surfaceAnchor')):
                 a=node['surfaceAnchor'];zone=graph.zone_at((a[0],a[2]))
                 if zone:edges.append({'kind':'mapped-surface-anchor-in-coverage-zone','from':mid,'to':zone,'state':'geometry-derived','note':'Existing measured surface anchor, not current visibility.'})
-        return {'schema':1,'method':'ConceptGraphs-inspired object-centric evidence registry (2D projection association until actual depth-supported fusion)','source':'https://arxiv.org/abs/2309.16650','tracks':self.public_tracks() if publish_tracks else None,'semanticCandidates':list(self.semanticCandidates.values()),'structuralCandidates':list(self.structuralCandidates.values()),'inventoryEnrichment':self.inventoryStatus,'inventoryRetention':self.inventoryRetention,'mapNodes':list(self.nodes.values()),'relations':edges,
+        return {'schema':1,'method':'ConceptGraphs-inspired object-centric evidence registry (2D projection association until actual depth-supported fusion)','source':'https://arxiv.org/abs/2309.16650','tracks':self.public_tracks(now) if publish_tracks else None,'semanticCandidates':list(self.semanticCandidates.values()),'structuralCandidates':list(self.structuralCandidates.values()),'inventoryEnrichment':self.inventoryStatus,'inventoryRetention':self.inventoryRetention,'mapNodes':list(self.nodes.values()),'relations':edges,
                 'note':'Object absence from a frame is unknown/not observed, not removal. Model-observed and video-propagated differ. Map candidates retained with provenance; no fresh 3D claims from 2D labels.'}

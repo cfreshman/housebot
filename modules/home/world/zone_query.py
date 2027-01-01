@@ -70,9 +70,15 @@ def query(state,kind='summary',now=None,limit=12,source=None,track_id=None,since
     for o in registry.get('tracks') or []:
         if source and source!=o.get('source'):continue
         t=stamp(o.get('lastSeenAt'));current=fresh and t is not None and -.5<=now-t<=2 and o.get('state') in ('observed-2d','propagated-2d')
-        tracks.append({k:v for k,v in o.items() if k not in ('lastAssociationFrameVersion',)}|{'state':o.get('state') if current else 'not-currently-observed','currentBboxNormalized':o.get('currentBboxNormalized') if current else None})
+        tracks.append({k:v for k,v in o.items() if k not in ('lastAssociationFrameVersion','lastModelAgeSeconds','_recentInventoryFrames')}|{'state':o.get('state') if current else 'not-currently-observed','currentBboxNormalized':o.get('currentBboxNormalized') if current else None})
+    # Compute age only for returned rows, from their retained source times.
+    # Older checkpoint ages are never trusted as current read evidence.
+    selected_tracks=sorted(tracks,key=lambda o:(o.get('state')=='not-currently-observed',-(stamp(o.get('lastSeenAt')) or 0)))[:limit]
+    for row in selected_tracks:
+        first,last=stamp(row.get('firstModelObservedAt')),stamp(row.get('lastModelObservedAt'))
+        if first is not None and last is not None:row['lastModelAgeSeconds']=round(max(0,now-last),3)
     profiles=matching_profiles(registry.get('mapNodes') or [],appearance)
-    objectRegistry={'method':registry.get('method'),'note':registry.get('note'),'tracks':sorted(tracks,key=lambda o:(o.get('state')=='not-currently-observed',-(stamp(o.get('lastSeenAt')) or 0)))[:limit],
+    objectRegistry={'method':registry.get('method'),'note':registry.get('note'),'tracks':selected_tracks,
       'knownTrackCount':registry.get('knownTrackCountBySource',{}).get(source,len(tracks)) if source else registry.get('knownTrackCount',len(tracks)),'mappedNodes':[{k:v for k,v in n.items() if k!='outline'}|({'appearanceEvidence':profiles[n['id']]} if n.get('id') in profiles else {}) for n in registry.get('mapNodes') or []],
       'relations':[{k:v for k,v in e.items() if k not in ('iouHistory','frameEvidence')}|{'currentlyObserved':bool(fresh and e.get('currentlyObserved'))} for e in registry.get('relations') or [] if e.get('kind')!='seen-in-camera']}
     # Region hypotheses are distinct from current independently tracked objects.

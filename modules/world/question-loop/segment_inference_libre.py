@@ -106,7 +106,10 @@ def semantic_features(state,db,store,args,allowed):
     rid=sw._sha(['conceptgraphs-semantic-mask-v1',mask['artifactId'],parent['artifactId'],sha,SEMANTIC_UPSTREAM,SEMANTIC_WEIGHT_SHA,labels])
     def summarize(artifact,reused,elapsed=0):
         p=artifact['payload']
-        return dict(status='ok',sources=[source],sourceArtifactId=mask['artifactId'],imageArtifactId=parent['artifactId'],artifactId=artifact['artifactId'],senseRequestId=artifact['senseRequestId'],evidenceIds=artifact['evidenceIds'],model=p['model'],scores=p['scores'],featureDimensions=len(p['imageFeature']),basis=SEMANTIC_BASIS,newObservation=False,reused=reused,roundtripMs=elapsed)
+        out=dict(status='ok',sources=[source],sourceArtifactId=mask['artifactId'],imageArtifactId=parent['artifactId'],artifactId=artifact['artifactId'],senseRequestId=artifact['senseRequestId'],evidenceIds=artifact['evidenceIds'],model=p['model'],scores=p['scores'],featureDimensions=len(p['imageFeature']),basis=SEMANTIC_BASIS,newObservation=False,reused=reused,roundtripMs=elapsed)
+        associations=native_visual_association_refs(store,artifact['artifactId'],allowed,args.get('asof'),args.get('knownAt'))
+        if associations:out['associationEvidence']=associations
+        return out
     with sw.connection(store) as c:
         existing=c.execute("select id from artifacts where json_extract(doc,'$.senseRequestId')=? and json_extract(doc,'$.kind')='semantic-mask-features' limit 1",(rid,)).fetchone()
         if existing:
@@ -130,3 +133,65 @@ def semantic_features(state,db,store,args,allowed):
         req['observations']=[sw.compact(artifact)];req['evidenceIds']=artifact['evidenceIds'];sw.finish(c,req,SEMANTIC_BASIS)
     if db:sw._new_evidence(db,store,[artifact],allowed)
     return summarize(artifact,False,elapsed)
+
+
+# Native evidence-only association receipt. No graph identity, positional authority,
+# extra inference or score threshold. Source is the released mapping.py function.
+CONCEPTGRAPHS_MAPPING_SHA='30be9f67f6237326240ffe8bd31c27a6ca431d6b35c5cf7d444c62fdb9d266ed'
+CONCEPTGRAPHS_ASSOC_KIND='native-conceptgraphs-visual-association'
+
+def native_visual_association_refs(state,feature_id,allowed,asof=None,known_at=None):
+    import sensory_workspace as sw
+    refs=[]
+    with sw.connection(state) as c:
+        rows=c.execute("select a.id from artifacts a where json_extract(a.doc,'$.kind')=? and exists (select 1 from json_each(json_extract(a.doc,'$.payload.featureOrder')) j where json_extract(j.value,'$.featureArtifactId')=?)",(CONCEPTGRAPHS_ASSOC_KIND,feature_id))
+        for row in rows:
+            try:item=sw._artifact(c,row[0],allowed,asof,known_at)
+            except (ValueError,KeyError,TypeError):continue
+            refs.append(dict(artifactId=item['artifactId'],senseRequestId=item['senseRequestId'],evidenceIds=item['evidenceIds'],readWith={'tool':'sense_reference','args':{'artifactId':item['artifactId']}},identityVerified=False,spatialSimilarity=None))
+    return refs
+
+def import_native_visual_association(state,db,input_path,receipt_path,expected_receipt_sha,allowed):
+    """Import an exact released native comparison output as derived sensory evidence.
+    The authorized caller provides the expected completion digest, not a score or identity.
+    Existing source scope, original records and evidence hashes are verified again here.
+    """
+    import sensory_workspace as sw
+    raw=Path(input_path).read_bytes(); result_raw=Path(receipt_path).read_bytes()
+    sha=hashlib.sha256(result_raw).hexdigest(); result=json.loads(result_raw); input_doc=json.loads(raw)
+    if sha!=expected_receipt_sha or result.get('inputSha256')!=hashlib.sha256(raw).hexdigest():raise ValueError('native receipt/input checksum mismatch')
+    if input_doc.get('kind')!='generic-derived-feature-association-input' or result.get('kind')!='native-conceptgraphs-visual-association-evidence' or input_doc.get('upstreamCommit')!=SEMANTIC_UPSTREAM or result.get('upstreamCommit')!=SEMANTIC_UPSTREAM or result.get('sourceSha256')!=CONCEPTGRAPHS_MAPPING_SHA or result.get('method')!='compute_visual_similarities' or input_doc.get('modelWeightSha256')!=SEMANTIC_WEIGHT_SHA or result.get('modelWeightSha256')!=SEMANTIC_WEIGHT_SHA or not isinstance(result.get('nativeTorchVersion'),str):raise ValueError('unverified native ConceptGraphs provenance')
+    if result.get('identityVerified') is not False or result.get('graphModified') is not False or result.get('spatialSimilarity') is not None:raise ValueError('this receipt contains visual scores only')
+    records=input_doc['rows']; order=[{k:v for k,v in x.items() if k!='imageFeature'} for x in records]
+    if not records or order!=result.get('featureOrder') or len({x['featureArtifactId'] for x in order})!=len(records):raise ValueError('native result order mismatch')
+    matrix=np.asarray(result['visualCosine'],dtype=np.float64); n=len(records)
+    if matrix.shape!=(n,n) or not np.isfinite(matrix).all() or (np.abs(matrix)>1.000001).any() or not np.allclose(matrix,matrix.T,atol=1e-6) or not np.allclose(np.diag(matrix),1,atol=1e-6):raise ValueError('invalid native visual similarity matrix')
+    parents=[]; sources=[]; observed=[]
+    with sw.connection(state) as c:
+        for row in records:
+            if set(row)!= {'maskArtifactId','featureArtifactId','featureDocumentSha256','sourceImageSha256','sourceMaskSha256','imageFeature'}:raise ValueError('unexpected feature input fields')
+            f=sw._artifact(c,row['featureArtifactId'],allowed); m=sw._artifact(c,row['maskArtifactId'],allowed)
+            exact=c.execute('select doc from artifacts where id=?',(f['artifactId'],)).fetchone()
+            if not exact or hashlib.sha256(exact[0].encode()).hexdigest()!=row['featureDocumentSha256']:raise ValueError('source feature document mismatch')
+            p=f['payload']
+            if f['kind']!='semantic-mask-features' or m['kind']!='mask' or not m.get('label') or m['label']=='person' or m['source']!=f['source'] or p['sourceMaskArtifactId']!=m['artifactId'] or p['sourceImageSha256']!=row['sourceImageSha256'] or p['sourceMaskSha256']!=row['sourceMaskSha256'] or p['imageFeature']!=row['imageFeature'] or p['model']['modelSha256']!=SEMANTIC_WEIGHT_SHA:raise ValueError('original feature/mask mismatch')
+            v=np.asarray(row['imageFeature']);
+            if v.shape!=(512,) or not np.isfinite(v).all() or not np.isclose(np.linalg.norm(v),1,rtol=1e-5):raise ValueError('invalid original vector')
+            parents.append(f['artifactId']);sources.extend(f['sources']);observed.append(f['observedAt'])
+    sources=sorted(set(sources));sw._scope(sources,allowed)
+    # The result describes the original observations, not the import time.
+    start=min(observed,key=sw.stamp);end=max(observed,key=sw.stamp);interval={'startAt':start,'endAt':end}
+    summary=dict(nativeMethod=result['method'],upstreamCommit=SEMANTIC_UPSTREAM,sourceSha256=CONCEPTGRAPHS_MAPPING_SHA,modelWeightSha256=SEMANTIC_WEIGHT_SHA,nativeTorchVersion=result['nativeTorchVersion'],featureOrder=order,visualCosine=result['visualCosine'],spatialSimilarity=None,identityVerified=False,graphModified=False,nativeReceiptSha256=sha,inputSha256=result['inputSha256'],basis='Native visual comparison only. No object depth, persistent identity or canonical location is established by the score.')
+    rid=sw._sha([CONCEPTGRAPHS_ASSOC_KIND,result['inputSha256'],CONCEPTGRAPHS_MAPPING_SHA])
+    with sw.connection(state,True) as c:
+        prior=c.execute("select id from artifacts where json_extract(doc,'$.kind')=? and json_extract(doc,'$.senseRequestId')=?",(CONCEPTGRAPHS_ASSOC_KIND,rid)).fetchone()
+        if prior:
+            item=sw._artifact(c,prior[0],allowed)
+            old=item['payload']; comparable=lambda x:{k:v for k,v in x.items()if k!='nativeReceiptSha256'}
+            if comparable(old)!=comparable(summary):raise ValueError('existing native association evidence differs')
+        else:
+            req=sw.envelope(CONCEPTGRAPHS_ASSOC_KIND,rid,sources,end,interval=interval)
+            item=sw.add(c,req,CONCEPTGRAPHS_ASSOC_KIND,'native-conceptgraphs',summary,sources=sources,observed_at=end,interval=interval,parents=parents,basis=summary['basis'],associationSummary=summary)
+            req['observations']=[sw.compact(item)];req['evidenceIds']=item['evidenceIds'];sw.finish(c,req,summary['basis'])
+    if db:sw._new_evidence(db,state,[item],allowed)
+    return dict(status='ok',artifactId=item['artifactId'],senseRequestId=item['senseRequestId'],evidenceIds=item['evidenceIds'],sources=sources,reused=bool(prior),identityVerified=False,graphModified=False)
