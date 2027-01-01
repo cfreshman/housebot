@@ -1,0 +1,14 @@
+--- a/learned_pair_independent.py
++++ b/learned_pair_independent.py
+@@ -65,3 +65,3 @@
+   manifest=json.loads(z.read("manifest.json"));dm=json.loads(dz.read("manifest.json"))
+-  q=next(q for q in manifest["queries"] if q["sourceId"]==source);r=next(r for r in manifest["references"] if r["scanView"]==dm["scanView"])
++  r=next(r for r in manifest["references"] if r["scanView"]==dm["scanView"])
+   assert dm["parentRetrievalJobId"]==manifest["jobId"] and dm["referenceSha256"]==r["sha256"] and dm["mapFrameSha256"]==manifest["scanFrameTransformSha256"]
+@@ -73,3 +73,5 @@
+     q=next(k for k in qm["queries"] if k["sourceId"]==source);query=read(qz,q)
+-  else:query=read(z,q)
++  else:
++   # Legacy query is only required when no exact fresh bundle was supplied.
++   q=next(q for q in manifest["queries"] if q["sourceId"]==source);query=read(z,q)
+   h,w=query.shape[:2]

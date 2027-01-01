@@ -12,6 +12,14 @@ def load_query(path):
  with zipfile.ZipFile(path) as z:
   q=json.loads(z.read("manifest.json"))["queries"][0];b=z.read(q["file"])
   assert sha(b)==q["sha256"];return q,b
+def ranked_query_change(q,m):
+ # Only invalidate a stale query, never a calibrated camera or reference bank.
+ if q.get("sourceId")!=m.get("source") or not q.get("sha256") or not m.get("sha256") or q["sha256"]==m["sha256"]:return None
+ a=(q.get("width"),q.get("height"));b=(m.get("width"),m.get("height"))
+ if all(type(x) is int and x>0 for x in (*a,*b)) and a!=b:return "negotiated-raster-changed"
+ old=(q.get("captureClock") or {}).get("streamEpoch");new=(m.get("captureClock") or {}).get("streamEpoch")
+ if isinstance(old,str) and isinstance(new,str) and old and new and old!=new:return "capture-stream-epoch-changed"
+ return None
 def invoke(name,*args):
  env=dict(os.environ,OMP_NUM_THREADS="1",OPENBLAS_NUM_THREADS="1",MKL_NUM_THREADS="1")
  p=subprocess.run([sys.executable,str(ROOT/name),*map(str,args)],capture_output=True,text=True,timeout=40,env=env,creationflags=0x08004000)
@@ -21,7 +29,7 @@ def main():
  p=argparse.ArgumentParser();p.add_argument("--dry-run",action="store_true");a=p.parse_args()
  r=Runtime(STATE);doc=read(STATE/"camera-calibration-status.json");check=read(CHECK);items=check.setdefault("sources",{});mappath=STATE/"calibration/reference-display-transform.json";mapsha=sha(mappath.read_bytes())
  # Round-robin by last job launch, don't retry unchanged exhausted views.
- pool=[]
+ pool=[];deferred=[]
  for rec in sources(STATE,"camera"):
   s=rec["id"];st=doc.get("sources",{}).get(s,{})
   if st.get("validCameraGeometry") is True:continue
@@ -35,15 +43,24 @@ def main():
   if float(old.get("retryAfter",0))>time.time():continue
   if old.get("queryBundle") and old.get("mapFrameSha256")==mapsha:
    try:
-    q,b=load_query(BUNDLES/old["queryBundle"]);same=r.compare(r.feature(b),r.feature(body))
-   except (OSError,ValueError,KeyError):same={}
-   if same.get("status")=="stable" and same.get("coverageCells",0)>=5:
+    q,b=load_query(BUNDLES/old["queryBundle"])
+    if q.get("sourceId")!=s or meta.get("source")!=s:
+     deferred.append({"sourceId":s,"state":"deferred-reference-query-continuity","nativeStatus":"source-mismatch"});continue
+    change=ranked_query_change(q,meta) if not reg and old.get("state")=="ranked" else None
+    same={} if change else r.compare(r.feature(b),r.feature(body))
+   except (OSError,ValueError,KeyError):same={};change=None
+   if change:
+    # The current native rank no longer describes the negotiated query raster/epoch.
+    # Existing create_fresh_query_bundle verifies two advancing distinct frames.
+    old={"selectionReason":change}
+   elif same.get("status")=="stable" and same.get("coverageCells",0)>=5:
     if old.get("state")=="accepted":continue
     if old.get("state")=="exhausted":
      if old.get("expandedOnce") or len(old.get("attempts",[]))<3:continue
      old["expandedPending"]=True
    else:
-    if same.get("status")!="moved" and not st.get("relocalizeRequested"):continue
+    if same.get("status")!="moved" and not st.get("relocalizeRequested"):
+     deferred.append({"sourceId":s,"state":"deferred-reference-query-continuity","nativeStatus":same.get("status","comparison-unavailable"),"matches":same.get("matches"),"coverageCells":same.get("coverageCells")});continue
     old={}
   else:old={}
   pool.append((float(old.get("lastLaunch",0)),s,reg,old))
@@ -65,7 +82,7 @@ def main():
   # same enrolled coordinator when no camera calibration is pending.
   from native_enrolled_jobs import dispatch_pending
   room=dispatch_pending(STATE,serve,dry_run=a.dry_run)
-  print(json.dumps(room or {"state":"no-fresh-initial-or-moved-source"}));return
+  print(json.dumps(room or {"state":"no-fresh-initial-or-moved-source","deferredSources":deferred}));return
  _,s,reg,old=min(pool,key=lambda z:z[0])
  itemkey=refinementKey if refinement else s
  if old.get("state")=="candidate-await-fresh-witness":

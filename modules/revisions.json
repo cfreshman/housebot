@@ -104,7 +104,7 @@
   "modules/relay/server/node-app.mjs": "d8df8c1c979f79030ca382c06901bc0ea04b95a6fec24a5d070e28692e626d7a",
   "modules/sensors/ingress/raw-snapshot-broker.py.in": "419695bdf34ca3566963e9446161a32d05545f9d09a3f370c78d87697ea5071c",
   "modules/sensors/ipad-sensor/browser_sensor_ingest.py": "d149c79f4c9780675805dee2d51d0310eceb5ebd7810cdc3b20e019812d57c0f",
-  "modules/sensors/native-camera/automatic_offload_coordinator.py": "96a9a2a8dc121f72bff6d4176d20cace1696d488de9af2413463f9b4545576b7",
+  "modules/sensors/native-camera/automatic_offload_coordinator.py": "59ddbb6764e47f478f913bdea8e2ebea34d820fc63da3a2a6a971180f73bac93",
   "modules/sensors/sensor-names-core/remote.py": "99b1ac5d67bdb317ee04032a1475f38bd873fa4c5316d0db09d9f7377d7a5a65",
   "modules/station/experimental/preview-server.mjs.in": "ed1ba7a2e983f58b5e5a3eb3dcd7766a8c4907d2412df2df1fed16d7975e47c9",
   "modules/station/experimental/station-housebot-pairing-route.mjs.in": "34da6777f65b6388453d892ebafad5542c349c3436d5f598bc4c02f556417151",
