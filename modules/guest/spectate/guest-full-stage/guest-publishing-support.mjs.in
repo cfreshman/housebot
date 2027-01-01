@@ -7,7 +7,7 @@ export function createSampledCameraSupport({state=process.env.TH_HOUSEBOT_STATE|
  return async ({op,resource})=>{if(op!=='camera.live.read'||!/^browser-[a-f0-9]{24}$/.test(resource||''))return null;
   try{const c=await json(join(state,'local-camera-sensors',resource+'.json')),cfg=await json(join(state,'browser-video-transport.json')),v=c?.sampledImage,at=now();
    if(c?.schema!==1||c.id!==resource||c.kind!=='camera'||!['paired-browser-e2e','paired-browser-dual'].includes(c.transport)||c.worldGeometryEligible!==false||cfg?.enabled!==true||!integer(c.localPreviewPort,1024,65535)||c.localPreviewPort!==cfg.previewPort||!fresh(c.lastReceivedAt,at)||!fresh(v?.observedAt,at)||!v.epoch||v.epoch!==c.streamEpoch||!integer(v.sequence,0,Number.MAX_SAFE_INTEGER)||v.sequence!==c.lastSequence||!integer(v.width,1,4096)||!integer(v.height,1,4096)||!integer(v.bytes,4,1000000)||!/^[a-f0-9]{64}$/.test(v.sha256||'')||v.sha256!==c.lastFrameSha256||v.bytes!==c.lastFrameBytes)return null;
-   return {sampleTargetHz:Number.isFinite(c.sampleTargetHz)&&c.sampleTargetHz>0&&c.sampleTargetHz<=10?c.sampleTargetHz:1};
+   return {sampleTargetHz:Number.isFinite(c.sampleTargetHz)&&c.sampleTargetHz>0&&c.sampleTargetHz<=10?c.sampleTargetHz:1,width:v.width,height:v.height};
   }catch{return null}
  };
 }
@@ -20,5 +20,5 @@ export async function publishingSupport(j,{livekit,resolveSource,cameraOff,sampl
  const encoded=!!(legacy&&['h264','vp8','vp9','av1'].includes(legacy.codec));
  const sampled=!off&&!native&&!encoded?await sampledSupport(j):null;
  const publishing=!off&&(native||encoded||!!sampled);
- return {...base,intentionallyOff:off,publishing,sampled:!!sampled,...(sampled?{sampleTargetHz:sampled.sampleTargetHz}:{})};
+ const {width:ignoredWidth,height:ignoredHeight,...support}=base;const dimensionSource=!publishing?null:native?base:encoded?legacy:sampled;const dimensions=integer(dimensionSource?.width,1,4096)&&integer(dimensionSource?.height,1,4096)?{width:dimensionSource.width,height:dimensionSource.height}:{};return {...support,intentionallyOff:off,publishing,sampled:!!sampled,...(sampled?{sampleTargetHz:sampled.sampleTargetHz}:{}),...dimensions};
 }

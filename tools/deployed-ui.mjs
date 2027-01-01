@@ -23,6 +23,7 @@ import {startupStabilityJS,startupStabilityHTML,startupStabilityStamp} from './o
 import {ownerAudioEntry,ownerAudioModule,ownerAudioStamp} from './owner-audio-autosave-followup.mjs'
 import {stripPreimage,nativeRoomFilmstrip,nativeRoomFilmstripCSS,filmstripSharedImport,filmstripEntry,filmstripVersion,filmstripWorker} from './room-filmstrip-followup.mjs'
 import {sunDefaultAsset} from './sun-default-followup.mjs'
+import {metadataPreimage,metadataShared,metadataCSS,metadataSharedImport,metadataEntry,metadataVersion,metadataWorker} from './feed-metadata-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -62,8 +63,9 @@ const stabilityMode=process.argv.includes('--owner-startup-stability')
 const ownerAudioMode=process.argv.includes('--owner-audio-autosave')
 const filmstripMode=process.argv.includes('--room-filmstrip-followup')
 const sunDefaultMode=process.argv.includes('--sun-default-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const metadataMode=process.argv.includes('--feed-metadata-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -105,7 +107,21 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(sunDefaultMode){
+if(metadataMode){
+ if(before.marker!=='2027.01.01.271'||next!=='2027.01.01.272')throw Error('Verify exact prior feed metadata release');
+ const apply=(path,fn,expected)=>{edit(path,s=>fn(metadataPreimage(s,expected)));brand.push(path)};
+ apply('public/housebot/shared-room-camera.mjs',metadataShared,'b92bbbc4e27d3b60cf1861874e3dc6d993594afa6db0660fd68ec8c45ba87d7e');
+ apply('public/housebot/shared-room-camera.css',metadataCSS,'91518a98398d890ce2cd071fd960e460aefbd1e9693bca14ef7bc9f5c2959037');
+ apply('public/housebot/app.mjs',metadataSharedImport,'0a9875a9dcf0d8a48ba7226f9271d122ba88fd2290af2b153f82d40b103ef820');
+ apply('public/housebot/index.html',s=>metadataEntry(s,'app.mjs','2027.01.01.271'),'e7426174fd57352d4c0508cec69499cc26672624c127706b3a60f0ef64a92ec0');
+ if(existsSync(join(base,'public/housebot/root.html'))){
+  apply('public/housebot/root-app.mjs',metadataSharedImport,'6fc8ee0ef89b9bad47c47c4d7160834dae8a6bb71f79bded00526bc8fe954ad9');
+  apply('public/housebot/root.html',s=>metadataEntry(s,'root-app.mjs','2027.01.01.271'),'de880ef2641301577be7c5b58db0957c79e7457cada96531b47e91ce31325933');
+  apply('public/harness-app.mjs',metadataVersion,'be6407f0bd2853270a5079fbea604c158a26bfe8dc92c2545e10754a9aae9473');
+  apply('public/harness-new-shell.html',metadataVersion,'89f2c547ae89c692686cde8ca1dd6c149f0c78285891472f8c58ce133c0a83b1');
+  apply('public/host-layout-worker.js',metadataWorker,'a2859c73d225ef6082773405ef8b63b4da848dbc5c535b9f69baf11c826e4562');
+ }
+}else if(sunDefaultMode){
  if(before.marker!=='2027.01.01.270'||next!=='2027.01.01.271')throw Error('Verify exact prior Sun default release');
  const apply=(path,key)=>{edit(path,s=>sunDefaultAsset(s,key));brand.push(path)};
  for(const name of ['index.html','manifest.webmanifest'])apply('public/housebot/'+name,'owner/'+name);

@@ -18,6 +18,7 @@ from assemble import ROOT,ROOTS,load
 from installed_inputs import original,RAW_BROKER,broker_paths,OFFLOAD,offload_paths
 
 GUEST_CLOCK='H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs'
+GUEST_DIMENSIONS={'H/research/spectate/guest-full-stage/owner-livekit-runtime.candidate.mjs','H/research/spectate/guest-full-stage/guest-publishing-support.mjs'}
 SHARED_MAP={'H/research/guest-progressive-map-stage/real-reader.progressive-candidate.mjs','H/research/spectate/guest-full-stage/real-reader.progressive-candidate.mjs'}
 OWNER_PAIRING={'H/research/housebot-app-stage/housebot-pairing.mjs','H/research/housebot-app-stage/publisher-entry.mjs'}
 VIEWER='H/src/housebot/interfaces/splat-viewer/'
@@ -72,7 +73,7 @@ def viewerSyntax(data,key):
         subprocess.run(['node','--input-type='+('module' if 'module' in options else 'commonjs'),'--check'],
                        input=body.encode(),check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 def syntax(data,key):
-    if key==GUEST_CLOCK or key in SHARED_MAP or key in OWNER_PAIRING:
+    if key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING:
         subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return
@@ -147,11 +148,12 @@ def plan():
     global route_khronos
     chosen={select(s) for s in args.modules}
     if GUEST_CLOCK in chosen and (len(chosen)!=1 or args.owner):raise ValueError('Release the one guest clock module separately')
+    if chosen & GUEST_DIMENSIONS and (chosen!=GUEST_DIMENSIONS or args.owner):raise ValueError('Release exactly both guest dimensions modules together')
     if chosen & SHARED_MAP and (chosen!=SHARED_MAP or args.owner):raise ValueError('Release both mapped copies of the shared map reader together')
     if chosen & OWNER_PAIRING and (chosen!=OWNER_PAIRING or args.owner):raise ValueError('Release exactly the two owner pairing modules together')
     if not chosen:raise ValueError('Choose one or more canonical Python modules')
     for k in chosen:
-        if not (k==GUEST_CLOCK or k in SHARED_MAP or k in OWNER_PAIRING or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
+        if not (k==GUEST_CLOCK or k in GUEST_DIMENSIONS or k in SHARED_MAP or k in OWNER_PAIRING or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
             raise ValueError('Use mapped H/ Python, H/ viewer or T/ CommonJS modules')
     route_khronos=bool(current.get('componentPaths',{}).get(K+'run_job_change.py')) or any(k.startswith(K) and Path(k).name in MAPPING for k in chosen)
     if route_khronos and (any(k.startswith(K) and Path(k).name in MAPPING for k in chosen) or INDEX in chosen):
@@ -189,7 +191,10 @@ def plan():
         print('All requested components already match the installation. No restart.');return
     if INDEX in data:jobs.add(resolve_worker(READER))
     result['workers']=sorted(jobs)
-    if GUEST_CLOCK in data or data.keys() & SHARED_MAP:result['guest']=guest('Inspect')
+    if GUEST_CLOCK in data or data.keys() & (SHARED_MAP|GUEST_DIMENSIONS):result['guest']=guest('Inspect')
+    if data.keys() & GUEST_DIMENSIONS:
+        if set(data)!=GUEST_DIMENSIONS or jobs:raise ValueError('Incorrect guest dimensions scope')
+        result['guestDimensions']=True
     if data.keys() & SHARED_MAP:
         if set(data)!=SHARED_MAP or jobs:raise ValueError('Incorrect shared map scope')
         result['sharedMap']=True
@@ -208,7 +213,7 @@ def plan():
             if before is not None:atomic(folder/'prior'/rel,before)
         for w in result['workers']:atomic(folder/'routes.before'/f'{w}.json',(routes/f'{w}.json').read_bytes())
         atomic(folder/'plan.json',encode(result))
-    print(json.dumps(dict(plan=result['id'] if args.action=='plan' else None,files=list(data),workerReceipts=result['workers'],guest=result.get('guest'),ownerPairing=bool(result.get('ownerPairing')),sharedMap=bool(result.get('sharedMap')),writesToOriginal=False),indent=2))
+    print(json.dumps(dict(plan=result['id'] if args.action=='plan' else None,files=list(data),workerReceipts=result['workers'],guest=result.get('guest'),ownerPairing=bool(result.get('ownerPairing')),sharedMap=bool(result.get('sharedMap')),guestDimensions=bool(result.get('guestDimensions')),writesToOriginal=False),indent=2))
 def apply(rollback):
     if not re.fullmatch('[0-9a-f]{32}',args.id or ''):raise ValueError('Use the returned plan id')
     folder=private/args.id
@@ -219,14 +224,16 @@ def apply(rollback):
     if rollback and not (folder/'active.json').exists():raise ValueError('Release is not active')
     shared_map=bool(set(spec['files'])&SHARED_MAP)
     if shared_map and (set(spec['files'])!=SHARED_MAP or spec['workers'] or not spec.get('sharedMap')):raise ValueError('Incorrect shared map scope')
-    clock=GUEST_CLOCK in spec['files'] or shared_map
+    guest_dimensions=bool(set(spec['files'])&GUEST_DIMENSIONS)
+    if guest_dimensions and (set(spec['files'])!=GUEST_DIMENSIONS or spec['workers'] or not spec.get('guestDimensions')):raise ValueError('Incorrect guest dimensions scope')
+    clock=GUEST_CLOCK in spec['files'] or shared_map or guest_dimensions
     owner_pairing=bool(set(spec['files'])&OWNER_PAIRING) or shared_map
     if owner_pairing:
         if set(spec['files'])!=(SHARED_MAP if shared_map else OWNER_PAIRING) or spec['workers'] or not spec.get('ownerPairing'):raise ValueError('Incorrect owner reader scope')
         incumbent_owner=owner_refresh('Inspect')
         prior_owner=read(folder/'active.json')['ownerPairing'] if rollback else spec['ownerPairing']
         if any(incumbent_owner[k]!=prior_owner[k] for k in ('pid','started','programHash','pairingHash','registryHash','media')):raise ValueError('Owner changed since receipt')
-    if clock and (len(spec['files'])!=(len(SHARED_MAP) if shared_map else 1) or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest scope')
+    if clock and (len(spec['files'])!=(len(SHARED_MAP) if shared_map else len(GUEST_DIMENSIONS) if guest_dimensions else 1) or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest scope')
     if clock:
         incumbent=guest('Inspect')
         prior=read(folder/'active.json')['guest'] if rollback else spec['guest']

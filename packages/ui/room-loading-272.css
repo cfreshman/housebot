@@ -1,0 +1,4 @@
+
+/* Actual progressive room status stays inside the map, independent of layout. */
+:host .room-loading-stage{position:absolute;top:9px;left:9px;z-index:3;color:var(--text);background:var(--surface);font:600 12px/1.25 var(--mono);padding:5px 7px;border-radius:var(--control-radius);pointer-events:none}
+:host .room-loading-stage[hidden]{display:none!important}

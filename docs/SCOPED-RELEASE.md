@@ -139,7 +139,7 @@ This only stages. The command preserves the source page outside the two chosen m
 
 ## Guest native clock reader
 
-The sole supported guest ES module is `H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs`, from `modules/guest/spectate/guest-full-stage/native-clock-source.candidate.mjs`. It is always a one-file plan. No generic ES module path, extra worker or new guest publisher is accepted.
+The supported standalone guest clock ES module is `H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs`, from `modules/guest/spectate/guest-full-stage/native-clock-source.candidate.mjs`. It is always a one-file plan. No generic ES module path, extra worker or new guest publisher is accepted.
 
 ```powershell
 & $py -B tools/component-release.py preview H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs @target
@@ -149,6 +149,16 @@ The sole supported guest ES module is `H/research/spectate/guest-full-stage/nati
 Use the returned ID with apply and rollback during the coordinated guest slot. The guest section identifies the existing guest worker separately from Python workerReceipts. The helper validates the incumbent PID, creation time, launcher, flags and exact script, preserves the approved source registry and uses the original guest worker lifecycle. A running child publisher must finish first. Inspect and plan can run during playback. If the release is held for active media, retry after that session has closed. A stale preimage or worker change requires a new plan. Success requires a fresh owner-poll-ready receipt and matching process identity. A failed launch restores the old code and receipt and resumes the guest reader. Verify both native owner support responses, the paired camera interface and a previously working camera or kiosk. The lifecycle receipt alone is not proof of a usable feed.
 
 Use `& $py -B tests/guest-clock-release.py` for disposable process and receipt tests. That test never accesses the live account or media.
+
+## Guest camera dimensions metadata
+
+The existing Guest read worker owns the two imported ES modules `H/research/spectate/guest-full-stage/owner-livekit-runtime.candidate.mjs` and `H/research/spectate/guest-full-stage/guest-publishing-support.mjs` (canonical sources in `modules/guest/spectate/guest-full-stage/`, the latter is a rendered `.mjs.in` template). The exact pair must be planned together and cannot include another worker, clock module or component. This uses the existing guest lifecycle, preserving the source registry and requiring an idle media window and fresh authenticated polling after activation. It also serves paired owner camera requests through the existing encrypted broker.
+
+```powershell
+& $py -B tools/component-release.py plan H/research/spectate/guest-full-stage/owner-livekit-runtime.candidate.mjs H/research/spectate/guest-full-stage/guest-publishing-support.mjs @target
+```
+
+Use the returned plan-specific `apply` / `rollback` as above. The plan verifies both preimages and rendered source digests and changes only these two imported modules. Recheck native and sampled support receipts, with valid measured dimensions or omission when unavailable, without publishing a new stream or opening a guest session solely to test. Run `& $py -B tests/guest-dimensions-release.py` for disposable pair-scoped activation, rollback and failed readiness tests.
 
 ## Shared authoritative map reader
 
