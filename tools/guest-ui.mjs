@@ -1,12 +1,14 @@
 // Build the separately served guest client against the installed guest source.
 // Grant, signature, visit dates, media-policy and call controls stay upstream.
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {join,resolve,dirname} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {createHash} from 'node:crypto'
 import {mark} from '../packages/ui/brand.mjs'
 import {nativePlaybackFollowup} from './continuity-followup.mjs'
-const [from,to,version]=process.argv.slice(2)
-if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Supply prior guest assets, a fresh output directory and hub version')
+const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
+const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
+if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
 const src=file=>readFileSync(join(from,file),'utf8')
 const ui=name=>readFileSync(new URL('../packages/ui/'+name,import.meta.url),'utf8')
 const hash=s=>createHash('sha256').update(s).digest('hex')
@@ -16,6 +18,18 @@ const replace=(s,a,b)=>{
 }
 const workspace=ui('theme.css').match(/--workspace:([^;]+)/)[1]
 const previous=Object.fromEntries(['index.html','guest.css','guest.mjs'].map(file=>[file,src(file)]))
+// Fresh installations use the checked-in, independently reviewed signed guest
+// client, not a private previous deployment. Existing-home overlays below retain
+// their exact prior-version checks and are not part of this build.
+if(portable){
+ let html=previous['index.html'];html=replace(html,'<html lang="en">','<html lang="en" class="hb-visit">');html=replace(html,'name="theme-color" content="#000"','name="theme-color" content="'+workspace+'"');html=replace(html,'<body><header><div class="brand"><strong>Housebot</strong><span>Guest</span></div>','<body><header class="housebot-header"><div class="brand">'+mark()+'<span>housebot guest</span></div>');html=replace(html,'<title>Housebot Guest</title>','<title>housebot guest</title>');html=html.replace(/guest\.css\?v=[^"']+/, 'guest.css?v='+version).replace(/guest\.mjs\?v=[^"']+/, 'guest.mjs?v='+version);
+ const guestCSS=previous['guest.css']+'\n'+ui('theme.css')+'\n'+ui('visit.css');
+ const files=new Map([['housebot/guest/index.html',Buffer.from(html)],['housebot/guest/guest.css',Buffer.from(guestCSS)],['housebot/guest/guest.mjs',readFileSync(join(from,'guest.mjs'))],['housebot/guest/guest-media.mjs',readFileSync(join(from,'guest-media.mjs'))],['housebot/guest/orbit-controls-r180.mjs',readFileSync(join(from,'orbit-controls-r180.mjs'))],['icons.svg',readFileSync(join(root,'modules/client-harness/icons.svg'))],['noto-sans-mono.ttf',readFileSync(join(root,'packages/ui/fonts/noto-sans-mono.ttf'))],['housebot/room-viewer.mjs',readFileSync(join(root,'modules/client-browser/public/housebot/room-viewer.mjs'))]]);
+ for(const name of ['three.module.min.js','three.core.min.js','spark.module.min.js','Pass.js'])files.set('housebot/vendor/'+name,readFileSync(join(root,'modules/client-home/vendor',name)));
+ mkdirSync(resolve(to));const receipts=[];for(const [name,bytes] of files){const file=join(to,name);mkdirSync(dirname(file),{recursive:true});writeFileSync(file,bytes,{flag:'wx'});receipts.push({path:name,sha256:hash(bytes),bytes:bytes.length})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
+}
+
 if(process.argv.includes('--gesture-followup')){
  const prior='2027.01.01.250',expected={"index.html": "50eb606fc218c0fae18e9b3dcd29ee98cf2256f0d8d6ccf5b5f6406668a1cb5e", "guest.css": "3a92294c47381c8b87f62deb6ffee5f757e66fccced6cacb2c8253052ecb173f", "guest.mjs": "7a69e75f93a67ade833efd4a480d823804f6be139ef9cb77c7a67193c6d05724"};
  for(const [name,digest] of Object.entries(expected))if(hash(previous[name])!==digest)throw Error('Review actual previous guest '+name)

@@ -2,9 +2,9 @@
 
 ## Start with the repository link
 
-**Prerequisite for the owner** — Access to Codex or an equivalent coding agent that can inspect the repository, configure the chosen host, troubleshoot hardware and assist with upgrades. This is the home's systems administrator. It can work on demand. Installing the optional harness or continuously running a model at home is unnecessary.
+**Prerequisite for the owner** â€” Access to Codex or an equivalent coding agent that can inspect the repository, configure the chosen host, troubleshoot hardware and assist with upgrades. This is the home's systems administrator. It can work on demand. Installing the optional harness or continuously running a model at home is unnecessary.
 
-A person can start with the repository link. The normal path is **pair the owner phone → scan the room → process the first map → pair fixed cameras → verify automatic placement**. The scan is recommended. Compatible sensors also work without a map. Never ask for manual coordinates, distances or a physical transform.
+A person can start with the repository link. The normal path is **pair the owner phone â†’ scan the room â†’ process the first map â†’ pair fixed cameras â†’ verify automatic placement**. The scan is recommended. Compatible sensors also work without a map. Never ask for manual coordinates, distances or a physical transform.
 
 Choose the installation profile up front. The media profile below runs the original phone capture, CPU mapping, browser camera and microphone processing without an existing Station, private desktop or agent host. The smaller enrollment check only verifies account and device registration. Neither proves a working physical home. Live group intercom, production archives and remote agent execution still require their existing providers.
 
@@ -77,7 +77,7 @@ node tools/service.mjs --preview --harness
 
 For machine-readable prerequisite and release checks run `node tools/doctor.mjs --json`. The check reads the local release and version information. It does not read existing home state, contact a controller, open media or install software. Windows and a clean Ubuntu 24.04 environment under WSL passed this path. Verify the user's actual target separately.
 
-Open the printed loopback URL on the same computer. Try **Pair device → Microphone → Read QR → Approve**. Open **More → housebot harness → Devices**. Change an optional room hint from either app. The QR belongs to a disposable sample device. Stop with Ctrl+C. Preview has generated authenticated contexts and must stay private.
+Open the printed loopback URL on the same computer. Try **Pair device â†’ Microphone â†’ Read QR â†’ Approve**. Open **More â†’ housebot harness â†’ Devices**. Change an optional room hint from either app. The QR belongs to a disposable sample device. Stop with Ctrl+C. Preview has generated authenticated contexts and must stay private.
 
 ## Install the media provider
 
@@ -128,16 +128,16 @@ Confirm the server name opens with a trusted certificate on the phone. Display t
 
 ### Scan the room on the owner phone
 
-1. Open **Room → Open room capture**. This is the original room recorder. Recording starts only after **Start capture** and browser permission. Motion and orientation can help match views. Microphone and calibration chirps are optional. Keep the tab in front.
+1. Open **Room â†’ Open room capture**. This is the original room recorder. Recording starts only after **Start capture** and browser permission. Motion and orientation can help match views. Microphone and calibration chirps are optional. Keep the tab in front.
 2. Walk slowly, overlapping viewpoints and revisiting the starting area. Move between viewpoints to get parallax. Stop and save. Keep the page open until the home server confirms the transfer. A saved video is not a successful map.
-3. Close the capture sheet to see indexing, feature extraction, matching and reconstruction. A successful pass shows the actual sparse point cloud, registered view count and reprojection error. Scale and floor alignment are unknown until independently verified. A failed or incomplete scan never supplies a verified pose. Revisit **More → Room scan** for additional passes.
-4. A household without a suitable phone can choose **Pair without waiting**. Registration and input measurements work before mapping. Existing Station households keep their current map and can open **More → Room scan** independently.
+3. Close the capture sheet to see indexing, feature extraction, matching and reconstruction. A successful pass shows the actual sparse point cloud, registered view count and reprojection error. Scale and floor alignment are unknown until independently verified. A failed or incomplete scan never supplies a verified pose. Revisit **More â†’ Room scan** for additional passes.
+4. A household without a suitable phone can choose **Pair without waiting**. Registration and input measurements work before mapping. Existing Station households keep their current map and can open **More â†’ Room scan** independently.
 
 ### Pair fixed cameras, microphones and other devices
 
 Open the home's `/device/` route on the other screen. It displays a QR without using a camera. With either authorized phone app tap **Pair device**, scan, match the displayed tag and approve. On that screen, name the device and select the available capabilities. Leave the optional room hint blank if desired. Choose **Finish setup**. The same durable device appears under **Devices** in each app.
 
-Registration never starts recording. On each paired screen choose the actual browser input and use **Start camera** or **Start microphone**. Keep that page visible and check the first receipt. Open **More → Input health** on the owner phone. Confirm a fresh JPEG, the correct dimensions or an actual native PCM rate and RMS measurement. **Cameras** shows the latest sampled image. Stop each input and verify its live receipt and preview clear. A basic registration without these checks is only enrollment.
+Registration never starts recording. On each paired screen choose the actual browser input and use **Start camera** or **Start microphone**. Keep that page visible and check the first receipt. Open **More â†’ Input health** on the owner phone. Confirm a fresh JPEG, the correct dimensions or an actual native PCM rate and RMS measurement. **Cameras** shows the latest sampled image. Stop each input and verify its live receipt and preview clear. A basic registration without these checks is only enrollment.
 
 The system uses image evidence to place cameras against the initial map. A failed match, expired frame, moved camera, or lack of an initial map leaves its current position unknown. Continue sampling or scan again if a viewpoint is missing. The room hint is never a transform. New scans produce separate reconstruction candidates. Continuous camera refitting is implemented. Automatic promotion and multi-scan map fusion remain separate acceptance work.
 
@@ -151,13 +151,13 @@ After successful setup, close the foreground process before switching to the OS-
 
 The owner's coding agent should run `node tests/harness-install.mjs` from a full release before enabling the workspace. This creates an independent temporary home, verifies that sensor credentials cannot use the workspace and checks that enabling and disabling it preserves all existing grants. A home-only test export intentionally omits these modules.
 
-With permission, change only the external home configuration's `harness` field to true and restart this service using the same data directory. Open **More → housebot harness**. Create a local project, add a non-sensitive text file, link a task and check that both survive a reload. Set preferences under **More → Settings**. A connected controller also provides read-only **System health** there. Use **Agents → New track** or **More → Tracks** to organize linked work without starting a model. Back up the entire private home directory together, including the new workspace key and databases. Disabling the app preserves these files.
+With permission, change only the external home configuration's `harness` field to true and restart this service using the same data directory. Open **More â†’ housebot harness**. Create a local project, add a non-sensitive text file, link a task and check that both survive a reload. Set preferences under **More â†’ Settings**. A connected controller also provides read-only **System health** there. Use **Agents â†’ New track** or **More â†’ Tracks** to organize linked work without starting a model. Back up the entire private home directory together, including the new workspace key and databases. Disabling the app preserves these files.
 
 Local notes, projects, the task board and the schedule queue work without a connected model. Agents are never contacted merely by assigning a task or saving a schedule. See [the workspace guide and functional audit](docs/HARNESS.md) for storage, user actions and precise remaining gaps.
 
 ### Connect an existing provider
 
-If the operator already has an authorized Station, intercom host or harness controller, follow [provider setup and test boundaries](docs/PROVIDERS.md). This optional integration reads an existing service on the same host. It is independent of the portable capture and mapping path. The browser uses the paired home session. No service address or key is entered on a phone. A home with no provider continues to support enrollment and device inventory.
+If the operator already has an authorized Station, intercom host or harness controller, follow [provider setup and test boundaries](docs/PROVIDERS.md). This optional integration reads an existing service on the same host. It is independent of the portable capture and mapping path. The browser uses the paired home session. No service address or key is entered on a phone. A home with no provider continues to support enrollment and device inventory. Homes with their own configured paired relay and publisher can [build the guest portal from public source](docs/GUEST-SETUP.md), using only their own external private configuration.
 
 ## Recovery
 
