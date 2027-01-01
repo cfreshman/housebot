@@ -10,4 +10,5 @@ run(process.execPath,['--test','tests/enrollment.test.mjs','tests/contracts.test
   'tests/workspace.test.mjs','tests/brand.test.mjs','tests/legacy-authority.mjs','tests/wake-source-progress.test.mjs','tools/legacy/test.mjs',
   'packages/devices/browser/test-capture-pause.mjs'])
 run(process.execPath,['--experimental-vm-modules','tests/map-recovery.mjs'])
+run(process.execPath,['--experimental-vm-modules','tests/room-progress.mjs'])
 run(python,['-B','-m','unittest','discover','-s','tests'])

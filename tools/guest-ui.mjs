@@ -15,6 +15,7 @@ import {sunDefaultAsset} from './sun-default-followup.mjs'
 import {metadataPreimage,metadataSharedImport,metadataEntry} from './feed-metadata-followup.mjs'
 import {revealPreimage,revealSharedImport,revealEntry} from './tap-reveal-followup.mjs'
 import {headerStatusAsset} from './header-status-followup.mjs'
+import {progressPreimage,progressSharedImport,progressEntry,progressLoader} from './room-progress-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -39,6 +40,12 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--room-progress-followup')){
+ if(version!=='2027.01.01.275')throw Error('Verify exact room progress guest release');
+ const expected={"index.html":"b39a5223e48afdbac5bcea14c5bf73aba58c5b320785952014edfd2d53f08234","new-host-index.html":"cd2ccd81aa3ff71e6df2e9b9ef3fcc168cf2813fd41d2dd463d365c0636c7e76","guest.mjs":"7c3d485b4b6cf70b4a0b5ff4c92e80fe4dd5ef343538b3524d25133d5b38509d","new-host-guest.mjs":"c123672f63c7519250b42e67bce7b6fce5e3b5083dce2dce4838324d18f1fc27","guest-media.mjs":"f1a9fec97c779cf3eaca9e4e58b5a1cff4914c6a7104d2edf8f7966a368a067c"};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,want] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=progressPreimage(src(path),want),value=path==='guest-media.mjs'?progressLoader(before):path.endsWith('.html')?progressEntry(before,'guest.mjs'):progressSharedImport(before);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest aggregate room progress follow-up');process.exit(0)
+}
 if(process.argv.includes('--header-status-followup')){
  if(version!=='2027.01.01.274')throw Error('Verify exact header status guest release');
  mkdirSync(resolve(to));const receipts=[];for(const path of ['index.html','new-host-index.html']){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=src(path),value=headerStatusAsset(before,'guest/'+path);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}

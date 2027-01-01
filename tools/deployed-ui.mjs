@@ -26,6 +26,7 @@ import {sunDefaultAsset} from './sun-default-followup.mjs'
 import {metadataPreimage,metadataShared,metadataCSS,metadataSharedImport,metadataEntry,metadataVersion,metadataWorker} from './feed-metadata-followup.mjs'
 import {revealPreimage,revealShared,revealCSS,revealEarly,revealSharedImport,revealEntry,revealVersion,revealWorker} from './tap-reveal-followup.mjs'
 import {headerStatusAsset} from './header-status-followup.mjs'
+import {progressPreimage,progressShared,progressSharedImport,progressEntry,progressVersion,progressWorker} from './room-progress-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -68,8 +69,9 @@ const sunDefaultMode=process.argv.includes('--sun-default-followup')
 const metadataMode=process.argv.includes('--feed-metadata-followup')
 const revealMode=process.argv.includes('--tap-reveal-followup')
 const headerStatusMode=process.argv.includes('--header-status-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const roomProgressMode=process.argv.includes('--room-progress-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -111,7 +113,20 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(headerStatusMode){
+if(roomProgressMode){
+ if(before.marker!=='2027.01.01.274'||next!=='2027.01.01.275')throw Error('Verify exact previous room progress release');
+ const apply=(path,fn,expected)=>{edit(path,s=>fn(progressPreimage(s,expected)));brand.push(path)};
+ apply('public/housebot/shared-room-camera.mjs',progressShared,'fec77c47d9801472de737c6a6a048a3c4903fc2f90aa5c0f8ff2ec0bc82b6835');
+ apply('public/housebot/app.mjs',progressSharedImport,'ee5c7c1a3db4a53268c4572d689a075547fda4560962dbfdbbec9e67d7d4fd87');
+ apply('public/housebot/index.html',s=>progressEntry(s,'app.mjs'),'b0412ab567d140801a2653f63baa10d59914ee02425054bdf5b050ba4f25b1e5');
+ if(existsSync(join(base,'public/housebot/root.html'))){
+  apply('public/housebot/root-app.mjs',progressSharedImport,'6cd5b74626258719e57b0609ed9e3ddcf9a8e09192cce3facf5679873291a5e8');
+  apply('public/housebot/root.html',s=>progressEntry(s,'root-app.mjs'),'36ebfee8c354870412868ccadbd6ddb50550d34e5f660cd51709ea7a7ca2e7d0');
+  apply('public/harness-app.mjs',progressVersion,'7ae50db7d06d925d382455864b7e9aa4db579d362e8cbcb79e063704a4d4c289');
+  apply('public/harness-new-shell.html',progressVersion,'c45bd96beeaf7a2aea8cb319e5a2d81e65020017ee7708e4c508c07c9880d7d0');
+  apply('public/host-layout-worker.js',progressWorker,'bf7ed1cedae4f476348c71a57a45a7963c877f2d084a94df9cf4d9f1764e11f8');
+ }
+}else if(headerStatusMode){
  if(before.marker!=='2027.01.01.273'||next!=='2027.01.01.274')throw Error('Verify exact previous header status release');
  const apply=path=>{edit(path,s=>headerStatusAsset(s,'hub/'+path));brand.push(path)};
  apply('public/housebot/index.html');

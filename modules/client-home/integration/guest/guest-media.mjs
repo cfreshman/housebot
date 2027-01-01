@@ -56,7 +56,21 @@ export function attachCameraStream(video,client,camera,status){
  })();run.catch(()=>{})
  return {close}
 }
-export function attachMeasuredRoom(container,client,status,{variant='hybrid',viewPreferences=null,onPreview=()=>{},onReady=()=>{},onFrame=()=>{}}={}){
+// Aggregate only actual required room assets, not optional compact preview or estimated stage time.
+// Keep a receipt of verified offsets (not payloads) so retries never count a chunk twice.
+function createMeasuredRoomProgress(report){
+ const key=a=>JSON.stringify([a.key,a.version,a.size,a.chunkBytes]);
+ const usable=a=>!!a&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=250000000&&Number.isSafeInteger(a.chunkBytes)&&a.chunkBytes>0;
+ let targets=new Map(),verified=new Map(),total=null,last=null;
+ const emit=()=>{if(total===null)return;const loaded=[...targets.keys()].reduce((n,k)=>n+(verified.get(k)?.bytes||0),0),percent=Math.min(99,Math.floor(loaded/total*100)),receipt=loaded+':'+total;if(last===receipt)return;last=receipt;report({percent,loadedBytes:loaded,totalBytes:total})};
+ function configure(m){const measured=m.format==='hybrid-ply',first=measured?m.levels?.[0]:null,full=measured&&first?.name!=='full'?m.levels?.slice(1).find(l=>l.name==='full'):null;
+  const assets=measured?[...(first?.assets||[]),...(full?.assets||[])]:[m],complete=!measured||first?.name==='full'||!!full;
+  targets=new Map(assets.filter(usable).map(a=>[key(a),a]));for(const k of verified.keys())if(!targets.has(k))verified.delete(k);
+  const n=[...targets.values()].reduce((sum,a)=>sum+a.size,0);total=complete&&assets.length>0&&assets.every(usable)&&Number.isSafeInteger(n)&&n>0?n:null;emit()}
+ function received(asset,offset,bytes){const k=key(asset);if(!targets.has(k))return;let r=verified.get(k);if(!r){r={offsets:new Set(),bytes:0};verified.set(k,r)}if(r.offsets.has(offset))return;r.offsets.add(offset);r.bytes+=bytes;emit()}
+ return {configure,received}
+}
+export function attachMeasuredRoom(container,client,status,{variant='hybrid',viewPreferences=null,onPreview=()=>{},onReady=()=>{},onFrame=()=>{},onProgress=()=>{}}={}){
  let alive=true,viewer=null,preview=null,unmountPreview=null,unmountNavigation=null,baseIdentity=null,previewStarted=false,retryDelay=1000
  const cancel=new AbortController(),signal=cancel.signal;
  const retryWait=ms=>new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort)},abort=()=>{clean();reject(Error('Room closed'))};if(signal.aborted)return abort();timer=setTimeout(()=>{clean();resolve()},ms);signal.addEventListener('abort',abort,{once:true})});
@@ -66,14 +80,14 @@ export function attachMeasuredRoom(container,client,status,{variant='hybrid',vie
  let userView=initialSavedView;
  const saveView=state=>{if(alive){userView=state;viewPreferences?.save(state)}};
 
- const budget=createRoomRequestBudget(2);const close=()=>{if(!alive)return;alive=false;cancel.abort();budget.close();unmountNavigation?.();unmountNavigation=null;client.close();unmountPreview?.();unmountPreview=null;preview?.dispose();preview=null;viewer?.dispose();viewer=null}
+ const budget=createRoomRequestBudget(2),progress=createMeasuredRoomProgress(onProgress);const close=()=>{if(!alive)return;alive=false;cancel.abort();budget.close();unmountNavigation?.();unmountNavigation=null;client.close();unmountPreview?.();unmountPreview=null;preview?.dispose();preview=null;viewer?.dispose();viewer=null}
  async function download(m,label){
    if(!Number.isSafeInteger(m.size)||m.size<=0||m.size>250000000||!Number.isSafeInteger(m.chunkBytes)||m.chunkBytes<=0)throw Error('Invalid measured-room manifest')
    return orderedRoomDownload({asset:m,workers:2,active:()=>alive,onProgress:(done,size)=>status(label+' '+Math.round(done/size*100)+'%'),request:offset=>budget.run(async()=>{
      if(!alive)throw Error('Cancelled');await waitVisible(signal);
      const chunk=await client.request('room.asset.chunk',{key:m.key,offset,version:m.version}),b=chunk.bytes??decode(chunk.base64);
      if(chunk.key!==m.key||chunk.offset!==offset||chunk.version!==m.version||b.length!==Math.min(m.chunkBytes,m.size-offset)||hex(await crypto.subtle.digest('SHA-256',b))!==chunk.sha256)throw Error('Room asset changed or failed integrity check')
-     return b
+     if(alive)progress.received(m,offset,b.length);return b
    })})
  }
  async function level(l){
@@ -99,6 +113,8 @@ export function attachMeasuredRoom(container,client,status,{variant='hybrid',vie
    const a=compact?.preview;if(preview&&a?.key==='preview.points'&&a.format==='station-display-f32-rgba8-v1'&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=1048576&&a.size%16===0&&a.chunkBytes===65536){try{await pointChunk(a,0);void(async()=>{for(let o=a.chunkBytes;o<a.size&&alive&&preview;o+=a.chunkBytes)try{await pointChunk(a,o)}catch{break}})()}catch(e){if(revoked(e))throw e}}
    }
    const m=await client.request('room.asset.manifest',{variant});if(!alive)return;
+   // A retained renderer may only refine its own exact base manifest. Do not count unrelated replacement bytes.
+   if(!viewer||baseIdentity===sameBase(m))progress.configure(m);
    if(!viewer){showPreview(m);
    const {createRoomSplatViewer}=await import('/housebot/room-viewer.mjs?v=roomfit257');if(!alive)return
    const measured=m.format==='hybrid-ply'
