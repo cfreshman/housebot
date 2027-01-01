@@ -1,13 +1,13 @@
-import {mountKioskSurface} from './surface-mirror.mjs';
+import {mountKioskSurface} from './surface-mirror.mjs?v=29';
 import {validDataPacket,MUSIC_RENDERER,KIOSK_DATA_TYPE} from './kiosk-data-contract.mjs';
 // The encoded surface remains the default and starts normally. A local mode
 // overlays it only after a real local frame, never alters the Guest publisher.
-export function mountHybridKiosk(surface,{client,enabled=()=>true,onStatus=()=>{},beforeReload=()=>{},mountSurface=mountKioskSurface,loadRenderer=()=>import('./kiosk/visualizer.js?v=21').then(m=>m.mountVisualizer),now=()=>performance.now(),retryMs=180,requestWatchdogMs=1500,directReader=null,micOff=()=>false}){
+export function mountHybridKiosk(surface,{client,enabled=()=>true,onStatus=()=>{},beforeReload=()=>{},onControl=()=>{},mountSurface=mountKioskSurface,loadRenderer=()=>import('./kiosk/visualizer.js?v=21').then(m=>m.mountVisualizer),now=()=>performance.now(),retryMs=180,requestWatchdogMs=1500,directReader=null,micOff=()=>false}){
  let stopped=false,renderer=null,displayId=null,epoch=null,sequence=-1,reading=false,timer=null,watchdog=null,framesTimer=null,last=0,mode=null,statusText='',localVisible=false,generation=0;
  const videoLayer=document.createElement('div'),localLayer=document.createElement('div');
  for(const e of [videoLayer,localLayer])e.style.cssText='position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none';
  localLayer.style.visibility='hidden';localLayer.style.backgroundColor='#000';surface.dataset.kioskHybrid='true';surface.replaceChildren(videoLayer,localLayer);
- const stream=mountSurface(videoLayer,{client,enabled,beforeReload,onStatus:s=>{if(!localVisible)onStatus(s)}});
+ const stream=mountSurface(videoLayer,{client,enabled,beforeReload,onControl,onStatus:s=>{if(!localVisible)onStatus(s)}});
  let received=null,lastReport=0,lastFrames=0,lastSample=0,changes=0,hash=null;
  function take(r){received={epoch:r.epoch,sequence:r.sequence,at:now()};renderer.accept(r.data)}
  function onFrame(frames,gl,canvas){

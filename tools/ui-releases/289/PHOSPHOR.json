@@ -1,0 +1,22 @@
+{
+  "package": "@phosphor-icons/core",
+  "version": "2.1.1",
+  "license": "MIT",
+  "integrity": "sha512-v4ARvrip4qBCImOE5rmPUylOEK4iiED9ZyKjcvzuezqMaiRASCHKcRIuvvxL/twvLpkfnEODCOJp5dM4eZilxQ==",
+  "assets": {
+    "cube-fill.svg": "9c681bfc8547fbb142d5df4d69ad923af5c422fea1013e6d69c32cef9ced3de3",
+    "cube.svg": "7c0f13cb492d0dd212e48ab259dabec4627df32d71aa00ce31b3228c0f35112b",
+    "desktop-fill.svg": "aff6ce463c312f9e0d2e3eaeb0e1a5f025b155e454eb44112176e92ad1399300",
+    "desktop.svg": "875a31fd2dc493c6ba9aa5187a91e0364de6704876704e1bf81ef4b7e785ad79",
+    "lock-simple-fill.svg": "54b137caf94b8082e63a2831e5b726bbc9cd32ad40938bf5656ff4d44b442d95",
+    "lock-simple.svg": "b99d3713ac86cb610eb66974d69de2aa1223c4f6387fb1053e3d375e62f5dc1c",
+    "users-three-fill.svg": "aca109558096eca83a60ded74a65b5ab9d341857f0c76f7b89bf93e3bd6df971",
+    "users-three.svg": "0e326e4ef7d1ae16f9988791f68fde7bae513bdc8c06db437cfd55bf13670bcf",
+    "gear-fill.svg": "564f53f72b0bd4371dc14a3d39a3fcf4c5a1a74d285eb56fff465a954f993ec8",
+    "gear.svg": "5c0cb3ba307c72babf78d952d9140c682ff30307fedc7fbb87c9a293c1e2fd64",
+    "house-fill.svg": "4783cdf0ae5f5ec363df6f77167a41642aac42fe8d73251b9a61232ab43f355d",
+    "house.svg": "180e9259e99e23da197b59b19394d006d6a5d33e384cc2b9c8381cb0214a5716",
+    "clock-fill.svg": "4abe98cfc61350de60baf70ce93e85b3a9acbb80e34f9cf19688661aaddbc140",
+    "clock.svg": "b8c6c2899d2b9af48a55ba02ba6d7faf89b757915772dd24f5397f7b0d02aa5c"
+  }
+}

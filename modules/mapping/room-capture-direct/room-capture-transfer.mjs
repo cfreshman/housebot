@@ -19,17 +19,18 @@ function mergeSession(store,id,fields){
 export async function roomLink({newClient,identity,notify,clock}){
  const scope=await digest(te.encode(identity)),db=await dbp()
  let current=null,sendJob=null,saveJob=Promise.resolve(),timer=null,closed=false,network='',lastClock=-Infinity
- let peer=null,retryPeer=0,transport='relay',bytesPerSecond=0,metricT=0,metricB=0
+ let peer=null,retryPeer=0,transport='relay',bytesPerSecond=0,metricT=0,metricB=0,directDiagnostic=null
  function detach(){const old=peer;peer=null;old?.close();transport='relay'}
  async function connect(){
    if(peer?.active||closed||performance.now()<retryPeer)return
    detach();retryPeer=performance.now()+60000
    try{
      const {connectPeer}=await import('./room-capture-peer.mjs')
-     const channel=await connectPeer((action,extra)=>call(action,extra,5))
+     // Reuse the existing ordinary transfer control lane for direct signaling.
+     const channel=await connectPeer((action,extra)=>call(action,extra,0),d=>{directDiagnostic=d;state()})
      if(closed){channel.close();return}
      peer=channel;transport='direct';metricT=performance.now();metricB=current.confirmed;state()
-   }catch{detach();lanes[5]?.close();lanes[5]=null}
+   }catch{detach();state()}
  }
  const lanes=[];let healthy=[0,1,2,3],pending=null,progress=0,fragments=0
  const list=async()=>(await tx(db,'readonly',s=>s.getAll())).filter(x=>x.scope===scope)
@@ -46,7 +47,7 @@ export async function roomLink({newClient,identity,notify,clock}){
    return r
  }
  const reset=()=>{detach();for(const c of lanes.splice(0))c?.close()}
- const state=()=>notify(current&&{...current,network,progress,fragments,transport,bytesPerSecond})
+ const state=()=>notify(current&&{...current,network,progress,fragments,transport,bytesPerSecond,directDiagnostic})
  const put=async()=>{await tx(db,'readwrite',s=>s.put(current,current.id))}
  const enqueue=(obj,blob=new Blob())=>{
    saveJob=saveJob.then(async()=>{
@@ -116,7 +117,7 @@ export async function roomLink({newClient,identity,notify,clock}){
        if(peer?.active){
          try{ack=await peer.send(packet)}
          catch{
-           detach();retryPeer=performance.now()+30000
+           directDiagnostic={state:'direct-failed',stage:'packet-confirmation'};detach();retryPeer=performance.now()+30000
            if(closed)return
            ack=await call('begin',{mime:s.mime})
            if(ack.next===seq)ack=await send(packet)

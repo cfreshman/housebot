@@ -35,7 +35,7 @@ export function createBrowserLiveKitCameraProducer({baseProducer,loadSdk,workerF
    displaySelected=c.displayAvailable===true&&c.serverLease===true;
    selected=c.available===true&&c.mode==='paired-livekit-plus-jpeg'&&c.serverLease===true;
    legacyDisplay=selected&&c.displayAvailable===undefined;if(displaySelected)ensureDisplay();if(selected)void start();
-   return selected||displaySelected?'supported':'unsupported';
+   return selected?'supported':'unsupported'; // Display-only does not replace native capture.
   }catch{retryCapabilities();return 'retry'}finally{capabilityBusy=false}
  }
  async function check(a){

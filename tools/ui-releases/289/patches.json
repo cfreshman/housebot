@@ -1,0 +1,503 @@
+{
+  "hub": [
+    {
+      "target": "public/app.mjs",
+      "before": "9b9dce0c548f84c7036d726042b4d8b866a29d17b173b177e3bf040f582ae3e9",
+      "after": "3efa6f111164a5882de35924ab2cff34efa5ee6d8b32434f9d7ec3664f38a30f",
+      "edits": [
+        {
+          "at": 2709,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "shell.html",
+      "before": "a037e2f63fdebc9147770c876584e24aa5ee0295385ba537489ea94a7fd91ede",
+      "after": "a402778d2788c706dc4c1f67875960990546ec948043e89456eaeb7b9f496cfc",
+      "edits": [
+        {
+          "at": 854,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/worker.js",
+      "before": "1cf8e953bc11ee00e4ffa3a59a991607543629d27c952b90c1dad97523976d01",
+      "after": "d55eda1a6820999472e9a866ced739c241cbd7955abb87acfa74086c900313c7",
+      "edits": [
+        {
+          "at": 4799,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/release.json",
+      "before": "b9e7273d5417e11c2e816907b56726cb77b82242e96c776d3f6c955e36dba916",
+      "after": "8887aaf7cbfe5b175804946680f75b92864b3a771d247e8cddf79b8319a078ae",
+      "edits": [
+        {
+          "at": 25,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/harness-new-shell.html",
+      "before": "412acb2d8c06f6b7c2bf1c6efe6fe3ec9c07dfcb5cf482e2a377bf12c33f8b38",
+      "after": "bf6445e3cc122acad4e76ac22d6492e45d1439f87f95c635e03e7189a53386d0",
+      "edits": [
+        {
+          "at": 878,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/harness-app.mjs",
+      "before": "4f341e2efa1b21e3e1698607071ceed475bc75aa15111a24e1539a9b85477e94",
+      "after": "259b166e099f9ee50ddd2afb7974cc3eae1a8c3b1fdf618ce1cdce3269fb4940",
+      "edits": [
+        {
+          "at": 2754,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/index.html",
+      "before": "d66d764be39eca1463a68cabfb583ef4879f515ffa1373a8846d49849803fc7b",
+      "after": "cff3ea64c07dd8a5f22b47ba7b2d79971f09c739aee3e93fc63d2373c47cee77",
+      "edits": [
+        {
+          "at": 1682,
+          "remove": 1,
+          "insert": "9"
+        },
+        {
+          "at": 1809,
+          "remove": 0,
+          "insert": "?v=2027.01.01.289"
+        },
+        {
+          "at": 3040,
+          "remove": 0,
+          "insert": "g data-nav-icon=\"outline\"><"
+        },
+        {
+          "at": 3065,
+          "remove": 0,
+          "insert": "\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#gear-fill"
+        },
+        {
+          "at": 5544,
+          "remove": 0,
+          "insert": "e\"><g data-nav-icon=\"outlin"
+        },
+        {
+          "at": 5668,
+          "remove": 0,
+          "insert": "g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#house-fill\" width=\"24\" height=\"24\"/></"
+        },
+        {
+          "at": 5716,
+          "remove": 0,
+          "insert": "g data-nav-icon=\"outline\"><"
+        },
+        {
+          "at": 5741,
+          "remove": 0,
+          "insert": "\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#cube-fill"
+        },
+        {
+          "at": 5797,
+          "remove": 0,
+          "insert": "g data-nav-icon=\"outline\"><"
+        },
+        {
+          "at": 5825,
+          "remove": 0,
+          "insert": "\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#desktop-fill"
+        },
+        {
+          "at": 5919,
+          "remove": 0,
+          "insert": "e\"><g data-nav-icon=\"outlin"
+        },
+        {
+          "at": 6107,
+          "remove": 0,
+          "insert": "g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#clock-fill\" width=\"24\" height=\"24\"/></"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/root.html",
+      "before": "789feb10c3100ea1d1dd469fef3385406e4158af69467a85496f314399d71245",
+      "after": "438731535bd69a8013805bb8e7f600966c1f2f43786d2d27033085caaaaeb25f",
+      "edits": [
+        {
+          "at": 1764,
+          "remove": 1,
+          "insert": "9"
+        },
+        {
+          "at": 1891,
+          "remove": 0,
+          "insert": "?v=2027.01.01.289"
+        },
+        {
+          "at": 3122,
+          "remove": 0,
+          "insert": "g data-nav-icon=\"outline\"><"
+        },
+        {
+          "at": 3147,
+          "remove": 0,
+          "insert": "\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#gear-fill"
+        },
+        {
+          "at": 5634,
+          "remove": 0,
+          "insert": "e\"><g data-nav-icon=\"outlin"
+        },
+        {
+          "at": 5758,
+          "remove": 0,
+          "insert": "g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#house-fill\" width=\"24\" height=\"24\"/></"
+        },
+        {
+          "at": 5806,
+          "remove": 0,
+          "insert": "g data-nav-icon=\"outline\"><"
+        },
+        {
+          "at": 5831,
+          "remove": 0,
+          "insert": "\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#cube-fill"
+        },
+        {
+          "at": 5887,
+          "remove": 0,
+          "insert": "g data-nav-icon=\"outline\"><"
+        },
+        {
+          "at": 5915,
+          "remove": 0,
+          "insert": "\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#desktop-fill"
+        },
+        {
+          "at": 6009,
+          "remove": 0,
+          "insert": "e\"><g data-nav-icon=\"outlin"
+        },
+        {
+          "at": 6197,
+          "remove": 0,
+          "insert": "g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.289#clock-fill\" width=\"24\" height=\"24\"/></"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/app.mjs",
+      "before": "a15d5a9f8071ee3ca9ff2370911cce0462fbf3cbc97ab8de06331a562e8e38fd",
+      "after": "2f96739ce869bb0211e9caa2800888c68863456325a29ea22f666fd719ac1f23",
+      "edits": [
+        {
+          "at": 120,
+          "remove": 0,
+          "insert": "import {mountSensorAppControls} from './owner-sensor-app-settings.mjs';\n"
+        },
+        {
+          "at": 15228,
+          "remove": 0,
+          "insert": "    mountSensorAppControls(entry,h,{request,onChange:()=>{signature='';void refreshNames()}})\n"
+        },
+        {
+          "at": 23433,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/root-app.mjs",
+      "before": "ccf8b588545cb60f198723b68a52334568db41bc8e1c5ea2a90bb7e666b929ae",
+      "after": "8f186b4b46978e4202f7efa9cd12babd72666dd8f7e5d0c2204f2260f7d906fc",
+      "edits": [
+        {
+          "at": 120,
+          "remove": 0,
+          "insert": "import {mountSensorAppControls} from './owner-sensor-app-settings.mjs';\n"
+        },
+        {
+          "at": 15238,
+          "remove": 0,
+          "insert": "    mountSensorAppControls(entry,h,{request,onChange:()=>{signature='';void refreshNames()}})\n"
+        },
+        {
+          "at": 23443,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/host-layout-worker.js",
+      "before": "2c30f367ba9df99a601925290b002210aba380410f100ea5385dee39f8775003",
+      "after": "c9e91eefb3b7a8ff34b15b0100fbbf65b1c8f0b60f9809492a657f450059ea3a",
+      "edits": [
+        {
+          "at": 4893,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/sensor/index.html",
+      "before": "b577b0fe01f20178639d965bf40a13c1e4b88ec73a18266c0679b9072665a8fb",
+      "after": "ce73a0a2bd2ed374d39457b780c81031d154651e91737eb48f063671b8456c11",
+      "source": "modules/client-home/sensor/index.html"
+    },
+    {
+      "target": "public/housebot/sensor/app.mjs",
+      "before": "66dcb0e5475c0dde0085baf5f43a50237f7a734d4e3004a77cd33acfd6c9e460",
+      "after": "3c7c02c1a50d6c1e04e76f1124969774097582101cbb19afce2152ecaedd449d",
+      "source": "modules/client-home/sensor/app.mjs"
+    },
+    {
+      "target": "public/housebot/sensor/sensors.mjs",
+      "before": "1ccd75d865837f74c83c8a145528d2f32ad40f44cbb7b2be62b37ea0b987c216",
+      "after": "18078f3b4a0c6491961e3eef63f7a8248481e2e6f4395e4bf58a2996a1f9f6bb",
+      "source": "modules/client-home/sensor/sensors.mjs"
+    },
+    {
+      "target": "public/housebot/sensor/hybrid-kiosk-mirror.mjs",
+      "before": "236091b543bc5d0a16bcdad36f3e9ae922e895100c562a1f917b6ef36d03727d",
+      "after": "38d4eb87f7bc58d1a55fbc28193063b9b926f6c4431b222712a1766ce770b59f",
+      "source": "modules/client-home/integration/sensor/hybrid-kiosk-mirror.mjs"
+    },
+    {
+      "target": "public/housebot/sensor/surface-mirror.mjs",
+      "before": "8e682c74b03d1548def84e6618d271aafa0e914212e5e087e1e664f93937a78a",
+      "after": "7e9bc83861c06a4751cb8e63ecd33ab3550513a2e983932221c0a3ccfbbfd180",
+      "source": "modules/client-home/sensor/surface-mirror.mjs"
+    },
+    {
+      "target": "public/housebot/sensor/sensor-app-settings.mjs",
+      "before": null,
+      "after": "a0bfd716737c41c6dc5cd6feee0befc140944f55e30f744b1a8c75714eece693",
+      "source": "modules/client-home/sensor/sensor-app-settings.mjs"
+    },
+    {
+      "target": "public/housebot/sensor/sensor-browser-livekit-producer.candidate.mjs",
+      "before": "f301c9d470e88d8a320da65e8df301f88a8643a3d50b411fc6f3a5f972b93aba",
+      "after": "86ec8766137023738d7fde5637f4110458ef167cfa040eea17a09ed286b50303",
+      "source": "modules/client-home/integration/sensor/sensor-browser-livekit-producer.candidate.mjs"
+    },
+    {
+      "target": "public/housebot/sensor/worker.js",
+      "before": "98b77be8b4a0a61ccba96614f719cf08dbcd0b110310285d20d32ae9f8e422a7",
+      "after": "c0c04d9dc88aa91f70240df982b8dce0467ebefe7552f6552e227a54de45b9f5",
+      "source": "modules/client-home/sensor/worker.js"
+    },
+    {
+      "target": "public/housebot/owner-sensor-app-settings.mjs",
+      "before": null,
+      "after": "8dad352a560e25da3f5f71da3d0ccbe6fb15d1832d9c88bff701fa053c809a47",
+      "source": "modules/client-home/integration/sensor/owner-sensor-app-settings.mjs"
+    },
+    {
+      "target": "public/housebot-brand.css",
+      "before": "20c7e93a036a334db1733b978b2b71c131bc42f6de2039a677f690c31c19508d",
+      "after": "35b235bc7725073f7ad4ac96058ffcc1dafdbbd12cb7fb6e99115807f0ce3a87",
+      "edits": [
+        {
+          "at": 54014,
+          "remove": 0,
+          "insert": "\n/* Housebot paired and guest navigation: retain one SVG footprint, swap only its selected icon variant. */\n:is(#shell.hb-home #views>nav button,#shell.hb-home #ownerSettings,#actions button) [data-nav-icon=\"filled\"]{display:none}\n:is(#shell.hb-home #views>nav button,#shell.hb-home #ownerSettings,#actions button)[aria-current=\"page\"] [data-nav-icon=\"outline\"]{display:none}\n:is(#shell.hb-home #views>nav button,#shell.hb-home #ownerSettings,#actions button)[aria-current=\"page\"] [data-nav-icon=\"filled\"]{display:inline}\n"
+        }
+      ]
+    },
+    {
+      "target": "public/icons.svg",
+      "before": "1ec957c41ce4fc54feb08250a36dfc2100667fb18d142372ff27f7bdd3f98b3b",
+      "after": "681baa22104edae77961492f3de64a0b3f11af844c68fc17d811f8dca24fb2fa",
+      "edits": [
+        {
+          "at": 32858,
+          "remove": 0,
+          "insert": "<!-- Phosphor Icons core 2.1.1 MIT, see existing phosphor-LICENSE.txt -->\n<symbol id=\"cube-fill\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M223.68,66.15,135.68,18a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,120,47.65,76,128,32l80.35,44Zm8,99.64V133.83l80-43.78v85.76Z\"/></symbol>\n<symbol id=\"desktop-fill\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24h72v16H96a8,8,0,0,0,0,16h64a8,8,0,0,0,0-16H136V200h72a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm0,144H48a8,8,0,0,1-8-8V160H216v16A8,8,0,0,1,208,184Z\"/></symbol>\n<symbol id=\"lock-simple-fill\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96Z\"/></symbol>\n<symbol id=\"users-three-fill\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M64.12,147.8a4,4,0,0,1-4,4.2H16a8,8,0,0,1-7.8-6.17,8.35,8.35,0,0,1,1.62-6.93A67.79,67.79,0,0,1,37,117.51a40,40,0,1,1,66.46-35.8,3.94,3.94,0,0,1-2.27,4.18A64.08,64.08,0,0,0,64,144C64,145.28,64,146.54,64.12,147.8Zm182-8.91A67.76,67.76,0,0,0,219,117.51a40,40,0,1,0-66.46-35.8,3.94,3.94,0,0,0,2.27,4.18A64.08,64.08,0,0,1,192,144c0,1.28,0,2.54-.12,3.8a4,4,0,0,0,4,4.2H240a8,8,0,0,0,7.8-6.17A8.33,8.33,0,0,0,246.17,138.89Zm-89,43.18a48,48,0,1,0-58.37,0A72.13,72.13,0,0,0,65.07,212,8,8,0,0,0,72,224H184a8,8,0,0,0,6.93-12A72.15,72.15,0,0,0,157.19,182.07Z\"/></symbol>\n<symbol id=\"gear-fill\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z\"/></symbol>\n<symbol id=\"house-fill\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M224,120v96a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V164a4,4,0,0,0-4-4H108a4,4,0,0,0-4,4v52a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V120a16,16,0,0,1,4.69-11.31l80-80a16,16,0,0,1,22.62,0l80,80A16,16,0,0,1,224,120Z\"/></symbol>\n<symbol id=\"clock-fill\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm56,112H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48a8,8,0,0,1,0,16Z\"/></symbol>\n"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/room-capture-289.mjs",
+      "before": null,
+      "after": "5ee5b0ca661a0c08b0e587f4670e1f5b0d0237703432334b86a68c92a211ddf7",
+      "input": "public/housebot/room-capture-288.mjs",
+      "inputSha": "ed93562c695a1647ebef4439a4d739cd10d93df9bcae74b284b9efdda202ddaa",
+      "edits": [
+        {
+          "at": 50,
+          "remove": 1,
+          "insert": "9"
+        },
+        {
+          "at": 1878,
+          "remove": 0,
+          "insert": "),(max-height:600px) and (pointer:coarse"
+        },
+        {
+          "at": 3509,
+          "remove": 0,
+          "insert": " @media(max-width:600px),(max-height:600px) and (pointer:coarse){\n  dialog[open]:has(#preview.live){display:flex;flex-direction:column;overflow:hidden}\n  dialog:has(#preview.live) header{flex:none}\n  dialog:has(#preview.live) #preview.live{flex:1 1 0;min-height:0;height:auto;max-height:none}\n  dialog:has(#preview.live) main{flex:0 0 auto;min-height:0;max-height:50%;overflow:auto;overscroll-behavior:contain;padding:var(--capture-gutter)}\n  dialog:has(#preview.live) main:has(#discard:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--capture-gutter);align-content:start}\n  dialog:has(#preview.live) main:has(#discard:not([hidden]))>*{grid-column:1/-1}\n  dialog:has(#preview.live) main:has(#discard:not([hidden])) #action{grid-column:1;margin-top:var(--capture-gutter)}\n  dialog:has(#preview.live) main:has(#discard:not([hidden])) #discard{grid-column:2;margin-top:var(--capture-gutter)!important;min-height:48px!important}\n }\n @media(max-height:600px) and (orientation:landscape) and (pointer:coarse){\n  dialog[open]:has(#preview.live){display:grid;grid-template-columns:minmax(0,1fr) minmax(min(220px,40%),.55fr);grid-template-rows:auto minmax(0,1fr);gap:var(--capture-gutter)}\n  dialog:has(#preview.live) header{grid-column:1/-1;margin-bottom:0}\n  dialog:has(#preview.live) #preview.live{margin-bottom:0}\n  dialog:has(#preview.live) main{max-height:none;overflow:auto}\n }\n"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/room-capture-transfer-289.mjs",
+      "before": null,
+      "after": "a4873233aa5664ca368d5e5045dbe379e6d7f449a15adfdd21335509979ca6da",
+      "input": "public/housebot/room-capture-transfer-288.mjs",
+      "inputSha": "13c3492030209ba7d9c6b0cc8758a9339dfbec71396d8899c4171c867e9bf0c7",
+      "edits": [
+        {
+          "at": 1311,
+          "remove": 0,
+          "insert": ",directDiagnostic=null"
+        },
+        {
+          "at": 1590,
+          "remove": 0,
+          "insert": "-289"
+        },
+        {
+          "at": 1596,
+          "remove": 0,
+          "insert": "\n     // Reuse the already-authenticated ordinary owner request: a new lane is unnecessary for signaling."
+        },
+        {
+          "at": 1668,
+          "remove": 1,
+          "insert": "0"
+        },
+        {
+          "at": 1670,
+          "remove": 0,
+          "insert": ",d=>{directDiagnostic=d;state()}"
+        },
+        {
+          "at": 1828,
+          "remove": 1,
+          "insert": "st"
+        },
+        {
+          "at": 1830,
+          "remove": 12,
+          "insert": "t"
+        },
+        {
+          "at": 1845,
+          "remove": 14,
+          "insert": ""
+        },
+        {
+          "at": 3191,
+          "remove": 0,
+          "insert": ",directDiagnostic"
+        },
+        {
+          "at": 6912,
+          "remove": 0,
+          "insert": "directDiagnostic={state:'direct-failed',stage:'packet-confirmation'};"
+        }
+      ]
+    },
+    {
+      "target": "public/housebot/room-capture-peer-289.mjs",
+      "before": null,
+      "after": "aada2009418bdf439b6f209efab6ef528fff07ab89fe73f4e3664ccea5733c36",
+      "source": "modules/mapping/room-capture-direct/room-capture-peer.mjs"
+    }
+  ],
+  "guest": [
+    {
+      "target": "index.html",
+      "before": "fcd75d030e018f807361a60b088331fd77a97ccf38ffb15160dec8dc0cbf817a",
+      "after": "f15c879ea43fafa7ede32447cebff75deb9eff6447bea8ee8a5b0a2bb0127b82",
+      "edits": [
+        {
+          "at": 1771,
+          "remove": 2,
+          "insert": "89"
+        },
+        {
+          "at": 3853,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "new-host-index.html",
+      "before": "c60a44901b77061a9f411edb7080ec1f2b3fb0226f0a67d24bb75e178669f8ec",
+      "after": "96f482b42a600ab898be29ba20fffa42fe5a8ebecfe1a90001dedf003f58a292",
+      "edits": [
+        {
+          "at": 1772,
+          "remove": 2,
+          "insert": "89"
+        },
+        {
+          "at": 3877,
+          "remove": 1,
+          "insert": "9"
+        }
+      ]
+    },
+    {
+      "target": "guest.mjs",
+      "before": "bde5a81f71a988f74adab82048595cc2432297c36caa76f34a58f84b655b7bb1",
+      "after": "566ca982eb8f8e8b374fcb748e06dccb6f470704066a32190475f43257aa579c",
+      "edits": [
+        {
+          "at": 27830,
+          "remove": 0,
+          "insert": ",s=icon(ic);s.firstElementChild.setAttribute('data-nav-icon','outline');s.append(svgNode('use',{'data-nav-icon':'filled',href:'/icons.svg?v=2027.01.01.289#'+ic+'-fill'}))"
+        },
+        {
+          "at": 27840,
+          "remove": 8,
+          "insert": "s"
+        }
+      ]
+    },
+    {
+      "target": "new-host-guest.mjs",
+      "before": "d950b3ca39e5710bc3eb7623b1c1c59fe047e94fbb65c15027ea10b254fe36f2",
+      "after": "bb37d117e15af3ebc470a05416f492ff09cffe5b799f2d831fc0a1cdda21c44c",
+      "edits": [
+        {
+          "at": 27846,
+          "remove": 0,
+          "insert": ",s=icon(ic);s.firstElementChild.setAttribute('data-nav-icon','outline');s.append(svgNode('use',{'data-nav-icon':'filled',href:'/icons.svg?v=2027.01.01.289#'+ic+'-fill'}))"
+        },
+        {
+          "at": 27856,
+          "remove": 8,
+          "insert": "s"
+        }
+      ]
+    }
+  ]
+}

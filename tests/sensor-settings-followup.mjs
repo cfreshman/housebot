@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';import {fileURLToPath} from 'node:url';import {join} from 'node:path';
+import {exactPatch} from '../tools/sensor-settings-followup.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url)),sha=b=>createHash('sha256').update(b).digest('hex');
+assert.equal(exactPatch(Buffer.from('a·b'),[{at:1,remove:2,insert:'–'}]).toString('utf8'),'a–b');
+assert.throws(()=>exactPatch(Buffer.from('abc'),[{at:4,remove:1,insert:'x'}]));
+const p=JSON.parse(readFileSync(join(root,'tools/ui-releases/289/patches.json'),'utf8'));assert.equal(p.hub.length,25);assert.equal(p.guest.length,4);
+for(const q of p.hub.filter(x=>x.source))assert.equal(sha(readFileSync(join(root,q.source))),q.after,q.source);
+const owner=readFileSync(join(root,'modules/client-home/integration/sensor/owner-sensor-app-settings.mjs'),'utf8');assert.equal(owner.split('·').length,3);assert.ok(!owner.includes('\u00c2')&&!owner.includes('\ufffd'));
+const index=JSON.parse(readFileSync(join(root,'modules/browser.json'),'utf8')),worker=readFileSync(join(root,index['public/housebot/sensor/worker.js'].file),'utf8');assert.ok(worker.includes("VERSION='29'")&&worker.includes('housebot-portable-sensor-v29')&&worker.includes('app.mjs?v=29')&&worker.includes('sensors.mjs?v=29'));
+const paths=[...worker.matchAll(/['"](\/(?:housebot\/sensor\/)?[^'"]+?\.(?:mjs|js|css|frag|vert)(?:\?v=\d+)?)['"]/g)].map(m=>'public'+m[1].split('?')[0]);const layout=JSON.parse(readFileSync(join(root,'modules/layout.json'),'utf8'));for(const n of new Set(paths))assert.ok(index[n]||layout['T/messages/site/'+n],n);
+console.log(JSON.stringify({passed:true,exactBytePatch:true,sourceAssets:p.hub.filter(x=>x.source).length,sensorCachePaths:new Set(paths).size,actualUtf8Separators:true}));

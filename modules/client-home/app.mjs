@@ -1,5 +1,6 @@
 import {get} from '/store.mjs'
 import {installShell,initialView,rememberView} from './pwa-shell.mjs'
+import {mountSensorDevices} from './owner-sensor-devices.mjs'
 import {mountIpad} from './ipad-mode.mjs'
 installShell()
 
@@ -128,7 +129,7 @@ async function load(selected=view,refresh=false){
   else if(selected==='hooks'){const h=await request('stats',statsInput('hooks'));root.append(panel('Subscriptions',...(h.subscriptions||[]).map(s=>row(s.eventType,s.enabled?'Enabled':'Disabled')),node('p','Current configured hooks; no event actions are sent by this view.','muted')),panel('Delivery',metric('Outbox records',h.outbox?.length),row('Dispatch mode',h.dispatchMode)))}
 
   else if(selected==='ipad'){mediaViews.push(mountIpad(root,{select}))}
-  else if(selected==='settings'){for(const [id,label] of [['world','World'],['hooks','Hooks'],['research','Research'],['ipad','Enter iPad mode']]){const b=node('button',label,'settings-row');b.onclick=()=>select(id);root.append(b)}}
+  else if(selected==='settings'){mediaViews.push(mountSensorDevices(root,{request,active:()=>view==='settings'}));for(const [id,label] of [['world','World'],['hooks','Hooks'],['research','Research'],['ipad','Enter iPad mode']]){const b=node('button',label,'settings-row');b.onclick=()=>select(id);root.append(b)}}
   else if(selected==='research'){const r=await room(),a=await request('agent.catalog');root.append(panel('Perception evidence',row('Availability',r.available?'Available':'Unavailable'),row('Calibration',r.calibration?.state),row('Reflections',r.brain?.cycleCount)),panel('Shared agent capabilities',...(a.tools||[]).map(t=>row(typeof t==='string'?t:t.name,t.description??'Shared tool')),node('p','Shared Turtle Hares tools.','muted')))}
 
   pane.mounted=true;notice(selected,selected==='room'?'Live':'Updated '+new Date().toLocaleTimeString());if(view===selected&&pane.scroll>0)requestAnimationFrame(()=>{if(view===selected)page.scrollTop=pane.scroll})

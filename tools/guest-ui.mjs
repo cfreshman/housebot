@@ -43,6 +43,13 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--sensor-settings-followup')){
+ if(version!=='2027.01.01.289')throw Error('Verify exact 289 guest icon generation');
+ const {sensorSettingsAsset}=await import('./sensor-settings-followup.mjs');
+ const rows=JSON.parse(readFileSync(new URL('./ui-releases/289/patches.json',import.meta.url),'utf8')).guest;
+ mkdirSync(resolve(to));const receipts=[];for(const row of rows){const data=sensorSettingsAsset(fileURLToPath(new URL('../',import.meta.url)),resolve(from),row);writeFileSync(join(to,row.target),data,{flag:'wx'});receipts.push({path:row.target,before:row.before,after:hash(data)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest 289 filled tab icons');process.exit(0)
+}
 if(process.argv.includes('--acoustic-capture-followup')){
  if(version!=='2027.01.01.286')throw Error('Verify actual 286 guest generation');
  const expected={"index.html": "d7ea9515fa79e9b6a1ac2b3725d5a97b76a389c6c007b8c6b9fc49bce938224c", "new-host-index.html": "a869e415a856b3f075b059f36cb35bfd9dab36f41a64828a0985aa8d60a3c1d0"},after={"index.html": "fcd75d030e018f807361a60b088331fd77a97ccf38ffb15160dec8dc0cbf817a", "new-host-index.html": "c60a44901b77061a9f411edb7080ec1f2b3fb0226f0a67d24bb75e178669f8ec"};

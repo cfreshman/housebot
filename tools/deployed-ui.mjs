@@ -40,6 +40,7 @@ import {stationPaceVisual as stationSummaryVisual} from './station-summary-visua
 import {colorApp,colorVersion,colorHTML,colorWorker,colorPlayer,colorCSS,colorSummary} from './housebot-home-pace-color-followup.mjs'
 import {solarEntry,ownerEntry,captureLauncher,solarSource,capture285} from './housebot-sun-capture-followup.mjs'
 import {captureVersion,appVersion,solar286Entry,solar286,workerVersion} from './housebot-acoustic-capture-followup.mjs'
+import {applySensorSettings} from './sensor-settings-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -95,8 +96,9 @@ const homePaceColorMode=process.argv.includes('--home-pace-color-followup')
 const sunCaptureMode=process.argv.includes('--housebot-sun-capture-followup')
 const acousticCaptureMode=process.argv.includes('--acoustic-capture-followup')
 const partialCaptureMode=process.argv.includes('--partial-capture-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const sensorSettingsMode=process.argv.includes('--sensor-settings-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode||sensorSettingsMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode||sensorSettingsMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -138,7 +140,10 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(partialCaptureMode){
+if(sensorSettingsMode){
+ if(before.marker!=='2027.01.01.288'||next!=='2027.01.01.289')throw Error('Verify exact prior 289 sensor settings source');
+ applySensorSettings(root,base,site,brand)
+}else if(partialCaptureMode){
  if(before.marker!=='2027.01.01.287'||next!=='2027.01.01.288')throw Error('Verify exact previous partial capture release');
  const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
  const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};

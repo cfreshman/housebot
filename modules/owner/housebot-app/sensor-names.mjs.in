@@ -7,10 +7,16 @@ export const hostId=viewer=>'sensor-'+digest(viewer,'device')
 const types=['camera','microphone','display','speaker']
 const bucket=kind=>kind+'s'
 const read=async path=>JSON.parse(await readFile(path,'utf8'))
+const optional=async path=>{try{return await read(path)}catch(e){if(e.code==='ENOENT')return null;throw e}}
+const appKeys=['keepAwake','kiosk'];const wakeStates=['held','hidden','released','unsupported','unavailable','not-requested'];
+const settings=host=>{const v=host?.appSettings;return {revision:Number.isSafeInteger(v?.revision)&&v.revision>=0?v.revision:0,keepAwake:typeof v?.keepAwake==='boolean'?v.keepAwake:null,kiosk:typeof v?.kiosk==='boolean'?v.kiosk:null,actual:v?.actual??null}};
+function exactPatch(value){if(!value||typeof value!=='object'||Array.isArray(value)||!Object.keys(value).length||Object.keys(value).some(k=>!appKeys.includes(k)||typeof value[k]!=='boolean'))throw Error('Invalid sensor app settings');return value}
+function updateSettings(host,patch){const v=settings(host);const changed=Object.keys(patch).some(k=>v[k]!==patch[k]);host.appSettings={...v,...patch,revision:v.revision+(changed?1:0)};return host.appSettings}
+function observation(value){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['revision','keepAwake','kiosk','wakeState'].includes(k))||!Number.isSafeInteger(value.revision)||value.revision<0||typeof value.keepAwake!=='boolean'||typeof value.kiosk!=='boolean'||!wakeStates.includes(value.wakeState))throw Error('Invalid sensor app receipt');return {revision:value.revision,keepAwake:value.keepAwake,kiosk:value.kiosk,wakeState:value.wakeState,observedAt:Date.now()}}
 const label=x=>x?.label||null
 const allowed=(kind,key)=>typeof key==='string'&&types.includes(kind)&&(kind==='display'?key==='display-main':key.startsWith(kind+'-')&&/^[a-z][a-z0-9-]{0,31}$/.test(key))
 export function profileStore({state,authority,owner}){
- const file=join(state,'sensor-display-profiles.json')
+ const file=join(state,'sensor-display-profiles.json'),reloadFile=join(state,'browser-device-reload-command.json'),reloadReceipt=join(state,'browser-device-reload-receipt.json')
  let jobs=Promise.resolve()
  function serial(fn){const p=jobs.then(fn);jobs=p.catch(()=>{});return p}
  async function load(){
@@ -41,6 +47,8 @@ export function profileStore({state,authority,owner}){
   }
   return h
  }
+ function displayFor(x,h,regs){if(typeof h!=='string'||!/^sensor-[a-f0-9]{24}$/.test(h)||!x.hosts?.[h])throw Error('Unknown paired sensor');const displays=regs.filter(r=>r.kind==='display'&&r.key==='display-main'&&x.displays?.[r.id]?.hostId===h&&!x.displays[r.id].hidden);if(displays.length!==1)throw Error('Sensor display not registered');return displays[0].id}
+ async function requestReload(id,valid){const old=await optional(reloadFile),receipt=await optional(reloadReceipt),now=Date.now();if(old&&Number.isFinite(old.createdAt)&&now-old.createdAt<=120000&&now>=old.createdAt-1000&&!(receipt?.requestId===old.requestId&&receipt.phase==='reconnected')){if(old.sourceId===id)return {state:'pending'};throw Error('Another sensor reload is already pending')}const value={sourceId:id,requestId:randomUUID(),createdAt:now},tmp=reloadFile+'.'+value.requestId+'.tmp';try{await writeFile(tmp,JSON.stringify(value),{flag:'wx',mode:0o600});if(JSON.stringify(old)!==JSON.stringify(await optional(reloadFile))||!await valid())throw Error('Reload request changed');await rename(tmp,reloadFile);return {state:'pending'}}finally{await unlink(tmp).catch(()=>{})}}
  function setLabel(t,id,value){
   if(typeof value!=='string'||/[\x00-\x1f\x7f]/.test(value))throw Error('Invalid name')
   if(value.trim())t[id].label=value.trim()
@@ -74,7 +82,10 @@ export function profileStore({state,authority,owner}){
    if(!await valid('housebot-app'))throw Error('Owner required')
    const v=await inventory();if(!await valid('housebot-app'))throw Error('Owner unavailable');return v
   }
-  if(!['sensor.names.read','sensor.names.set'].includes(op)||!await valid('housebot-sensor'))throw Error('This sensor only')
+  if(['sensor.names.settings.set','sensor.names.settings.reload'].includes(op)){
+   if(!await valid('housebot-app'))throw Error('Owner required');return serial(async()=>{const regs=await registered(),old=await load(),x=structuredClone(old),h=input.hostId,id=displayFor(x,h,regs);if(op==='sensor.names.settings.reload'){if(Object.keys(input).some(k=>k!=='hostId'))throw Error('Invalid sensor reload');return requestReload(id,()=>valid('housebot-app'))}if(Object.keys(input).some(k=>!['hostId','patch'].includes(k)))throw Error('Invalid sensor app settings');const value=updateSettings(x.hosts[h],exactPatch(input.patch));await save(old,x,()=>valid('housebot-app'));return value})
+  }
+  if(!['sensor.names.read','sensor.names.set','sensor.names.settings.local'].includes(op)||!await valid('housebot-sensor'))throw Error('This sensor only')
   return serial(async()=>{
    const regs=await registered(),old=await load(),x=structuredClone(old),mine=owned(viewer,regs),h=bind(x,viewer,regs)
    const inputs=new Map(mine.map(r=>[r.key,r]))
@@ -87,6 +98,8 @@ export function profileStore({state,authority,owner}){
     if(t[id]?.hostId&&t[id].hostId!==h)throw Error('Wrong device')
     t[id]={...t[id],hostId:h}
    }
+   if(op==='sensor.names.settings.local'){if(Object.keys(input).some(k=>!['expectedRevision','patch'].includes(k))||input.expectedRevision!==settings(x.hosts[h]).revision)throw Error('Sensor settings changed; reconnect');updateSettings(x.hosts[h],exactPatch(input.patch))}
+   if(op==='sensor.names.read'&&input.appSettings!==undefined){const obs=observation(input.appSettings),v=settings(x.hosts[h]),seed={};for(const k of appKeys)if(v[k]===null)seed[k]=obs[k];if(Object.keys(seed).length)updateSettings(x.hosts[h],seed);if(obs.revision>settings(x.hosts[h]).revision)throw Error('Unexpected sensor settings revision');x.hosts[h].appSettings={...settings(x.hosts[h]),actual:obs}}
    if(op==='sensor.names.set'){
     if(input.kind==='host'&&input.id===h)setLabel(x.hosts,h,input.label)
     else{
@@ -97,10 +110,11 @@ export function profileStore({state,authority,owner}){
    }
    if(!await valid('housebot-sensor'))throw Error('Sensor changed')
    await save(old,x,()=>valid('housebot-sensor'))
-   return {id:h,label:label(x.hosts[h]),endpoints:[...inputs.values()].map(({id,kind,key,status})=>({id,kind,key,status,label:label(x[bucket(kind)]?.[id])}))}
+   if(op==='sensor.names.settings.local')return settings(x.hosts[h]);
+   return {id:h,label:label(x.hosts[h]),appSettings:settings(x.hosts[h]),endpoints:[...inputs.values()].map(({id,kind,key,status})=>({id,kind,key,status,label:label(x[bucket(kind)]?.[id])}))}
   })
  }
- async function inventory(){return publicDevices(await load(),await registered())}
+ async function inventory(){const x=await load(),regs=await registered(),result=publicDevices(x,regs),cmd=await optional(reloadFile),ack=await optional(reloadReceipt);for(const h of result.hosts){const id=h.endpoints.find(e=>e.kind==='display')?.id;if(id&&cmd?.sourceId===id){h.reload={state:ack?.requestId===cmd.requestId&&['accepted','reconnected'].includes(ack.phase)?ack.phase:Date.now()-cmd.createdAt<=120000?'pending':'expired',observedAt:ack?.requestId===cmd.requestId?ack.receivedAt:cmd.createdAt}}}return result}
  async function applyCapabilities(r){
   const x=await load()
   return {...r,capabilities:r.capabilities.map(c=>{const a=x.cameras?.[c.resource]||x.displays?.[c.resource];return a?.label?{...c,label:a.label}:c})}
@@ -109,7 +123,7 @@ export function profileStore({state,authority,owner}){
 }
 export function publicDevices(x,regs){
  const hosts=new Map(),bySource=new Map(regs.map(r=>[r.id,r]))
- for(const [id,h]of Object.entries(x.hosts||{}))hosts.set(id,{id,label:h.label||'Sensor '+id.slice(-5),endpoints:[]})
+ for(const [id,h]of Object.entries(x.hosts||{}))hosts.set(id,{id,label:h.label||'Sensor '+id.slice(-5),endpoints:[],appSettings:settings(h)})
  for(const kind of types)for(const [id,e] of Object.entries(x[bucket(kind)]||{})){
   if(e.hidden||!e.hostId||!hosts.has(e.hostId))continue
   const r=bySource.get(id)
