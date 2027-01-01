@@ -3,6 +3,8 @@
   "H/research/gtsam-provider/prepare_camera_evidence.py": "modules/adapters/gtsam-provider/prepare_camera_evidence.py",
   "H/research/gtsam-provider/query_registration_graph.py": "modules/adapters/gtsam-provider/query_registration_graph.py",
   "H/research/gtsam-provider/refresh_camera_job.py": "modules/adapters/gtsam-provider/refresh_camera_job.py",
+  "H/research/housebot-app-stage/home-music-provider.mjs": "modules/owner/housebot-app/home-music-provider.mjs",
+  "H/research/housebot-app-stage/room-capture-partial.mjs": "modules/owner/housebot-app/room-capture-partial.mjs",
   "H/research/hydra-room-provider/import_native_result.py": "modules/adapters/hydra-room-provider/import_native_result.py",
   "H/research/hydra-room-provider/native_room_graph_candidate.py": "modules/adapters/hydra-room-provider/native_room_graph_candidate.py",
   "H/research/hydra-room-provider/prepare_depth_only.py": "modules/adapters/hydra-room-provider/prepare_depth_only.py",
@@ -18,6 +20,5 @@
   "H/research/standard-task-planner/graph_plan.py": "modules/intelligence/graph_plan.py",
   "H/src/housebot/interfaces/splat-viewer/current-preview.html": "modules/home/interfaces/splat-viewer/current-preview.html",
   "T/HousebotConversation/registration-graph-evidence.cjs": "modules/adapters/gtsam-provider/registration-graph-evidence.cjs",
-  "T/HousebotConversation/room-place-evidence.cjs": "modules/adapters/hydra-room-provider/room-place-evidence.cjs",
-  "H/research/housebot-app-stage/home-music-provider.mjs": "modules/owner/housebot-app/home-music-provider.mjs"
+  "T/HousebotConversation/room-place-evidence.cjs": "modules/adapters/hydra-room-provider/room-place-evidence.cjs"
 }

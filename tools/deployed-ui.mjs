@@ -94,8 +94,9 @@ const homeStorageMode=process.argv.includes('--home-storage-followup')
 const homePaceColorMode=process.argv.includes('--home-pace-color-followup')
 const sunCaptureMode=process.argv.includes('--housebot-sun-capture-followup')
 const acousticCaptureMode=process.argv.includes('--acoustic-capture-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const partialCaptureMode=process.argv.includes('--partial-capture-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode||partialCaptureMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -137,7 +138,23 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(acousticCaptureMode){
+if(partialCaptureMode){
+ if(before.marker!=='2027.01.01.287'||next!=='2027.01.01.288')throw Error('Verify exact previous partial capture release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ const patch=JSON.parse(read(join(root,'tools/ui-releases/288/capture-patches.json')));
+ apply("public/housebot/app.mjs",s=>captureVersion(s,287,288),"2db6091faa129a3523e905f2a3dadbc13bf5030e952c7a47aaaefb314b39f793","a15d5a9f8071ee3ca9ff2370911cce0462fbf3cbc97ab8de06331a562e8e38fd");
+ apply("public/housebot/root-app.mjs",s=>captureVersion(s,287,288),"fa9a1f50c28a699e6b1493f2f24dc84c4fa815170b2f0c16934b3a9d5ee76f8e","ccf8b588545cb60f198723b68a52334568db41bc8e1c5ea2a90bb7e666b929ae");
+ apply("public/housebot/index.html",s=>appVersion(s,287,288),"91ae9f77d0d1ffc96de776636ee71e4953f6a2c283592224503de317e28f06d0","d66d764be39eca1463a68cabfb583ef4879f515ffa1373a8846d49849803fc7b");
+ apply("public/housebot/root.html",s=>appVersion(s,287,288),"d9d3b3937c3098ef24b3ebfc8276bb4a282318ae16eee44ebec1bf009ce52906","789feb10c3100ea1d1dd469fef3385406e4158af69467a85496f314399d71245");
+ apply("public/harness-app.mjs",s=>appVersion(s,287,288),"1d4e6e1bd07e5fa64858590078c6f314e32243293081f643b6a489b4a8e6f548","4f341e2efa1b21e3e1698607071ceed475bc75aa15111a24e1539a9b85477e94");
+ apply("public/harness-new-shell.html",s=>appVersion(s,287,288),"6faa6282cc962a1ae067e3aba718c035c664295e0eb191ccc62c0a3a723cb570","412acb2d8c06f6b7c2bf1c6efe6fe3ec9c07dfcb5cf482e2a377bf12c33f8b38");
+ apply("public/host-layout-worker.js",s=>workerVersion(s,287,288),"40e867e4e2f20c4a16c7cf6ffbcd6a1b2687491a76df75524f486c03f35c1013","2c30f367ba9df99a601925290b002210aba380410f100ea5385dee39f8775003");
+ add('public/housebot/room-capture-288.mjs',capture285(homePreimage(read(join(base,'public/housebot/room-capture-287.mjs')),'a7c81d9312cbc75b9b24fa2e59cf4d1d2d5593c4b9cb1bbc5733d1b5d444b065'),patch.capture),'ed93562c695a1647ebef4439a4d739cd10d93df9bcae74b284b9efdda202ddaa');
+ add('public/housebot/room-capture-transfer-288.mjs',capture285(homePreimage(read(join(base,'public/housebot/room-capture-transfer.mjs')),'c44260e7f5c662675d1117ed10157806f2cdeff81035d03c83d282c265517265'),patch.transfer),'13c3492030209ba7d9c6b0cc8758a9339dfbec71396d8899c4171c867e9bf0c7');
+ add('public/housebot/room-capture-music-288.mjs',capture285(homePreimage(read(join(base,'public/housebot/room-capture-music-287.mjs')),'f8e3048d31b7bd99557e70f2d4efb308da9e24022e016f51ecbd0b2f9c0a66d9'),patch.music),'2e41dc171313bcde68811f845d014f39f237cc5f5ff8d30a960091bd12f73c82');
+ add('public/housebot/capture-signals-288.mjs',read(join(root,'tools/ui-releases/288/capture-signals-288.mjs')),'b43dd67f63adc83faf86cad5c58a136672b6efdab75db0d416b2490f2f0cbca3');
+}else if(acousticCaptureMode){
  const generation=Number(next.split('.').at(-1)),priorGeneration=generation-1;
  if(![286,287].includes(generation)||before.marker!=='2027.01.01.'+priorGeneration)throw Error('Verify exact prior acoustic release');
  const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};

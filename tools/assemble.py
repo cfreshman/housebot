@@ -55,7 +55,7 @@ def load():
         for key,name in json.loads(additions.read_bytes()).items():
             if (key in sources or not ((key.startswith('H/') and key.endswith('.py')) or
                     (key.startswith('H/src/housebot/interfaces/splat-viewer/') and key.endswith(('.mjs','.html'))) or
-                    (key.startswith('T/') and key.endswith('.cjs')) or (key=='H/research/housebot-app-stage/home-music-provider.mjs' and name=='modules/owner/housebot-app/home-music-provider.mjs')) or not name.startswith(('modules/','services/','src/','harness/'))):
+                    (key.startswith('T/') and key.endswith('.cjs')) or (key=='H/research/housebot-app-stage/home-music-provider.mjs' and name=='modules/owner/housebot-app/home-music-provider.mjs') or (key=='H/research/housebot-app-stage/room-capture-partial.mjs' and name=='modules/owner/housebot-app/room-capture-partial.mjs')) or not name.startswith(('modules/','services/','src/','harness/'))):
                 raise ValueError('Review new source mapping: '+key)
             path=safe(ROOT,name)
             if path.suffix!=Path(key).suffix:raise ValueError('Incompatible component type')

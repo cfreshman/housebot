@@ -191,3 +191,12 @@ The paired owner Home uses the existing Rain media provider and typed music acti
 ```
 
 Verify the exact owner publisher readiness receipt and read-only current music status after activation. Use the plan ID and the existing rollback procedure if the publisher fails to return. Never execute a playback command just to test deployment.
+
+## Owner room capture
+
+The existing paired owner publisher owns the capture store and partial-media validator. Release both mapped modules together using the same normal owner lifecycle; do not mix with another component, change grants or restart an active call or recording. The native partial-media check accepts only a verified decoded video interval and trims audio to the verified video end; unsaved or discarded drafts are not promoted.
+
+Use the resolved assembly path and the normal existing `preview`, `plan`, `apply` and `rollback` commands. Select exactly `H/research/housebot-app-stage/room-capture-store.mjs` and `H/research/housebot-app-stage/room-capture-partial.mjs`. Confirm a quiet capture and intercom window before activation; verify the original owner publisher returns connected with pairing intact. Never record a real room as a deployment check.
+
+Generated verification: run `node tests/room-capture-partial-native.mjs` and `node tests/room-capture-partial-store.mjs` on a host with FFmpeg and FFprobe. On Windows, `python -B tests/owner-capture-component.py` rehearses the exact two-module scope and rollback with a disposable owner fixture. The optional browser fixture `node tests/room-capture-288-browser.mjs <neutral-assembly> <regenerated-288-site> [full|partial]` uses fake browser media and a generated encrypted owner transport only. Set `PLAYWRIGHT_MODULE`, `CHROMIUM_PATH` and (if necessary) `HOUSEBOT_WS_PACKAGE` to a compatible local dependency environment. No production recording or playback is part of these checks.
+
