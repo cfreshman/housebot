@@ -1,0 +1,85 @@
+"""Register a new camera keyframe against the measured COLMAP world (local-only)."""
+import json,os,sqlite3,sys
+from pathlib import Path
+import numpy as np,cv2
+from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
+cv2.setNumThreads(1);cv2.setRNGSeed(20261228)
+FEATURE_ONLY=os.environ.get('HOUSEBOT_STABLE_FEATURE_ONLY')=='1'
+base=Path(os.environ['HOUSEBOT_STABLE_FEATURE_BASE']) if FEATURE_ONLY else Path(r'__HB_root_home_windows_23622f586946a3__\state\calibration');store=base/'gecko-scan/retry-cross'; ex=store/'exports/0'; cache=base/'map-descriptors-normal-light-v1.npz'
+if cache.exists():
+ data=np.load(cache); descriptors=data['descriptors']; XYZ=data['xyz']; IDs=data['ids']
+else:
+ if FEATURE_ONLY:raise SystemExit('existing measured descriptor bank unavailable')
+ pts={}
+ for l in (ex/'points3D.txt').read_text().splitlines():
+  if l.startswith('#') or not l:continue
+  f=l.split();
+  if float(f[7])<2 and (len(f)-8)//2>=3:pts[int(f[0])]=[float(x) for x in f[1:4]]
+ db=sqlite3.connect(store/'database.db'); ls=[x for x in (ex/'images.txt').read_text().splitlines() if not x.startswith('#')]; D=[]; P=[]; I=[]
+ for i in range(0,len(ls)-1,2):
+  if not ls[i] or not ls[i+1]:continue
+  iid=int(ls[i].split()[0]);vals=np.array(ls[i+1].split(),dtype=float).reshape(-1,3);row=db.execute('select rows,cols,data from descriptors where image_id=?',(iid,)).fetchone()
+  if not row:continue
+  desc=np.frombuffer(row[2],np.uint8).reshape(row[0],row[1]); chosen=[(j,int(v[2])) for j,v in enumerate(vals) if int(v[2]) in pts and j<len(desc)]
+  for j,pid in chosen:D.append(desc[j]);P.append(pts[pid]);I.append(pid)
+ descriptors=np.array(D,np.float32);XYZ=np.array(P,np.float64);IDs=np.array(I,np.int64);np.savez(cache,descriptors=descriptors,xyz=XYZ,ids=IDs)
+print('map descriptors',len(descriptors),flush=True)
+matcher=cv2.FlannBasedMatcher(dict(algorithm=1,trees=4),dict(checks=80));matcher.add([descriptors]);matcher.train()
+transform_bytes=(base/'reference-display-transform.json').read_bytes();prior_bytes=Path(sys.argv[1]).read_bytes()
+prior=json.loads(prior_bytes)
+if not FEATURE_ONLY:
+ cal=json.loads((base/'floor-plane-experiment.json').read_text());tr=json.loads(transform_bytes);B=np.array(tr['basis']);center=np.array(tr['center']);live=cal['living']
+ f0,k0,stretch0=[float(prior[x]) for x in ('f','k','stretch')]
+def report_quality(stage,fit_indices=None,held_indices=None,scored=None):
+ if os.environ.get('HOUSEBOT_CAPTURE_FIXED_QUALITY')!='1':return
+ try:
+  from registration_quality import emit
+  counts={'rawMatches':len(matches),'noDistinctNeighbor':no_peer,'ratioRejected':ratio,
+          'duplicateLandmark':len(matches)-no_peer-ratio-len(ms),'uniqueCandidates':len(ms)}
+  if scored is not None:
+   points,rotation,translation,observed,focal,accepted=scored
+   scored=(points@rotation.T+translation,observed,focal,accepted)
+  emit(stage,__file__,transform_bytes,prior_bytes,IDs,XYZ,im.shape[::-1],input_size,counts,
+       [IDs[m.trainIdx] for m in ms],uv,fit_indices,held_indices,scored)
+ except Exception as exc:
+  print('quality capture unavailable',type(exc).__name__,flush=True)
+for path in map(Path,sys.argv[2:]):
+ im=cv2.imread(str(path),cv2.IMREAD_GRAYSCALE)
+ if im is None:print('missing',path);continue
+ input_size=im.shape[::-1];no_peer=ratio=0
+ if FEATURE_ONLY and prior.get('opticalModel',{}).get('kind')=='pinhole-radial-v1':
+  scale=min(1.,1920/max(im.shape));im=cv2.resize(im,(max(1,round(im.shape[1]*scale)),max(1,round(im.shape[0]*scale))))
+ else:im=cv2.resize(im,(1920,1080))
+ kp,desc=cv2.SIFT_create(nfeatures=5000,contrastThreshold=.018).detectAndCompute(im,None);matches=matcher.knnMatch(desc,k=6) if desc is not None and len(desc) else [];unique={}
+ for ms in matches:
+  m=ms[0];n=next((a for a in ms[1:] if IDs[a.trainIdx]!=IDs[m.trainIdx]),None)
+  if n is None or m.distance>=.84*n.distance:
+   if n is None:no_peer+=1
+   else:ratio+=1
+   continue
+  pid=IDs[m.trainIdx];old=unique.get(pid)
+  if old is None or m.distance<old.distance:unique[pid]=m
+ ms=list(unique.values());X=np.array([XYZ[m.trainIdx] for m in ms]);uv=np.array([kp[m.queryIdx].pt for m in ms]);print(path.name,'candidate matches',len(X),flush=True)
+ if FEATURE_ONLY:
+  report_quality('stable-refinement-match');continue
+ if len(X)<15:report_quality('insufficient-unique-candidates');continue
+ def norm(uv,f,k,stretch):
+  v=(uv-[960,540])/f;v[:,0]*=1-stretch*np.minimum((v[:,0]*f/960)**2,1);r=np.linalg.norm(v,axis=1);theta=r.copy()
+  for _ in range(8):theta-=(theta+k*theta**3-r)/(1+3*k*theta**2)
+  return v*(np.tan(np.clip(theta,0,1.52))/np.maximum(r,1e-8))[:,None]
+ # Truly held-out unique map landmarks excluded BEFORE PnP, not merely nonlinear refinement.
+ ids=np.array([IDs[m.trainIdx] for m in ms],dtype=np.int64);held=(ids%5)==0;train=np.flatnonzero(~held);test=np.flatnonzero(held)
+ if len(train)<15 or len(test)<5:print('insufficient independent split',len(train),len(test));report_quality('insufficient-independent-split');continue
+ y=norm(uv,f0,k0,stretch0);ok,r,t,ind=cv2.solvePnPRansac(X[train],y[train],np.eye(3),None,iterationsCount=3500,reprojectionError=.012,confidence=.999,flags=cv2.SOLVEPNP_EPNP)
+ if not ok or ind is None or len(ind)<15:print('no training registration');report_quality('no-training-registration' if not ok or ind is None else 'insufficient-training-inliers');continue
+ ix=train[ind.ravel()]
+ def residual(v,inds):
+  R=Rotation.from_rotvec(v[:3]).as_matrix();q=X[inds]@R.T+v[3:6];return ((q[:,:2]/np.maximum(q[:,2,None],1e-8)-y[inds])*f0).ravel()
+ fit=least_squares(residual,np.r_[r.ravel(),t.ravel()],args=(ix,),loss='soft_l1',f_scale=3,max_nfev=80);v=fit.x;R=Rotation.from_rotvec(v[:3]).as_matrix();C=(-R.T@v[3:6]-center)@B
+ def errors(inds):
+  z=(X[inds]@R.T+v[3:6])[:,2];err=np.linalg.norm(residual(v,inds).reshape(-1,2),axis=1);return np.where(z>0,err,np.inf)
+ er=errors(ix);te=errors(test);good=te<=15.;support=test[good];err=te[good]
+ def cells(ix):return len(set((min(3,int(x//480)),min(3,int(y//270))) for x,y in uv[ix]))
+ out={'position_display':C.tolist(),'R_world_to_camera':R.tolist(),'t_world_to_camera':v[3:6].tolist(),'f':f0,'k':k0,'stretch':stretch0,'cx':960,'cy':540,'registered_points':int(len(ix)),'heldout':int(len(err)),'heldoutMatches':int(len(test)),'heldoutCoverageCells':cells(support),'trainingCoverageCells':cells(ix),'trainingMedianReprojectionPx':float(np.median(er)),'median_reprojection_px':float(np.median(err)) if len(err) else 999.,'p90_reprojection_px':float(np.percentile(err,90)) if len(err) else 999.,'model':'normal-light measured COLMAP SIFT PnP; fixed previously accepted same-camera intrinsics; independent heldout split before PnP','heldoutSupportThresholdPx':15.0,'heldoutBeforePnP':True};print(json.dumps(out),flush=True);(path.parent/f'{path.stem}-fixed-registration.json').write_text(json.dumps(out,indent=2))
+ report_quality('scored',ix,test,(X,R,v[3:6],y,f0,good))

@@ -1,0 +1,5 @@
+#kiosk2-count,#kiosk2-date{color:#bdb6a6;margin-top:8px;font-size:14px}
+.kiosk2-gallery .object-grid{grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr))}
+.kiosk2-gallery .object-card-cover{aspect-ratio:16/9}
+#kiosk2-detail{width:min(1450px,calc(100% - 36px))}
+#kiosk2-image{display:block;width:100%;height:auto;max-height:calc(100dvh - 160px);object-fit:contain;background:#080909}

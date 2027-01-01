@@ -1,0 +1,88 @@
+import {createRecoveringBaseVoice} from './call-lifecycle-recovery-stage/recovering-base-voice.mjs';
+import {createRainBaseContinuousClient} from './continuous-base-source-stage/rain-base-continuous-client.mjs';
+import {createWholeSoloUplinkDiagnostic} from './whole-solo-diagnostic-stage/whole-solo-uplink-diagnostic.mjs';
+import {createAcceptedBaseVoiceSource} from './continuous-base-source-stage/accepted-base-voice-source.mjs';
+import {createConnectingFeedback} from './intercom-connecting-feedback.mjs';
+import {createPocketStreamSpeaker} from './pocket-tts-stage/pocket-speaker.mjs';
+import {createIntercomDucking} from './intercom-program-duck.playback-ready.candidate.mjs';
+import {existsSync,writeFileSync} from 'node:fs';
+import {createSpokenIntercom} from './intercom-spoken-response.live-candidate.mjs';
+import {createRainConversationSpeaker} from '../../messages/housebot-adapters.mjs';
+import {rainTimers,timerAction} from '../../control/rain-timers.mjs';
+
+import {captureSharedIntercom,recognizeSharedIntercom} from './shared-asr-ipc.live-response.candidate.mjs';
+
+// Mount within the existing local paired publisher, not a new public service.
+// Inject the current paired PC credential and owner authority at runtime.
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {createIntercomHostBridge} from './intercom-host-bridge.integrated-candidate.mjs';
+import {createKioskHostSession} from './intercom-kiosk-host-session.recording.candidate.mjs';
+import {createCallLibrary} from './call-library.mjs';
+import {createCallRecordingController} from './call-recording-controller.mjs';
+import {createOwnerIntercomProvider} from './intercom-owner-provider.recording.candidate.mjs';
+import {createOwnerIntercomAudioPreferences,createAcceptedAudioPolicies} from './intercom-owner-audio-preferences.mjs';
+import {createHostViewPreferences} from './host-view-preferences.mjs';
+export async function mountOwnerIntercom({instanceRoot,origin,peer,desk,authority,config,fetchImpl=fetch,onIncoming,activeOwner=()=>peer.code}){
+ const ic=config??JSON.parse(readFileSync(join(instanceRoot,'intercom-host.json'),'utf8'));
+ if(ic.enabled!==true||typeof ic.tokenFile!=='string'||typeof ic.endpoint!=='string'||!peer?.paired||!peer.code||!desk?.token)throw Error('Explicit paired resident intercom activation required');
+ const duck=createIntercomDucking({path:join(instanceRoot,"intercom-program-duck.json"),ownerActive:()=>activeOwner()===peer.code});
+ let feedback=null,voice=null,soloDiagnostic=null,callLibrary=null,callRecording=null;try{callLibrary=createCallLibrary({instanceRoot,ownerId:peer.code});callRecording=createCallRecordingController({library:callLibrary})}catch{}
+ const ownerRpc=async(path,data)=>{const requestedAt=Date.now();let r;try{r=await fetchImpl(origin+'/v1/housebot-guest/'+path,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin,'x-th-key':desk.token},body:JSON.stringify({...data,device:peer.code}),signal:AbortSignal.timeout(path==='owner-real-intercom-list'?1800:7000),redirect:'error'})}catch{throw Object.assign(Error('Intercom owner transport unavailable'),{transient:true})}if(!r.ok)throw Object.assign(Error('Intercom owner RPC unavailable'),{transient:r.status>=500||r.status===429});const x=await r.json();if(!x.ok)throw Error('Intercom owner request rejected');if(path==="owner-real-intercom-list"){duck.observe(x.result);feedback?.observe(x.result,requestedAt);soloDiagnostic?.observe(x.result,requestedAt);try{callRecording?.observe(x.result,requestedAt)}catch{}}else if(path==="owner-real-intercom-decision"){duck.decision(x.result);feedback?.accepted(x.result,data.decision)}else if(path==="owner-real-intercom-end"){feedback?.ended(data.callId)}return x.result};
+ const selectMic=async id=>{const m=JSON.parse(readFileSync(join(instanceRoot,'intercom-host-mic-status.json'),'utf8'));if(!m.ready||Date.now()-m.at>2500||id!==null&&id!==m.id||!Number.isSafeInteger(m.generation))throw Error('Current room microphone unavailable');return {id:m.id,generation:m.generation,label:m.label}};
+ const authorizeViewer=async ctx=>{if(ctx?.active?.()!==true||activeOwner()!==peer.code)return null;if(ctx.viewerId!==undefined&&ctx.viewerId!==null){const grant=await authority.lookup(ctx.viewerId);if(!grant||grant.owner!==peer.code||grant.scope!=='housebot-app')return null}return peer.code};
+ const bridge=createIntercomHostBridge({endpoint:ic.endpoint,token:readFileSync(ic.tokenFile,'utf8').trim(),authorizeOwner:async id=>id===peer.code,verifyAdmission:async(id,a)=>(await ownerRpc('owner-real-intercom-list',{})).some(x=>x.state==='accepted'&&x.sessionId===a.sessionId&&x.epoch===a.epoch)});
+ // Existing owner-local configuration may enroll the generic native base
+ // continuous output. No additional guest endpoint, and no fallback to TV
+ // when this explicit Rain route is selected and unavailable.
+ const base=ic.baseContinuousVoice;
+ const openBaseVoice=base?.enabled===true?async(admission,active,receipt)=>{
+   if(base.destinationId!=="rain-speaker"||!Array.isArray(base.argv)||base.argv.length<2||!active())throw Error("Base output not enrolled");
+   const status=JSON.parse(readFileSync(new URL("../../work/dot-linked-speakers/status.json",import.meta.url),"utf8"));
+   if(Date.now()-status.at>3000||status.sourceRoutes?.[JSON.stringify(["rain-speaker","managed-voice"])]?.mode!=="origin-only")throw Error("Rain-only base route unavailable");
+   const currentAdmission=()=>active()?admission:null,selectedOutput=()=>active()?base.destinationId:null;
+   let n=0,sum=0,max=0,dropped=0,last=Date.now();
+   const recovering=await createRecoveringBaseVoice({active,receipt,open:async()=>{
+    const client=createRainBaseContinuousClient({argv:base.argv,currentAdmission,selectedOutput});
+    try{
+     const sink=await client.open(admission);
+     if(!active()){client.close();throw Error("Base admission ended")}
+     const source=createAcceptedBaseVoiceSource({currentAdmission,selectedOutput,openBaseSource:()=>sink});source.start(admission);
+     let first=false;
+     return {active:()=>client.status().active,failure:()=>client.status().failure,offer(meta,pcm){
+      const accepted=source.offer(meta,pcm);
+      if(accepted&&!first){first=true;const sent=performance.now();void sink.first()?.then(x=>{if(active()&&client.status().active)receipt?.("base-native-first-pcm",{ackMs:Math.round(performance.now()-sent),frames:x.frames,acoustic:false})}).catch(()=>{if(active())receipt?.("base-native-first-unconfirmed")})}
+      return accepted
+     },end(){source.end();client.close()}};
+    }catch(error){client.close();throw error}
+   }});
+   return {offer(meta,pcm){
+     const at=Date.now(),accepted=recovering.offer(meta,pcm);
+     if(accepted){const age=at-meta.sourceCreatedUtcMs;if(Number.isFinite(age)&&age>=0){n++;sum+=age;max=Math.max(max,age)}}else dropped++;
+     if(at-last>=1000){receipt?.("base-source-latency",{frames:n,ageMs:n?Math.round(sum/n):null,maxAgeMs:n?Math.round(max):null,dropped});last=at;n=0;sum=0;max=0;dropped=0}
+     return accepted
+   },end:recovering.end};
+
+ }:null;
+ await bridge.listen();const audioPreferences=createOwnerIntercomAudioPreferences({instanceRoot}),acceptedAudioPolicies=createAcceptedAudioPolicies(),hostViewPreferences=createHostViewPreferences(instanceRoot);const hostReceipts=[],hostLifecycleTransitions=[];const output=ic.kioskOutput;let kiosk=null;if(output?.destinationId&&output?.referenceSourceId){kiosk=createKioskHostSession({endpoint:ic.kioskPipe,token:readFileSync(ic.kioskTokenFile,'utf8').trim(),destinationId:output.destinationId,referenceSourceId:output.referenceSourceId,owner:peer.code,ownerRpc,selectMic,bridge,getHostViewMode:()=>hostViewPreferences.get().mode,openBaseVoice,onUplinkFrame:(a,f)=>{soloDiagnostic?.offer(a,f)},roomRecording:callRecording,onUplinkEnd:(a,reason)=>callRecording?.end(a,reason),onHostState:a=>callRecording?.state(a),onDownlinkFrame:(a,h,pcm)=>callRecording?.downlink(a,h,pcm),policyFor:s=>acceptedAudioPolicies.get(s),onReceipt:event=>{try{hostReceipts.push(event);if(hostReceipts.length>24)hostReceipts.shift();if(!['audio-meter','audio-rtp','audio-jitter','audio-graph-health','uplink-latency','uplink-rtp','recording-stem-health','recording-client','reference-dropped'].includes(event.reason)){hostLifecycleTransitions.push(event);if(hostLifecycleTransitions.length>80)hostLifecycleTransitions.shift()}writeFileSync(join(instanceRoot,"intercom-host-lifecycle.json"),JSON.stringify({at:Date.now(),events:hostReceipts,transitions:hostLifecycleTransitions}))}catch{}}});await kiosk.listen()}
+ const provider=createOwnerIntercomProvider({bridge,ownerRpc,finishRecording:(o,id,live)=>kiosk?.finishRecording(o,id,live),selectMic,authorizeViewer,audioPreferences,acceptedAudioPolicies,hostViewPreferences,onHostViewChange:()=>void kiosk?.refresh(),callLibrary,consoleOutput:ctx=>kiosk?{...output,controlOnly:true}:ic.consoleOutputs?.[ctx.viewerId??'original-owner']??null,onIncoming,onDecision:(r,c)=>{if(r.state==='accepted'&&r.sessionId)acceptedAudioPolicies.remember(r.sessionId,c);void kiosk?.refresh()},hostStatus:()=>kiosk?.status()??null});
+  const settings=JSON.parse(readFileSync(new URL('../../work/housebot-wake/conversation-active.json',import.meta.url),'utf8'));
+ const macSelected=readFileSync(join(instanceRoot,'phone-decoder.txt'),'utf8').trim()==='__HB_installation_label_081a2c2dde42a4__'; const decoder=macSelected?{token:readFileSync(ic.tokenFile,'utf8').trim()}:null;
+ soloDiagnostic=createWholeSoloUplinkDiagnostic({leaseFile:join(instanceRoot,"intercom-solo-diagnostic-lease.json"),receiptFile:join(instanceRoot,"intercom-solo-diagnostic-receipt.json"),recognize:decoder?(pcm,opts)=>recognizeSharedIntercom(decoder,pcm,opts):null});
+ const speaker=createRainConversationSpeaker({streamSpeak:createPocketStreamSpeaker({route:'housebot-intercom'}),timerAction:(op,args,ctx)=>timerAction(op,args,{...ctx,call:(req,opts)=>rainTimers(req.op==='speak'&&req.route==='housebot-voice'?{...req,route:'housebot-intercom'}:req,opts)}),rainTimers,managedVoice:()=>!existsSync(new URL('../../work/housebot-wake/managed-voice.disabled',import.meta.url))});
+ let cueDb=null,cueQuery=null;try{cueDb=new DatabaseSync(join(instanceRoot,'pocket-tts','speech-receipts.sqlite'),{readOnly:true});cueQuery=cueDb.prepare('SELECT started FROM requests WHERE id=?')}catch{try{cueDb?.close()}catch{}cueDb=null;cueQuery=null}
+ const cueStarted=id=>{try{return cueQuery?.get(id)?.started===1}catch{return false}};
+ const spokenReceipts=[]; const recordVoiceReceipt=event=>{try{spokenReceipts.push({...event,at:event.at??Date.now()});if(spokenReceipts.length>16)spokenReceipts.shift();writeFileSync(join(instanceRoot,'intercom-spoken-status.json'),JSON.stringify({at:Date.now(),events:spokenReceipts}))}catch{}};feedback=createConnectingFeedback({speak:duck.wrapSpeak(speaker),voiceIdle:()=>!voice?.busy(),ownerActive:()=>activeOwner()===peer.code,onReceipt:recordVoiceReceipt});voice=decoder?createSpokenIntercom({list:()=>ownerRpc('owner-real-intercom-list',{}),
+  decide:async m=>{const selected=audioPreferences.get();const r=await ownerRpc('owner-real-intercom-decision',m);if(r.state==='accepted'&&r.sessionId)acceptedAudioPolicies.remember(r.sessionId,selected);void kiosk?.refresh();return r},
+  speak:duck.wrapSpeak(speaker),cueStarted,
+  listenResponse:opt=>captureSharedIntercom(decoder,opt),
+  ready:()=>bridge.connected()&&!!kiosk?.ready(),
+  onContextStart:({id})=>duck.beginPending(id),onContextEnd:({id})=>duck.endPending(id),
+  onReceipt:recordVoiceReceipt}):null;
+ const voiceTimer=setInterval(()=>{soloDiagnostic?.tick();void voice?.step()},1000);voiceTimer.unref?.();
+ let closed=false,checking=false;const heartbeat=async()=>{if(closed||checking)return;checking=true;try{await ownerRpc("owner-real-intercom-list",{});await provider.reconcile();let ready=false;try{ready=bridge.connected()&&(kiosk?kiosk.ready():provider.consoleReady())&&!!await selectMic(null)}catch{};await ownerRpc('owner-real-intercom-readiness',{ready})}catch{}finally{checking=false}};const monitor=setInterval(()=>void heartbeat(),1500);monitor.unref?.();
+ return {provide:provider.provide,async close(){if(closed)return;closed=true;soloDiagnostic?.close();feedback?.close();try{cueDb?.close()}catch{}duck.close();clearInterval(monitor);clearInterval(voiceTimer);voice?.close();provider.close();await kiosk?.close();try{callRecording?.close()}catch{}await bridge.close();try{await ownerRpc('owner-real-intercom-readiness',{ready:false})}catch{}}};
+}
+
+

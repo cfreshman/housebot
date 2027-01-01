@@ -1,0 +1,51 @@
+/* Room and Cameras share a single mounted renderer and input subscriptions. */
+:host .hb-media-deck.room-layout {display:grid;flex:1;gap:8px;min-height:0;height:100%;align-items:stretch}
+:host .hb-media-deck.room-layout.camera-only {grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+:host .camera-only .hb-feeds {grid-area:1/1}
+:host .hb-media-deck>.hb-map {display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--surface);border-radius:var(--card-radius)}
+:host .hb-map .map.splat-room {position:relative;min-height:0;height:100%;width:100%}
+:host .hb-map .map.splat-room canvas {display:block}
+:host .hb-feeds .camera-row-shell {gap:0;min-width:0;min-height:0}
+:host .hb-feeds .camera {position:relative;display:block;min-height:0;min-width:0}
+:host .hb-feeds .camera-media {border-radius:var(--card-radius);background:var(--surface)}
+:host .hb-feeds .camera .caption {position:absolute;z-index:3;bottom:5px;left:5px;right:5px;width:auto;justify-content:space-between;padding:0;gap:4px;pointer-events:none;background:none}
+:host .hb-feeds .camera .caption>span {display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;padding:4px 7px;border-radius:var(--control-radius);background:var(--overlay)}
+:host .hb-feeds .camera .caption strong {font-size:12px;color:var(--text)}
+:host .hb-feeds .camera .caption small {flex-shrink:0;order:-1;display:block!important;font-size:0;height:7px;width:7px;border-radius:50%;background:var(--muted)}
+:host .hb-feeds .camera[data-state=live] .caption small {background:var(--state)}
+:host .hb-feeds .camera[data-state=offline] .caption small {background:var(--alert)}
+:host .hb-feeds .caption .icon {color:var(--text);padding:4px;background:var(--overlay);border-radius:50%}
+:host .hb-feeds .camstrip .camera {flex:1 0 clamp(145px,43%,240px)}
+:host .hb-feeds .camstrip>.camera:only-child {max-width:100%}
+:host .hb-feeds .camstrip .camera-media {height:clamp(102px,18dvh,165px);width:100%;aspect-ratio:auto}
+:host .hb-feeds .camera-grid {width:100%;height:100%;overflow:auto;align-content:start;scrollbar-width:thin;gap:8px}
+:host .hb-feeds.video-gallery .camera-row-shell {flex:1}
+:host .hb-feeds .camera-grid .camera-media {min-height:120px}
+:host .hb-feeds .camera-grid .camera:first-child {grid-column:1/-1}
+:host .hb-feeds .camera-grid .camera:first-child .camera-media {aspect-ratio:16/10}
+:host .hb-feeds .camera-grid .camera:nth-child(n+2) .camera-media {aspect-ratio:4/3}
+:host .room-layout .camera[data-state=offline] .media-empty {color:var(--alert)}
+:host .room-layout .media-empty {padding-bottom:24px}
+@media(min-width:800px) and (min-height:480px){
+ :host .hb-media-deck.room-layout:not(.camera-only){grid-template-columns:minmax(0,2.25fr) minmax(242px,1fr);grid-template-rows:minmax(0,1fr)}
+ :host .hb-media-deck .hb-feeds .camera-row-shell {height:100%}
+ :host .hb-media-deck .hb-feeds .camstrip {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;overflow-x:hidden;overflow-y:auto;gap:8px}
+ :host .hb-feeds .camstrip .camera-media {aspect-ratio:16/10;height:auto}
+ :host .hb-media-deck .hb-feeds .camera-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+ :host .hb-feeds .camera-grid .camera:first-child:not(:only-child){grid-column:auto}
+ :host .hb-media-deck .hb-feeds .camera-grid .camera .camera-media {aspect-ratio:16/9}
+}
+:host .hb-media-deck {container-type:inline-size}
+:host .hb-feeds {position:relative;align-self:stretch;min-width:0}
+:host .hb-no-video {display:none}
+:host .hb-feeds:not(:has(.camera:not([hidden])))>.hb-no-video {
+ position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
+ background:var(--surface);color:var(--secondary);border-radius:var(--card-radius);font:500 12px var(--mono)
+}
+@media(max-width:799px),(max-height:479px){
+ :host .hb-media-deck.room-layout:not(.camera-only):has(.hb-map) {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+ :host .hb-media-deck.room-layout:not(.camera-only):has(.hb-map)>.hb-feeds {height:calc(25cqi - 4px);min-height:0}
+ :host .hb-media-deck .camstrip {scrollbar-width:none}
+}
+:host .hb-media-deck>:is(.hb-map,.hb-feeds)[hidden]{display:none!important}
+@media(min-width:800px) and (min-height:480px){:host .hb-feeds .camstrip .camera {width:100%;max-width:none;min-width:0}}

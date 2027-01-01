@@ -1,0 +1,32 @@
+"""Align dense model to measured room coordinates and produce visible surface geometry."""
+from pathlib import Path
+import numpy as np,json,cv2,sys
+from scipy.spatial.transform import Rotation
+base=Path(r'__HB_root_home_windows_23622f586946a3__\state\calibration');walkthrough='--walkthrough' in sys.argv;a=np.load(base/('dense-with-walkthrough.npz' if walkthrough else 'dense-two-camera.npz'));num_views=sum(k.endswith('_pts3d_cam') for k in a.files);C=[a[f'{i}_camera_poses'][0] for i in range(2)];I=[a[f'{i}_input_pose'] for i in range(2)];scale=float(np.linalg.norm(I[1][:3,3]-I[0][:3,3])/np.linalg.norm(C[1][:3,3]-C[0][:3,3]));Q=I[0][:3,:3]@C[0][:3,:3].T;pos_error=float(np.linalg.norm(I[0][:3,3]+scale*Q@(C[1][:3,3]-C[0][:3,3])-I[1][:3,3]));rot_error=float(Rotation.from_matrix(I[1][:3,:3].T@Q@C[1][:3,:3]).magnitude()*180/np.pi);cal=json.loads((base/'floor-plane-experiment.json').read_text());n=np.array(cal['normal_display']);d=cal['offset_display']
+verts=[];colors=[];faces=[];samples=[];normal_samples=[];count=0
+for i in range(num_views):
+ x=a[f'{i}_pts3d_cam'][0];pinput=a[f'{i}_input_pose'];mask=a[f'{i}_mask'][0].squeeze().astype(bool);color=a[f'{i}_img_no_norm'][0];print('color',i,color.min(),color.max(),flush=True)
+ if color.max()<=1.1:color=np.clip(color*255,0,255)
+ if color.min()<0:color=np.clip((color+.5)*255,0,255)
+ color=color.astype(np.uint8);P=(x@pinput[:3,:3].T)*scale+pinput[:3,3];valid=mask&np.isfinite(P).all(axis=2)&(P@n+d>-.75)&(P@n+d<5.8)&(np.linalg.norm(P-pinput[:3,3],axis=2)<25);count+=int(valid.sum())
+ # Voxelized point set carries real sampled colors; enough density to see furniture and layout.
+ pp=P[::2,::2];cc=color[::2,::2];vv=valid[::2,::2];samples.append(np.c_[pp[vv],cc[vv]])
+ # Grid mesh connects adjacent depth pixels only if all edges are short (no bridging foreground/background discontinuities).
+ st=5;g=P[::st,::st];v=valid[::st,::st];col=color[::st,::st];ids=np.full(v.shape,-1,int);ids[v]=np.arange(v.sum())+len(verts);verts.extend(g[v]);colors.extend(col[v]);H,W=v.shape
+ for y in range(H-1):
+  for z in range(W-1):
+   for triple in (((y,z),(y+1,z),(y,z+1)),((y+1,z),(y+1,z+1),(y,z+1))):
+    if not all(v[t] for t in triple):continue
+    p0,p1,p2=[g[t] for t in triple];edges=[np.linalg.norm(p1-p0),np.linalg.norm(p2-p0),np.linalg.norm(p1-p2)];
+    if max(edges)>.38:continue
+    if min(edges)<1e-6:continue
+    faces.append([int(ids[t]) for t in triple]);nn=np.cross(p1-p0,p2-p0);nn/=max(np.linalg.norm(nn),1e-9);normal_samples.append(np.r_[np.mean([p0,p1,p2],axis=0),nn])
+points=np.concatenate(samples);vox=np.floor(points[:,:3]/.07).astype(np.int32);_,ix=np.unique(vox,axis=0,return_index=True);points=points[ix];step=max(1,len(points)//18000);points=points[::step];out={'method':'MapAnything two actual GoPro images with measured relative camera poses; room-aligned depth triangulation, not a surveyed mesh','sourceViews':num_views,'validDepthPixels':count,'alignment':{'baselineScale':scale,'cameraPositionDisagreement':pos_error,'cameraRotationDisagreementDegrees':rot_error},'points':np.round(points[:,:3],3).tolist(),'colors':points[:,3:].astype(int).tolist(),'vertices':np.round(np.asarray(verts),3).tolist(),'vertexColors':np.asarray(colors).astype(int).tolist(),'faces':faces,'provisional':True};name='dense-room-with-walkthrough.json' if walkthrough else 'dense-room-display.json';(base/(name+'.tmp')).write_text(json.dumps(out,separators=(',',':')));(base/(name+'.tmp')).replace(base/name);np.save(base/'dense-room-surface-normals.npy',np.asarray(normal_samples));print('Dense aligned',count,'valid pixels',len(points),'voxel points',len(verts),'mesh vertices',len(faces),'faces','position error',pos_error,'rotation error',rot_error,flush=True)
+# Inspectable top-down orthographic evidence from actual colors and depth.
+P=points[:,:3];lo=np.percentile(P[:,[0,2]],1,axis=0);hi=np.percentile(P[:,[0,2]],99,axis=0);res=80;w,h=np.ceil((hi-lo)*res).astype(int);im=np.zeros((h+1,w+1,3),np.uint8);xy=np.rint((P[:,[0,2]]-lo)*res).astype(int);order=np.argsort(P[:,1]);
+for j in order:
+ xx,yy=xy[j];
+ if 0<=xx<=w and 0<=yy<=h:cv2.circle(im,(xx,yy),2,tuple(int(z) for z in points[j,3:][::-1]),-1)
+cv2.imwrite(str(base/'dense-room-topdown.png'),im)
+
+

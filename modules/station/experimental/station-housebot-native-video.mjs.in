@@ -1,0 +1,78 @@
+import {readExternalCameraStream} from './external-camera-preview.mjs'
+import {readFile,stat} from 'node:fs/promises'
+import {join} from 'node:path'
+import {readCurrentSegmentation} from './station-housebot-segmentation.mjs'
+import {readArchitectureProjection} from './station-housebot-architecture.mjs'
+import {readFeedMeta,readLensEpoch,lensFrameEligible} from './station-housebot-feed.mjs'
+import http from 'node:http'
+const local=['127.0.0.1','::1','::ffff:127.0.0.1']
+export async function readCurrentPersonMasks(source,feed,dir=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state'){
+ if(!['kitchen','living'].includes(source)||feed?.lensReady===false||!feed?.observedAt||!Array.isArray(feed.poseLandmarks))return null
+ try{
+  const f=join(dir,'person-masks',source+'.json'),info=await stat(f)
+  if(!info.isFile()||info.size>200000)return null
+  const m=JSON.parse(await readFile(f,'utf8'))
+  if(m.schema!==1||m.source!==source||m.observedAt!==feed.observedAt||m.model!=='mediapipe_pose_landmarker_full_builtin_mask'||m.validRegistration!==true||!Number.isSafeInteger(m.observationId)||!Number.isSafeInteger(m.poseAcceptedCount)||Math.min(m.poseAcceptedCount,8)!==feed.poseLandmarks.length||!Number.isSafeInteger(m.nativeFrameWidth)||m.nativeFrameWidth<=0||!Number.isSafeInteger(m.nativeFrameHeight)||m.nativeFrameHeight<=0||!Array.isArray(m.masks))return null
+  const seen=new Set(),masks=[]
+  for(const x of m.masks){
+   const i=x.personIndex,v=x.mask
+   if(!Number.isSafeInteger(i)||i<0||i>=feed.poseLandmarks.length||seen.has(i)||v?.encoding!=='packbits-lsb-base64'||!Number.isSafeInteger(v.width)||!Number.isSafeInteger(v.height)||v.width<1||v.height<1||v.width>640||v.height>360||typeof v.bits!=='string'||!/^[A-Za-z0-9+/]+={0,2}$/.test(v.bits))continue
+   const b=Buffer.from(v.bits,'base64');if(b.length!==Math.ceil(v.width*v.height/8)||b.toString('base64')!==v.bits||!b.some(x=>x!==0))continue
+   seen.add(i);masks.push({personIndex:i,mask:{width:v.width,height:v.height,encoding:v.encoding,bits:v.bits}})
+  }
+  return {version:feed.version+':'+m.observationId,feedVersion:feed.version,observedAt:m.observedAt,observationId:m.observationId,nativeFrameWidth:m.nativeFrameWidth,nativeFrameHeight:m.nativeFrameHeight,masks}
+ }catch{return null}
+}
+export async function proxyHousebotVideo(req,res,pathname){
+ if(!local.includes(req.socket.remoteAddress)){res.writeHead(403);res.end();return}
+ const optical=pathname.match(/^\/api\/housebot\/video\/latency\/(ready|page|clock|start|result)$/)
+ if(optical){
+  const name=optical[1],method=['start','result'].includes(name)?'POST':'GET';
+  if(req.method!==method){res.writeHead(405);res.end();return}
+  try{
+   const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>100000){res.writeHead(413);res.end();return}chunks.push(chunk)}
+   const upstream=await fetch('http://127.0.0.1:18792/'+(name==='page'?'':name),{method,body:method==='POST'?Buffer.concat(chunks):undefined,headers:method==='POST'?{'Content-Type':'application/json'}:{},redirect:'error',signal:AbortSignal.timeout(2000)});
+   const data=Buffer.from(await upstream.arrayBuffer());if(data.length>250000)throw Error('large marker response')
+   res.writeHead(upstream.status,{'Content-Type':name==='page'?'text/html; charset=utf-8':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'"});res.end(data)
+  }catch{res.writeHead(404,{'Cache-Control':'no-store'});res.end()}
+  return
+ }
+
+ const pose=pathname.match(/^\/api\/housebot\/video\/(kitchen|living)\/pose$/)
+ if(pose&&req.method==='GET'){
+   res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'private, no-store','Connection':'keep-alive','X-Accel-Buffering':'no'})
+   let closed=false,busy=false,version=null,architectureVersion=undefined,segmentationVersion=undefined,personMaskVersion=undefined,lensVersion=undefined,last=Date.now()
+   const tick=async()=>{
+      if(closed||busy||res.writableLength>65536)return
+      busy=true;try{const [m,architecture,rawSegmentation]=await Promise.all([readFeedMeta(pose[1]),readArchitectureProjection(pose[1]),readCurrentSegmentation(pose[1])]);if(closed)return
+        const epoch=await readLensEpoch(pose[1]),lensOldVerified=epoch?.phase==='commanding'&&m?.lensOldVerified===true&&m.lensEpoch?.epoch===epoch.epoch&&m.lensEpoch.lastVerifiedOldFrameSha===epoch.lastVerifiedOldFrameSha&&m.lensEpoch.lastVerifiedOldFrameAt===epoch.lastVerifiedOldFrameAt,lensReady=lensFrameEligible(epoch,m?.observedAt)||lensOldVerified,lv=JSON.stringify(epoch),lensChanged=lv!==lensVersion,segmentation=lensFrameEligible(epoch,rawSegmentation?.frameTimestamp)?rawSegmentation:null
+        if(!lensReady&&m){m.poseLandmarks=[];m.detections=null}
+        const personMasks=lensReady?await readCurrentPersonMasks(pose[1],m):null;if(closed)return
+        const av=architecture?.version??null,architectureChanged=av!==architectureVersion,sv=segmentation?.frameVersion??null,segmentationChanged=sv!==segmentationVersion,pv=personMasks?.version??null,personMaskChanged=pv!==personMaskVersion
+        if(lensChanged||m?.version&&(m.version!==version||architectureChanged||segmentationChanged||personMaskChanged)){version=m?.version??null;lensVersion=lv;const payload={...m,lensEpoch:epoch,lensReady,lensOldVerified,architectureObservedAt:architecture?.observedAt??null,personMasks};personMaskVersion=pv;if(architectureChanged){payload.architecture=architecture;architectureVersion=av}if(segmentationChanged){payload.segmentation=segmentation;segmentationVersion=sv}res.write('data: '+JSON.stringify(payload)+'\n\n');last=Date.now()}
+        else if(Date.now()-last>10000){res.write(': heartbeat\n\n');last=Date.now()}
+      }catch{}finally{busy=false}
+   }
+   const t=setInterval(tick,125);res.on('close',()=>{closed=true;clearInterval(t)});void tick();return
+ }
+ if(!['OPTIONS','POST','PATCH','DELETE'].includes(req.method)){res.writeHead(405);res.end();return}
+ const m=pathname.match(/^\/api\/housebot\/video\/([a-z0-9][a-z0-9-]{0,79})\/(whep|rtmp-whep|udp-whep)(?:\/([A-Za-z0-9-]+))?$/)
+ if(!m||m[2]!=='whep'&&m[1]!=='living'){res.writeHead(404);res.end();return}
+ const external=['kitchen','living'].includes(m[1])?null:await readExternalCameraStream(m[1]);if(!['kitchen','living'].includes(m[1])&&!external){res.writeHead(404);res.end();return}
+ const chunks=[];let size=0
+ for await(const c of req){size+=c.length;if(size>65536){res.writeHead(413);res.end();return}chunks.push(c)}
+ const direct=m[2]!=='whep',upstreamPath=external?.path??(m[2]==='rtmp-whep'?'housebot-rtmp-test-living':m[2]==='udp-whep'?'housebot-webcam-direct-living':m[1]);
+ const upstream=(external?'http://127.0.0.1:'+external.whepPort+'/':direct?'http://127.0.0.1:18890/':'http://127.0.0.1:18889/')+upstreamPath+'/whep'+(m[3]?'/'+m[3]:'')
+ const headers={};for(const k of ['content-type','if-match','accept'])if(req.headers[k])headers[k]=req.headers[k]
+ try{
+   const r=await fetch(upstream,{method:req.method,headers,body:size?Buffer.concat(chunks):undefined,redirect:'error',signal:AbortSignal.timeout(8000)})
+   const rh={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}
+   for(const k of ['content-type','etag','link','accept-patch'])if(r.headers.has(k))rh[k]=r.headers.get(k)
+   if(r.headers.has('location')){
+     const l=new URL(r.headers.get('location'),upstream)
+     if(l.origin===new URL(upstream).origin&&new RegExp('^/'+upstreamPath+'/whep/[A-Za-z0-9-]+$').test(l.pathname))rh.Location='/api/housebot/video/'+m[1]+'/'+m[2]+'/'+l.pathname.split('/').at(-1)
+     else throw Error('Unexpected WHEP session location')
+   }
+   const body=Buffer.from(await r.arrayBuffer());res.writeHead(r.status,rh);res.end(body)
+ }catch{res.writeHead(502,{'Cache-Control':'no-store'});res.end()}
+}

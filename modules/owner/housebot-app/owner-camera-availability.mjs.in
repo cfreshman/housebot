@@ -1,0 +1,21 @@
+import {readFile} from 'node:fs/promises';import {join} from 'node:path';
+const validId=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(x);
+const fresh=(v,now,max=3500)=>{const t=typeof v==='number'?v:Date.parse(v);return Number.isFinite(t)&&now-t>=-500&&now-t<=max};
+export function cameraDisplayName(c){const label=typeof c?.displayName==='string'?c.displayName.trim():'';if(label&&label!==c.id&&!/^browser-[a-f0-9]{24}$/.test(label))return label.slice(0,80);if(['living','kitchen'].includes(c?.id))return c.id[0].toUpperCase()+c.id.slice(1);if(c?.id==='kiosk-surface')return 'Kiosk';if(c?.id==='__HB_installation_label_081a2c2dde42a4__-camera')return 'Laptop';return 'Camera'}
+export async function ownerCameraAvailability({state,nativeIds,external,mediaEnabled,clock=Date.now,read=async path=>JSON.parse(await readFile(path,'utf8')),fetchImpl=fetch}){
+ const now=clock(),rows=new Map();
+ for(const id of nativeIds){if(!validId(id))continue;try{const c=await read(join(state,'camera-recovery-'+id+'.json'));if(c.source===id&&c.state==='healthy'&&fresh(c.updatedAt,now)&&Number.isFinite(c.feedAgeMs)&&c.feedAgeMs>=0&&c.feedAgeMs<=2500)rows.set(id,{id,label:cameraDisplayName({id}),mode:mediaEnabled?'video':'preview',ready:true,rate:1})}catch{}}
+ for(const c of external||[]){if(!validId(c.id)||c.status!=='live')continue;let registry;try{registry=await read(join(state,'local-camera-sensors',c.id+'.json'))}catch{continue}if(registry.id!==c.id||registry.kind!=='camera')continue;
+  const encoded=c.encodedVideo?.codec==='h264'&&fresh(c.encodedVideo.observedAt,now,5000),sampled=fresh(registry.lastReceivedAt,now)&&(registry.transport!=='paired-browser-webrtc'||registry.encodedVideo?.ready===true);if(!encoded&&!sampled)continue;
+  if(encoded&&mediaEnabled||sampled)rows.set(c.id,{id:c.id,label:cameraDisplayName(c),mode:encoded&&mediaEnabled?'video':'preview',ready:true,rate:Math.max(.25,Math.min(2,Number(c.sampleTargetHz)||1))});
+ }
+ if(mediaEnabled&&await ownerDisplayStream('kiosk-surface',{state,clock,read,fetchImpl}))rows.set('kiosk-surface',{id:'kiosk-surface',label:'Kiosk',mode:'video',ready:true,rate:1});
+ return [...rows.values()];
+}
+
+export async function ownerDisplayStream(id,{state,clock=Date.now,read=async path=>JSON.parse(await readFile(path,'utf8')),fetchImpl=fetch}={}){
+ if(id!=='kiosk-surface')return null;try{const r=await read(join(state,'kiosk-surface.json')),c=await read(join(state,'browser-video-transport.json'));if(r.sourceId!==id||r.kind!=='display-surface'||r.captureKind!=='dedicated-tab-video'||r.ready!==true||r.audio!==false||!fresh(r.receivedAt,clock(),5000)||!Number.isSafeInteger(r.framesEncoded)||r.framesEncoded<=0||!/^browser-session-[a-f0-9]{32}$/.test(r.path)||c.enabled!==true||![c.rtspPort,c.apiPort].every(x=>Number.isInteger(x)&&x>=1024&&x<=65535))return null;
+ const q=await fetchImpl('http://127.0.0.1:'+c.apiPort+'/v3/paths/get/'+r.path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(600)});if(!q.ok)return null;const a=await q.json();if(a.ready!==true||!Array.isArray(a.tracks)||a.tracks.length!==1||!/^H264$/i.test(a.tracks[0]))return null;
+ return {rtspPort:c.rtspPort,path:r.path,codec:'h264',observedAt:r.receivedAt}
+ }catch{return null}
+}

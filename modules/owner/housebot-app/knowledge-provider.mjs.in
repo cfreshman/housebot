@@ -1,0 +1,21 @@
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {readFile} from 'node:fs/promises'
+const execute=promisify(execFile)
+const configPath='__HB_root_platform_slash_79f01eb0b9ccb8__/work/housebot-sensing/neutrino-decision-config.json'
+const script='__HB_root_home_slash_7ed55b71a2f211__/research/knowledge-ledger-stage/knowledge_explorer.py'
+export async function readKnowledge(input={}){
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['kind','query','id','asof','limit'].includes(k)))throw Error('Invalid knowledge request')
+ if(!['overview','search','entity','assertion','episode'].includes(input.kind))throw Error('Invalid knowledge operation')
+ if(input.query!=null&&(typeof input.query!=='string'||input.query.length>200))throw Error('Invalid query')
+ if(input.id!=null&&(typeof input.id!=='string'||input.id.length>200))throw Error('Invalid entity')
+ if(input.asof!=null&&(typeof input.asof!=='string'||!Number.isFinite(Date.parse(input.asof))))throw Error('Invalid date')
+ if(input.limit!=null&&(!Number.isInteger(input.limit)||input.limit<1||input.limit>24))throw Error('Invalid limit')
+ const cfg=JSON.parse((await readFile(configPath,'utf8')).replace(/^\uFEFF/,''))
+ if(typeof cfg.python!=='string'||typeof cfg.knowledgeDb!=='string')throw Error('Knowledge store not configured')
+ const {stdout}=await execute(cfg.python,['-B',script,'--db',cfg.knowledgeDb,'--args',JSON.stringify(input)],{windowsHide:true,timeout:8000,maxBuffer:450000})
+ const result=JSON.parse(stdout)
+ if(result.status!=='ok')throw Error('Knowledge data unavailable')
+ return result
+}
+

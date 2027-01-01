@@ -1,0 +1,197 @@
+"""Cloud Jev adapter, same typed question/receipt model, separate shadow ledger."""
+import argparse,base64,datetime as dt,hashlib,json,os,re,sqlite3,sys,time,urllib.request,urllib.error,uuid
+from pathlib import Path
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE.parent))
+from question_evidence import STATE,read_frame,validate_plan,group,normalized_answer,append_batch,schema,canonical,supplied_context,with_supplied_context,text_plan
+from ask_decision_adapter import image_region
+KEY_FILE=Path(r'__HB_root_platform_slash_79f01eb0b9ccb8__/.env.local')
+API='https://api.typesafe.ai'
+DATA=STATE/'real-action-validation-capture/20261228T190205Z/od-exact-sample'
+MANIFEST=STATE.parent/'research/real-action-validation/production-od-exact-sample.json'
+DEFAULT_LEDGER=HERE/'cloud-jev-shadow-evidence.sqlite'
+
+def key():
+    k=os.environ.get('TYPESAFE_API_KEY')
+    if not k:
+        m=re.search(r'(?m)^\s*(?:export\s+)?TYPESAFE_API_KEY\s*=\s*([^\r\n]+)',KEY_FILE.read_text(encoding='utf-8-sig'))
+        if not m:raise RuntimeError('configured TypeSafe credential unavailable')
+        k=m.group(1).strip().strip('"\'')
+    if not k:raise RuntimeError('configured TypeSafe credential unavailable')
+    return k
+
+def request(state,questions,model,raw=None,views=None):
+    body={'model':model,'state':state,'questions':questions}
+    headers={'Authorization':'Bearer '+key(),'Content-Type':'application/json'}
+    if raw is not None:
+        token='image_'+uuid.uuid4().hex
+        # Server replaces the opaque asset placeholder present in actual state.
+        body['state']=state+' '+token
+        body['assets']={token:{'type':'image','format':'jpg','data_base64':base64.b64encode(raw).decode('ascii')}}
+        headers['TypeSafe-Danger-Zone-Images']='true'
+    if views:
+        if raw is not None:raise ValueError('ambiguous asset input')
+        assets={}; labels=[]
+        for view,image in views:
+            token='image_'+uuid.uuid4().hex
+            labels.append({**view,'image':token})
+            assets[token]={'type':'image','format':'jpg','data_base64':base64.b64encode(image).decode('ascii')}
+        body['state']={'instructions':state,'camera_views':labels}
+        body['assets']=assets
+        headers['TypeSafe-Danger-Zone-Images']='true'
+    req=urllib.request.Request(API+'/v1/systemone',data=canonical(body).encode('utf8'),headers=headers,method='POST')
+    t=time.perf_counter()
+    try:
+        with urllib.request.urlopen(req,timeout=60) as f:
+            answer=json.load(f)
+            code=f.status
+    except urllib.error.HTTPError as e:
+        # Never print reflected request bodies or private image data on error.
+        detail=None
+        try:
+            err=json.loads(e.read(4096))
+            msg=err.get('detail')
+            if isinstance(msg,str) and len(msg)<=240 and re.fullmatch(r'[A-Za-z0-9 .,:;_()\-/]+',msg) and re.search(r'(?i)image|asset|width|height|pixel|dimension|criteria|question',msg) and not re.search(r'[A-Za-z0-9]{40,}',msg):detail=msg
+        except Exception:pass
+        failure=RuntimeError('TypeSafe HTTP '+str(e.code))
+        failure.safeProviderDetail=detail
+        raise failure from None
+    if code!=200 or not isinstance(answer.get('model'),str) or not answer['model']:
+        raise ValueError('invalid provider response')
+    if set(answer.get('answers',{}))!=set(questions):raise ValueError('incomplete typed answer')
+    for ident,q in questions.items():normalized_answer(q,answer['answers'][ident])
+    usage=answer.get('usage',{})
+    if not all(type(usage.get(k)) is int and usage[k]>=0 for k in ('input_tokens','output_tokens')):raise ValueError('invalid usage')
+    return answer,time.perf_counter()-t
+
+def replay(source,sha):
+    manifest=json.loads(MANIFEST.read_text(encoding='utf-8-sig'))
+    start=dt.datetime.strptime(manifest['rawExpiryParent'],'%Y%m%dT%H%M%SZ').replace(tzinfo=dt.timezone.utc)
+    if dt.datetime.now(dt.timezone.utc)>=start+dt.timedelta(hours=24):
+        raise RuntimeError('authorized historical raw capture expired')
+    rec=next((v for v in manifest['records'] if v['capture']['source']==source and v['capture']['sha256']==sha),None)
+    if not rec:raise ValueError('selected replay receipt is not in approved exact sample')
+    p=(DATA/rec['file']).resolve()
+    if p.parent!=DATA.resolve():raise ValueError('replay file outside approved directory')
+    raw=p.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=sha:raise ValueError('replay digest mismatch')
+    c=rec['capture'];det=rec.get('detector') or {}
+    frame={'source':source,'observedAt':c['observedAt'],'sha256':sha,'frameVersion':c['observedAt']+':'+sha,
+           'width':c['width'],'height':c['height'],'clock':c.get('captureClock',{}),
+           'lensEpoch':det.get('lensEpoch'),'registrationGeneration':det.get('registrationGeneration'),
+           'worldGeometryEligible':False,'timeBasis':'historical receiver arrival; source PTS relative','mode':'authorized selected replay'}
+    return frame,raw
+
+def prepare_jev_image(frame,image):
+    """Keep requested region; resize only the exact crop if too small for contextual vision input.
+    Enlargement adds no source detail and is explicitly recorded, not a wider image."""
+    from PIL import Image
+    import io
+    w,h=frame['width'],frame['height']
+    if min(w,h)>=304:return frame,image
+    factor=304/min(w,h)
+    # Extremely narrow crops are letterboxed only if required to avoid an undue size.
+    nw,nh=max(1,round(w*factor)),max(1,round(h*factor))
+    if max(nw,nh)>1536:
+        factor=1536/max(w,h);nw,nh=max(1,round(w*factor)),max(1,round(h*factor))
+    src=Image.open(io.BytesIO(image)).convert('RGB')
+    scaled=src.resize((nw,nh),Image.Resampling.LANCZOS)
+    canvas=Image.new('RGB',(max(304,nw),max(304,nh)),(114,114,114));canvas.paste(scaled,((canvas.width-nw)//2,(canvas.height-nh)//2))
+    buf=io.BytesIO();canvas.save(buf,format='JPEG',quality=85);data=buf.getvalue()
+    sha=hashlib.sha256(data).hexdigest()
+    v={**frame,'originalCropSha256':frame['sha256'],'originalCropSize':[w,h],'sha256':sha,'width':canvas.width,'height':canvas.height,
+       'frameVersion':frame['frameVersion']+':compatible-image:'+sha,
+       'sentImageTransform':{'method':'resize exact crop, pad if needed, no extra scene pixels','scale':factor,'resized':[nw,nh],'padXY':[(canvas.width-nw)//2,(canvas.height-nh)//2],'note':'No new optical detail.'}}
+    return v,data
+def ask_cloud(args,*,model='jev-latest',mode='fresh',frame_sha=None,ledger=DEFAULT_LEDGER,allow_full=False,diagnostics=None):
+    def mark(stage):
+        if diagnostics is not None:diagnostics['stage']=stage
+    mark('validate-plan')
+    if not isinstance(args,dict) or set(args)-{'source','region','questions','state'}:raise ValueError('tool args')
+    source=args['source'];region=args.get('region')
+    if not isinstance(args['questions'],list) or any(not isinstance(q,dict) or 'source' in q or 'region' in q for q in args['questions']):raise ValueError('questions')
+    plan=[{**q,'source':source,'region':region} for q in args['questions']]
+    checked=validate_plan(plan)
+    if len(group(plan))!=1:raise ValueError('exact one source/region per batch')
+    if region is None and not allow_full:
+        raise ValueError('select a necessary image region for this bounded cloud research request')
+    mark('read-frame')
+    if mode=='replay':
+        frame,raw=replay(source,frame_sha)
+    elif mode=='fresh':
+        frame,raw=read_frame(source,STATE)
+        if region is not None:
+            from spatial_ray_search import retain_exact_frame_witness
+            frame=retain_exact_frame_witness(STATE,frame,raw)
+        clock=frame.get('clock',{})
+        if type(clock.get('sourcePts')) is not int or not clock.get('transportEpoch') or not clock.get('decoderEpoch') or not clock.get('sourceTimebaseDenominator') or not clock.get('sourceTimebaseNumerator'):
+            raise RuntimeError('current source PTS receipt unavailable')
+        frame={**frame,'mode':'current at acquisition'}
+    else:raise ValueError('image acquisition mode')
+    mark('crop-image')
+    frame,image=image_region(frame,raw,region)
+    frame,image=prepare_jev_image(frame,image)
+    if diagnostics is not None:diagnostics.update(source=source,frameSha256=frame['sha256'],imageSize=[frame['width'],frame['height']],parentSha256=frame.get('parentSha256'))
+    mark('provider-request')
+    questions={k:{a:q[a] for a in ('type','instructions','criteria') if a in q} for k,q in checked.items()}
+    visual_state='Study only the supplied visual evidence. Choose unknown if the requested identity or state is not clearly visible; do not infer from what rooms usually contain.'
+    lens=frame.get('lensContext',{'status':'historical-unknown'}); visual_state+=' Camera crop context: '+canonical({'source':frame['source'],'lens':{k:lens.get(k) for k in ('status','readbackMode','readbackName','cameraGeometryValid')},'region':frame.get('region',{}).get('normalized'),'units':'normalized-parent-image top-left origin'})
+    context=supplied_context(args)
+    if context is not None:frame["providedState"]=context;visual_state=with_supplied_context(visual_state,context)
+    response,elapsed=request(visual_state,questions,model,image)
+    actual_model='TypeSafe/'+response['model']
+    answers={k:normalized_answer(q,response['answers'][k]) for k,q in checked.items()}
+    # Same evidence contract, local isolated ledger; model results remain hypotheses.
+    mark('commit-evidence')
+    db=sqlite3.connect(ledger)
+    try:
+        schema(db);ids=append_batch(db,checked,frame,actual_model,response)
+    finally:db.close()
+    return {'status':'model_hypothesis','provider':'typesafe-cloud','model':actual_model,'requestedModel':model,'frame':frame,
+        'answers':answers,'evidenceIds':dict(zip(checked,ids)),'persisted':True,'elapsedSeconds':elapsed,
+        'usage':response['usage'],'sentImageBytes':len(image),'rawRetainedLocally':False,
+        'note':'Selected image and any explicitly supplied text were sent to configured cloud Jev. Exact-frame model hypothesis; not a confirmed fact; no raw output.'}
+
+def ask_text(args,model,preflight=False):
+    context,qs,frame=text_plan(args)
+    if preflight:return {'status':'preflight-ok','frame':frame,'modelCalls':0,'rawRetained':False}
+    questions={k:{a:q[a] for a in ('type','instructions','criteria') if a in q} for k,q in qs.items()}
+    response,elapsed=request(context,questions,model)
+    return {'status':'model_hypothesis','provider':'typesafe-cloud','model':'TypeSafe/'+response['model'],'requestedModel':model,'frame':frame,'answers':{k:normalized_answer(q,response['answers'][k]) for k,q in qs.items()},'persisted':False,'elapsedSeconds':elapsed,'usage':response['usage'],'sentImageBytes':0,'note':'A judgment of supplied text, not a current sensor observation.'}
+
+def text_proof(model):
+    # Actual prior local typed receipt had exact relative PTS, but no eligible world projection.
+    d=json.loads((HERE.parent/'isolated-live-decision-result.json').read_text(encoding='utf-8-sig'))
+    f=d['frame'];state={'observation':{'imageReceiptVerified':True,'worldGeometryEligible':f['worldGeometryEligible'],
+             'registrationGeneration':f['registrationGeneration'],'timeBasis':f['timeBasis']}}
+    questions={'geometry_supported':{'type':'noul','instructions':'Does the supplied observation establish that a world-space projection is eligible?'},
+               'timing_basis':{'type':'choice','instructions':'What timing basis is explicitly supported by the observation?',
+               'criteria':{'relative':'Receiver arrival and relative source PTS','absolute_exposure':'Verified absolute sensor exposure time','unknown':'Timing basis not specified'}}}
+    ans,elapsed=request(state,questions,model)
+    return {'model':ans['model'],'requestedModel':model,'status':'actual-text-proof','sourceReceiptSha256':f['sha256'],
+      'answers':{k:normalized_answer(q,ans['answers'][k]) for k,q in questions.items()},'elapsedSeconds':elapsed,'usage':ans['usage'],'sentImageBytes':0}
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('--model',default='jev-latest')
+    p.add_argument('--mode',choices=('fresh','replay'),default='fresh')
+    p.add_argument('--frame-sha')
+    p.add_argument('--args')
+    p.add_argument('--ledger','--evidence-db',dest='ledger',type=Path,default=DEFAULT_LEDGER)
+    p.add_argument('--allow-full',action='store_true',help='trusted explicit bounded research authorization; not a model argument')
+    p.add_argument('--text-proof',action='store_true')
+    a=p.parse_args()
+    try:
+        out=text_proof(a.model) if a.text_proof else ask_cloud(json.loads(a.args),model=a.model,mode=a.mode,frame_sha=a.frame_sha,ledger=a.ledger,allow_full=a.allow_full)
+        print(canonical(out))
+    except Exception as e:
+        # RuntimeError from HTTP only contains status; all other details withheld.
+        print(canonical({'status':'error','error':type(e).__name__,'reason':str(e) if isinstance(e,RuntimeError) else 'invalid/unavailable evidence or provider response','note':'Cloud decision unavailable; not a negative observation.'}))
+        sys.exit(1)
+if __name__=='__main__':main()
+
+
+
+
+
+

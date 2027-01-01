@@ -1,0 +1,13 @@
+#station-settings-dialog{width:min(460px,92vw)}
+#station-settings-dialog .detail-shell{padding:22px 26px}
+#station-settings-dialog .detail-header{padding-bottom:12px;margin-bottom:16px}
+#station-settings-dialog .detail-header h2{font-size:26px}
+.hb-pair-settings h3{font-size:19px;margin:0 0 6px}
+.hb-pair-settings p{font-size:14px;color:var(--muted);margin:0 0 14px}
+#housebot-pairing-form{display:grid;gap:11px}
+#housebot-pairing-form label{display:grid;gap:5px;color:var(--muted);font:500 13px var(--sans)}
+#housebot-pairing-form input{background:#111819;border:1px solid #52605e;border-radius:5px;padding:11px;color:var(--ink);font:16px var(--sans);width:100%;min-width:0}
+#housebot-pairing-form button{justify-self:start}
+#housebot-pairing-result{text-align:center}
+#housebot-pairing-qr{display:block;width:min(260px,100%);height:auto;aspect-ratio:1;margin:0 auto 10px;image-rendering:pixelated;background:#fff}
+#station-settings-dialog [hidden]{display:none!important}

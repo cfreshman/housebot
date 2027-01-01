@@ -1,0 +1,6 @@
+{
+  "origin": "https://home.example.org",
+  "port": 8080,
+  "name": "My home",
+  "harness": false
+}

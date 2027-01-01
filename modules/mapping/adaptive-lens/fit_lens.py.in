@@ -1,0 +1,60 @@
+"""Fit a lens model against fixed physical mount + independent map landmarks.
+Only JSON geometry/count/quality output; caller supplies existing/transient image.
+"""
+import sys,json,hashlib,argparse
+from pathlib import Path
+import cv2,numpy as np
+from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
+cv2.setNumThreads(1);cv2.setRNGSeed(20261228)
+BASE=Path(r'__HB_root_home_windows_23622f586946a3__\state\calibration')
+def fit(image,anchor,mode):
+ d=np.load(BASE/'map-descriptors-normal-light-v1.npz'); Xmap=d['xyz']; IDs=d['ids']; descriptors=d['descriptors']; images=[image] if isinstance(image,bytes) else image
+ matcher=cv2.FlannBasedMatcher(dict(algorithm=1,trees=4),dict(checks=80));matcher.add([descriptors]);matcher.train();unique={};native=None
+ for frame in images:
+  im=cv2.imdecode(np.frombuffer(frame,np.uint8),cv2.IMREAD_GRAYSCALE)
+  if im is None:continue
+  native=im.shape[::-1];im=cv2.resize(im,(1920,1080));kp,desc=cv2.SIFT_create(nfeatures=5000,contrastThreshold=.018).detectAndCompute(im,None)
+  if desc is None:continue
+  for ms in matcher.knnMatch(desc,k=6):
+   m=ms[0];n=next((a for a in ms[1:] if IDs[a.trainIdx]!=IDs[m.trainIdx]),None)
+   if n is None or m.distance>=.84*n.distance:continue
+   pid=IDs[m.trainIdx];old=unique.get(pid);ratio=m.distance/n.distance
+   if old is None or ratio<old[0]:unique[pid]=(ratio,m.trainIdx,kp[m.queryIdx].pt)
+ if not unique:return {'valid':False,'reason':'no features'}
+ ms=list(unique.values());ids=np.array([IDs[m[1]] for m in ms]);X=np.array([Xmap[m[1]] for m in ms]);uv=np.array([m[2] for m in ms]);R=np.array(anchor['R_world_to_camera']);t=np.array(anchor['t_world_to_camera']);q=X@R.T+t
+ train=np.flatnonzero((ids%5!=0)&(q[:,2]>0));test=np.flatnonzero((ids%5==0)&(q[:,2]>0))
+ if len(train)<15 or len(test)<6:return {'valid':False,'reason':'independent landmarks insufficient','matches':len(ms),'train':len(train),'heldoutMatches':len(test)}
+ def norm(a,v):
+  f,k,s,cx,cy=v;v=(a-[cx,cy])/f;v[:,0]*=1-s*np.minimum((v[:,0]*f/960)**2,1);r=np.linalg.norm(v,axis=1);theta=r.copy()
+  for _ in range(8):
+   z=1+3*k*theta**2;z=np.where(abs(z)<.05,np.where(z>=0,.05,-.05),z);theta-=(theta+k*theta**3-r)/z
+  return v*(np.tan(np.clip(theta,0,1.52))/np.maximum(r,1e-8))[:,None]
+ def res(v,inds,R0=R,t0=t):
+  qq=X[inds]@R0.T+t0;return ((qq[:,:2]/np.maximum(qq[:,2,None],1e-8)-norm(uv[inds],v))*v[0]).ravel()
+ def errors(v,inds,R0=R,t0=t):
+  qq=X[inds]@R0.T+t0;return np.where(qq[:,2]>0,np.linalg.norm(res(v,inds,R0,t0).reshape(-1,2),axis=1),np.inf)
+ bounds=([400,-.049,0,900,480],[4000,1,.5,1020,600]);base=np.array([float(anchor[k]) for k in ['f','k','stretch','cx','cy']]);base=np.clip(base,np.array(bounds[0])+1e-6,np.array(bounds[1])-1e-6)
+ starts=[base]+[np.array([f,.12,s,960,540]) for f in (700,1000,1400,2200) for s in (0.01,.28)]
+ best=None
+ for ini in starts:
+  try:
+   a=least_squares(res,ini,args=(train,),loss='cauchy',f_scale=4,bounds=bounds,max_nfev=80).x;er=errors(a,train);support=train[er<12];score=(len(support),-float(np.median(er[er<12])) if len(support) else -1e9)
+   if best is None or score>best[0]:best=(score,a,support)
+  except (ValueError,FloatingPointError):pass
+ if best is None or len(best[2])<15:return {'valid':False,'reason':'fitted lens lacks training support','matches':len(ms),'trainSupport':len(best[2]) if best else 0,'heldoutMatches':len(test)}
+ _,a,support=best;a=least_squares(res,a,args=(support,),loss='soft_l1',f_scale=3,bounds=bounds,max_nfev=120).x
+ er=errors(a,train);te=errors(a,test);support=train[er<15];held=test[te<15];te=te[te<15]
+ def cells(ix):return len(set((min(3,int(x//480)),min(3,int(y//270))) for x,y in uv[ix]))
+ # Independently fit an unconstrained mount pose using only training landmarks, then
+ # measure disagreement with the anchored physical mount, never select on heldout.
+ y=norm(uv,a);ok,rvec,tvec,idx=cv2.solvePnPRansac(X[train],y[train],np.eye(3),None,iterationsCount=3500,reprojectionError=.012,confidence=.999,flags=cv2.SOLVEPNP_EPNP)
+ rotation=1e9;shift=1e9
+ if ok and idx is not None and len(idx)>=15:
+  ix=train[idx.ravel()];v=least_squares(lambda v:res(a,ix,Rotation.from_rotvec(v[:3]).as_matrix(),v[3:6]),np.r_[rvec.ravel(),tvec.ravel()],loss='soft_l1',f_scale=3,max_nfev=100).x; RR=Rotation.from_rotvec(v[:3]).as_matrix();tt=v[3:6]
+  rotation=float(np.degrees(Rotation.from_matrix(RR@R.T).magnitude()));shift=float(np.linalg.norm(-RR.T@tt+R.T@t)/max(np.median(q[support,2]),1e-8))
+ median=float(np.median(te)) if len(te) else 999.;p90=float(np.percentile(te,90)) if len(te) else 999.;valid=bool(len(support)>=18 and len(held)>=10 and cells(held)>=4 and median<=5 and p90<=10 and rotation<=2 and shift<=.02)
+ return {'lensMode':mode,'valid':valid,'imageSha256':[hashlib.sha256(x).hexdigest() for x in images],'inputDimensions':native,'modelDimensions':[1920,1080],'mountRevision':anchor['registeredAt'],'R_world_to_camera':R.tolist(),'t_world_to_camera':t.tolist(),'position_display':anchor['position_display'],'f':a[0],'k':a[1],'stretch':a[2],'cx':a[3],'cy':a[4],'registered_points':len(support),'heldout':len(held),'heldoutMatches':len(test),'heldoutCoverageCells':cells(held),'trainingCoverageCells':cells(support),'trainingMedianReprojectionPx':float(np.median(er[er<15])) if len(support) else 999.,'median_reprojection_px':median,'p90_reprojection_px':p90,'heldoutBeforePnP':True,'rotationDifferenceDeg':rotation,'centerShiftFraction':shift,'model':'anchored per-lens angular radial+side warp; independent prefit map heldout; free PnP cross-check'}
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('--image',type=Path,required=True);p.add_argument('--anchor',type=Path,required=True);p.add_argument('--mode',required=True);a=p.parse_args();print(json.dumps(fit(a.image.read_bytes(),json.loads(a.anchor.read_text()),a.mode),allow_nan=False))
+

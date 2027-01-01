@@ -1,0 +1,58 @@
+import {calibratedPinholeGeometry} from './camera-map-geometry.mjs';
+import {readdir,readFile,stat} from 'node:fs/promises';import {join} from 'node:path';import {createHash} from 'node:crypto';
+const validId=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(s);const root=()=>process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state';const validTime=s=>typeof s==='string'&&Number.isFinite(Date.parse(s));const fresh=(s,now,max=2500)=>validTime(s)&&now-Date.parse(s)>=-500&&now-Date.parse(s)<=max;
+async function entry(id,dir){if(!validId(id))return null;try{const p=join(dir,'local-camera-sensors',id+'.json'),s=await stat(p);if(!s.isFile()||s.size>32768)return null;const c=JSON.parse(await readFile(p,'utf8'));if(c.schema!==1||c.id!==id||c.kind!=='camera'||!['enrolled-native-mtls','paired-browser-webrtc','paired-browser-e2e','paired-browser-dual'].includes(c.transport)||!Number.isInteger(c.localPreviewPort)||c.localPreviewPort<1024||c.localPreviewPort>65535||c.worldGeometryEligible!==false)return null;if(c.transport.startsWith('paired-browser-')){const cfg=JSON.parse(await readFile(join(dir,'browser-video-transport.json'),'utf8'));if(!/^browser-[0-9a-f]{24}$/.test(id)||cfg.enabled!==true||c.localPreviewPort!==cfg.previewPort)return null}return c}catch{return null}}
+// Camera registration is independent of person tracking. A live feed alone
+// never establishes a map position, nor does registration certify a pose.
+async function cameraRegistration(dir, source, live, width, height, now) {
+ const none={registrationStatus:'Uncalibrated',independentCalibration:null}
+ let reg,bytes
+ try{
+  bytes=await readFile(join(dir,'calibration',source+'-registration.json'))
+  reg=JSON.parse(bytes.toString('utf8'))
+ }catch{return none}
+ const lens=reg?.lensCalibration,optics=reg?.opticalModel
+ if(!reg?.registeredAt||lens?.validated!==true||!lens.epoch||lens.activationEvidence?.source!==source||
+    optics?.kind!=='pinhole-radial-v1'||optics.validated!==true||!(optics.width>0&&optics.height>0))return none
+ const unverified={registrationStatus:'Unverified',independentCalibration:null}
+ try{
+  const [status,map]=await Promise.all([readFile(join(dir,'camera-calibration-status.json'),'utf8'),readFile(join(dir,'calibration','reference-display-transform.json'))])
+  const receipt=JSON.parse(status),ack=receipt?.sources?.[source]
+  const sha=x=>createHash('sha256').update(x).digest('hex')
+  if(!live||receipt?.schema!==1||receipt.authority!=='independent-camera-registration'||
+     receipt.poseInferenceRequired!==false||!fresh(receipt.updatedAt,now,3500)||
+     ack?.source!==source||ack.validForPoseGeometry!==false||!fresh(ack.observedAt,now,3500)||
+     !/^[a-f0-9]{64}$/.test(ack.frameSha256||'')||ack.registrationGeneration!==reg.registeredAt||
+     ack.registrationSha256!==sha(bytes)||reg.mapFrameSha256!==sha(map)||ack.lensEpoch!==lens.epoch||
+     !(width>0&&height>0&&ack.frameWidth>0&&ack.frameHeight>0)||
+     width*optics.height!==height*optics.width||ack.frameWidth*optics.height!==ack.frameHeight*optics.width)return unverified
+  const registered=ack.state==='registered'&&ack.validCameraGeometry===true&&ack.alignment?.status==='stable'
+  const adjusting=ack.state==='calibrating'
+  const geometry=registered?calibratedPinholeGeometry(reg,JSON.parse(map.toString('utf8'))):null;
+  if(registered&&!geometry)return unverified;
+  const state=registered?'registered':adjusting?'calibrating':'unverified'
+  return {...(geometry||{}),registrationStatus:registered?'Registered':adjusting?'Calibrating':'Unverified',
+    independentCalibration:{state,validCameraGeometry:registered,validForPoseGeometry:false,
+      registrationGeneration:reg.registeredAt,lensEpoch:lens.epoch,observedAt:ack.observedAt,updatedAt:receipt.updatedAt}}
+ }catch{return unverified}
+}
+
+export async function readExternalCameras(dir=root(),now=Date.now()){try{let profiles={};try{const p=JSON.parse(await readFile(join(dir,'sensor-display-profiles.json'),'utf8'));if(p.schema===1)profiles=p.cameras||{}}catch{};const files=(await readdir(join(dir,'local-camera-sensors'))).filter(x=>x.endsWith('.json')&&validId(x.slice(0,-5))).slice(0,32),out=[];for(const f of files){const c=await entry(f.slice(0,-5),dir);if(!c||profiles[c.id]?.hidden===true)continue;const sampledLive=fresh(c.lastReceivedAt,now),rate=Number.isFinite(c.sampleTargetHz)?c.sampleTargetHz:null;const preferred=typeof profiles[c.id]?.label==='string'?profiles[c.id].label.trim().slice(0,100):null;const name=preferred|| (typeof c.displayName==='string'&&c.displayName.trim()?c.displayName.trim().slice(0,100):c.id);const encoded=await readExternalCameraStream(c.id,dir,now);const live=Boolean(encoded)||sampledLive;const width=Number.isInteger(encoded?.width)&&encoded.width>0?encoded.width:Number.isInteger(c.width)&&c.width>0?c.width:null,height=Number.isInteger(encoded?.height)&&encoded.height>0?encoded.height:Number.isInteger(c.height)&&c.height>0?c.height:null;out.push({id:c.id,displayName:name,status:live?'live':'stale',observedAt:encoded?.observedAt||c.lastReceivedAt,persons:null,inferenceMs:null,streamType:encoded?(encoded.codec==='h264'?'encoded-h264':'encoded-video'):'sampled-jpeg',...(encoded?{encodedVideo:{codec:encoded.codec,observedAt:encoded.observedAt,width:encoded.width,height:encoded.height}}:{}),sampleTargetHz:rate,geometryStatus:{validForWorldGeometry:false,validForPoseGeometry:false},...await cameraRegistration(dir,c.id,live,width,height,now),feed:width&&height?{observedAt:encoded?.observedAt||c.lastReceivedAt,width,height,version:encoded?(c.encodedVideo?.epoch+':'+(c.encodedVideo?.packetsReceived??c.encodedVideo?.framesDecoded)):c.streamEpoch+':'+c.lastSequence,sha256:c.lastFrameSha256,transport:encoded?(encoded.codec==='h264'?'registered-encoded-h264':'registered-encoded-video'):'sampled-jpeg',detections:null}:null})}return out}catch{return []}}
+export async function readExternalCameraFeed(id,dir=root(),now=Date.now(),fetchImpl=fetch){const c=await entry(id,dir);if(!c||!fresh(c.lastReceivedAt,now)||c.transport==='paired-browser-webrtc'&&c.encodedVideo?.ready!==true)return null;try{const r=await fetchImpl('http://127.0.0.1:'+c.localPreviewPort+'/v1/camera/'+encodeURIComponent(id)+'/latest',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2000)});if(!r.ok||r.headers.get('content-type')?.split(';')[0]!=='image/jpeg'||r.headers.get('x-housebot-world-geometry-eligible')!=='false')return null;const sha=r.headers.get('x-housebot-frame-sha256'),observedAt=r.headers.get('x-housebot-observed-at'),version=r.headers.get('x-housebot-frame-version'),width=Number(r.headers.get('x-housebot-width')),height=Number(r.headers.get('x-housebot-height')),advertised=Number(r.headers.get('content-length'));if(!/^[a-f0-9]{64}$/.test(sha||'')||!fresh(observedAt,now)||!version||version.length>200||!Number.isInteger(width)||width<1||width>4096||!Number.isInteger(height)||height<1||height>4096||!Number.isInteger(advertised)||advertised<4||advertised>1000000)return null;const reader=r.body.getReader();let total=0,chunks=[];try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>advertised){await reader.cancel();return null}chunks.push(Buffer.from(value))}}finally{reader.releaseLock()};const buffer=Buffer.concat(chunks);if(buffer.length!==advertised||buffer[0]!==255||buffer[1]!==216||buffer.at(-2)!==255||buffer.at(-1)!==217||createHash('sha256').update(buffer).digest('hex')!==sha)return null;return{buffer,meta:{observedAt,version,width,height,sha256:sha,detections:null,transport:'sampled-jpeg'}}}catch{return null}}
+
+// Encoded media is independently registered, never inferred from a sampled JPEG.
+export async function readExternalCameraStream(id,dir=root(),now=Date.now()){
+ const c=await entry(id,dir),v=c?.encodedVideo;
+ if(!c||(c.transport!=='paired-browser-dual'&&!fresh(c.lastReceivedAt,now,5000))||v?.ready!==true||!['h264','vp8','vp9','av1'].includes(v.protocol)||!fresh(v.observedAt,now,5000)||!validId(v.path)||!Number.isInteger(v.rtspPort)||v.rtspPort<1024||v.rtspPort>65535||!Number.isInteger(v.whepPort)||v.whepPort<1024||v.whepPort>65535)return null;
+ if(c.transport.startsWith('paired-browser-')){try{const cfg=JSON.parse(await readFile(join(dir,'browser-video-transport.json'),'utf8'));if(cfg.enabled!==true||v.rtspPort!==cfg.rtspPort||v.whepPort!==cfg.whipPort||!/^browser-session-[0-9a-f]{32}$/.test(v.path))return null}catch{return null}}else if(v.protocol!=='h264')return null;
+ return {id,path:v.path,rtspPort:v.rtspPort,whepPort:v.whepPort,codec:v.protocol,observedAt:v.observedAt,width:Number.isInteger(v.width)?v.width:c.width,height:Number.isInteger(v.height)?v.height:c.height};
+}
+
+
+
+// An already registered, live browser camera may have only a sampled local
+// preview, independently from its remote owner/guest display-video path.
+export async function readExternalPreviewEndpoint(id,dir=root(),now=Date.now()){
+ const c=await entry(id,dir);if(!c||!fresh(c.lastReceivedAt,now)||!c.transport.startsWith('paired-browser-'))return null;
+ return {id,url:'http://127.0.0.1:'+c.localPreviewPort+'/v1/camera/'+id+'/latest'}
+}

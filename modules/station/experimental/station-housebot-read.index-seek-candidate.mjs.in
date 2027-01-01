@@ -1,0 +1,342 @@
+import {readExternalCameras} from './external-camera-preview.mjs'
+import {observedMotionMarkers} from './station-housebot-motion-markers.mjs';
+import {currentContainment} from './station-housebot-lens-containment.mjs';
+import {readLensPolicy,lensEligibility} from './station-housebot-lens-policy.mjs';
+import {readLensVisual} from './station-housebot-lens-visual.mjs';
+import {DatabaseSync} from 'node:sqlite'
+import {readFile,stat,open} from 'node:fs/promises'
+import {join,dirname} from 'node:path'
+import {createHash} from 'node:crypto'
+import {readFeedMeta,readLensEpoch,lensFrameEligible} from './station-housebot-feed.mjs'
+const finite=v=>typeof v==='number'&&Number.isFinite(v)
+const vec=(v,n=3)=>Array.isArray(v)&&v.length===n&&v.every(finite)?v:null
+const iso=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?x:null
+const fresh=(x,now)=>iso(x)&&now-Date.parse(x)>=-5000&&now-Date.parse(x)<10000
+const text=(x,n=160)=>typeof x==='string'?x.slice(0,n):null
+const safeLandmark=l=>finite(l?.x)&&finite(l?.y)&&Math.abs(l.x)<5&&Math.abs(l.y)<5?{x:l.x,y:l.y,visibility:finite(l.visibility)?l.visibility:null,presence:finite(l.presence)?l.presence:null}:null
+// Invert the actual calibrated SuperView lens for full native image perimeter.
+ // Unit-depth rays are expressed in the same reconstruction coordinates as camera.position.
+ export function calibratedFrustum(cal,basis){
+  const mat=x=>Array.isArray(x)&&x.length===3&&x.every(r=>vec(r)),R=cal?.R_world_to_camera
+  if(!mat(R)||!mat(basis)||!vec(cal?.position_display)||![cal.f,cal.k,cal.stretch,cal.cx,cal.cy].every(finite)||cal.f<=0)return null
+  const mul=(v,M)=>[0,1,2].map(j=>v.reduce((n,x,i)=>n+x*M[i][j],0))
+  const ray=(u,v)=>{
+   let x=(u*1920-cal.cx)/cal.f,y=(v*1080-cal.cy)/cal.f
+   x*=1-cal.stretch*Math.min((x*cal.f/960)**2,1)
+   const radius=Math.hypot(x,y);let theta=radius
+   for(let i=0;i<10;i++){const d=1+3*cal.k*theta*theta;if(Math.abs(d)<1e-8)return null;theta-=(theta+cal.k*theta**3-radius)/d}
+   if(theta<0||theta>=1.52||Math.abs(theta+cal.k*theta**3-radius)>1e-5)return null
+   const f=Math.tan(theta)/Math.max(radius,1e-8)
+   return mul(mul([x*f,y*f,1],R),basis)
+  }
+  const n=10,uv=[]
+  for(let i=0;i<n;i++)uv.push([i/n,0])
+  for(let i=0;i<n;i++)uv.push([1,i/n])
+  for(let i=0;i<n;i++)uv.push([1-i/n,1])
+  for(let i=0;i<n;i++)uv.push([0,1-i/n])
+  const rays=uv.map(([u,v])=>ray(u,v));if(rays.some(x=>!vec(x)))return null
+  return {origin:cal.position_display,rays,corners:[0,n,2*n,3*n],method:'calibrated SuperView native perimeter bearing; finite display depth',registrationGeneration:cal.registeredAt}
+ }
+ const frustumCache=new Map()
+ const cameraGapCache=new Map()
+ export function lastRecordedSourceGap(rows){
+  let start=null,last=null
+  for(const x of rows){const at=Date.parse(x.at);if(!Number.isFinite(at))continue
+   if(['health-waiting','health-recovering','health-backoff','health-awaiting-new-frame'].includes(x.stage)&&!start&&finite(x.feedAgeMs)&&x.feedAgeMs>=0)start={firstFrameAt:at-x.feedAgeMs,firstDetectedAt:at}
+   if(x.stage==='health-healthy'){if(start&&finite(x.feedAgeMs)&&x.feedAgeMs>=0){const recovered=at-x.feedAgeMs,durationMs=recovered-start.firstFrameAt;if(durationMs>=0)last={startedAt:new Date(start.firstFrameAt).toISOString(),detectedAt:new Date(start.firstDetectedAt).toISOString(),recoveredAt:new Date(recovered).toISOString(),durationMs:Math.round(durationMs),kind:'recorded source gap; prior cause unknown'}}start=null}
+  }return last
+ }
+ export async function readCameraVideoHealth(source,dir,now=Date.now()){
+  if(!['kitchen','living'].includes(source))return null
+  const read=async f=>{try{return JSON.parse(await readFile(join(dir,f),'utf8'))}catch{return null}}
+  const [frame,recovery,maintenance]=await Promise.all([read('segmentation-input/'+source+'.json'),read('camera-recovery-'+source+'.json'),read('camera-recovery-'+source+'-maintenance.json')])
+  const p=join(dir,'camera-recovery-'+source+'.jsonl');let lastGap=null
+  try{const info=await stat(p),key=String(info.mtimeMs)+'|'+info.size,old=cameraGapCache.get(p)
+   if(old?.key===key)lastGap=old.lastGap
+   else{const len=Math.min(info.size,65536),fd=await open(p,'r');try{const bytes=Buffer.alloc(len);await fd.read(bytes,0,len,info.size-len);const lines=bytes.toString('utf8').split('\n');if(info.size>len)lines.shift();lastGap=lastRecordedSourceGap(lines.flatMap(s=>{try{return [JSON.parse(s)]}catch{return []}}));cameraGapCache.set(p,{key,lastGap})}finally{await fd.close()}}
+  }catch{}
+  const lastFrameAt=iso(frame?.observedAt),watchdogAt=iso(recovery?.updatedAt),watchdogFresh=watchdogAt&&now-Date.parse(watchdogAt)<8000&&now-Date.parse(watchdogAt)>=-500
+  const planned=maintenance?.source===source&&iso(maintenance.at)&&typeof maintenance.state==='string'?{state:text(maintenance.state,100),at:maintenance.at}:null
+  return {lastFrameAt,watchdogAt,watchdogState:watchdogFresh?text(recovery.state,100):null,plannedPause:planned,lastSourceGap:lastGap}
+ }
+// Separate actual world-geometry eligibility from live video and held camera poses.
+ // invalidObservedSince is a lower-bound observation at this reader, never a
+ // fabricated outage start inferred from the last calibration timestamp.
+ const geometryInvalidSince=new Map()
+ const exactGeneration=(a,b)=>typeof a==='string'&&typeof b==='string'&&a===b
+ const freshAt=(stamp,now,limit)=>{const age=now-Date.parse(stamp);return Number.isFinite(age)&&age>=-500&&age<=limit}
+ function opticalActivation(camera,reg,frameAt){
+  const e=camera.lensEpoch,l=reg?.lensCalibration||{},m=reg?.lensModel||null
+  if(!e||e.phase!=='settled'||e.requestedMode==null||e.readbackMode==null||!lensFrameEligible(e,frameAt))return false
+  const matched=l.validated===true&&l.epoch===e.epoch&&l.requestedMode===e.requestedMode&&l.reportedMode===e.readbackMode
+  const activation=l.activationEvidence,proof=matched&&activation?.source===camera.id&&activation.epoch===e.epoch&&activation.requestedMode===e.requestedMode&&activation.reportedMode===e.readbackMode&&/^[a-f0-9]{64}$/i.test(activation.frameSha256||'')&&Date.parse(activation.frameObservedAt)>=Date.parse(e.firstFreshFrameAt)&&Date.parse(reg.registeredAt)>=Date.parse(activation.frameObservedAt)&&Number.isFinite(activation.opticalProof?.verified)&&activation.opticalProof.verified>0
+  if(e.requestedMode===3&&e.readbackMode===3){
+   // Exact accepted legacy broad PnP after current fresh restored frame is
+   // the same authority used in camera_motion.py; never accept old alternate.
+   return !m&&(proof||(!l.requestedMode||l.requestedMode===3)&&(!l.reportedMode||l.reportedMode===3)&&Date.parse(reg?.registeredAt)>=Date.parse(e.firstFreshFrameAt))
+  }
+  return proof&&m?.validated===true
+ }
+ // Independent camera calibration is display authority only, never pose/world authority.
+export function independentCameraStatus(value,id,epoch,registration,registrationSha,now=Date.now()){
+ const r=value?.sources?.[id],valid=['registered','calibrating','unverified','frame-unavailable','lens-transition'];
+ if(value?.schema!==1||value.authority!=='independent-camera-registration'||value.poseInferenceRequired!==false||!freshAt(value.updatedAt,now,3000)||r?.source!==id||!valid.includes(r.state)||r.validForPoseGeometry!==false||!freshAt(r.observedAt,now,3000)||!epoch||r.lensEpoch!==epoch.epoch||!registration||!exactGeneration(r.registrationGeneration,registration.registeredAt)||r.registrationSha256!==registrationSha||!/^[a-f0-9]{64}$/i.test(r.frameSha256||''))return null;
+ const registered=r.state==='registered'&&r.validCameraGeometry===true&&epoch.phase==='settled';
+ return {state:registered?'registered':r.state==='calibrating'?'calibrating':'unverified',observedAt:r.observedAt,validCameraGeometry:registered,registrationGeneration:registration.registeredAt,lensEpoch:r.lensEpoch,reason:text(r.reason,160)};
+}
+// Same B transpose times camera-R transpose convention as floor_tracking.py.
+export function independentCameraOrientation(reg,basis){
+ const R=reg?.R_world_to_camera,mat=x=>Array.isArray(x)&&x.length===3&&x.every(r=>vec(r));
+ if(!mat(R)||!mat(basis))return null;
+ const M=Array.from({length:3},(_,i)=>Array.from({length:3},(_,j)=>[0,1,2].reduce((n,k)=>n+basis[k][i]*R[j][k],0)));
+ const [[a,b,c],[d,e,f],[g,h,i]]=M;
+ const det=a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g);if(Math.abs(det-1)>.01)return null;
+ // Reject malformed camera rotation rather than normalizing an arbitrary matrix.
+ for(let j=0;j<3;j++)for(let k=0;k<3;k++)if(Math.abs(M[j].reduce((n,v,l)=>n+v*M[k][l],0)-(j===k?1:0))>.01)return null;
+ let x,y,z,w,s;
+ if(a+e+i>0){s=Math.sqrt(a+e+i+1)*2;w=.25*s;x=(h-f)/s;y=(c-g)/s;z=(d-b)/s}
+ else if(a>e&&a>i){s=Math.sqrt(1+a-e-i)*2;w=(h-f)/s;x=.25*s;y=(b+d)/s;z=(c+g)/s}
+ else if(e>i){s=Math.sqrt(1+e-a-i)*2;w=(c-g)/s;x=(b+d)/s;y=.25*s;z=(f+h)/s}
+ else{s=Math.sqrt(1+i-a-e)*2;w=(d-b)/s;x=(c+g)/s;y=(f+h)/s;z=.25*s}
+ const n=Math.hypot(x,y,z,w);return n>0&&[x,y,z,w].every(Number.isFinite)?[x/n,y/n,z/n,w/n]:null
+}
+export function cameraGeometryStatus(camera,guard,guardUpdatedAt,now=Date.now(),history=geometryInvalidSince,key=camera.id,{registration,sceneMotion,rawFrameAt}={}){
+  const fresh=freshAt(guardUpdatedAt,now,2000)&&freshAt(guard?.guardedAt,now,2000)
+  const located=!!vec(camera.position)&&!!vec(camera.orientation,4),epoch=camera.lensEpoch
+  const frameAt=rawFrameAt??camera.videoHealth?.lastFrameAt??camera.feed?.observedAt,streamFresh=freshAt(frameAt,now,2500),poseFresh=camera.status==='live'
+  const gen=registration?.registeredAt,exact=!!gen&&['registrationGeneration','markerGeneration','poseGeneration'].every(k=>exactGeneration(guard?.[k],gen))
+  const sceneExact=exactGeneration(sceneMotion?.registrationGeneration,gen)&&exactGeneration(sceneMotion?.registrationValidity?.registrationGeneration,gen)
+  const optics=opticalActivation(camera,registration,frameAt)
+  const oldPose=epoch?.phase==='commanding'&&guard?.validForPoseGeometry===true&&guard.poseGeometryPreviousEpoch===epoch.previousEpoch&&exactGeneration(guard.poseGeometryRegistrationGeneration,gen)&&exactGeneration(epoch.previousRegistrationGeneration,gen)&&guard.poseGeometryVerifiedOldFrameSha===epoch.lastVerifiedOldFrameSha&&/^[a-f0-9]{64}$/i.test(epoch.lastVerifiedOldFrameSha||'')&&guard.validForPoseGeometryThrough===epoch.lastVerifiedOldFrameAt&&freshAt(guard.poseGeometryObservedAt,now,750)&&freshAt(guard.validForPoseGeometryThrough,now,750)
+  let state='unknown',reason='registration evidence unavailable'
+  if(!streamFresh){state='inactive';reason='camera stream inactive'}
+  else if(!fresh||!guard){state='unknown';reason='registration evidence stale or unavailable'}
+  else if(!located){state='unlocalized';reason='no registered camera position'}
+  else if(!exact||!sceneExact){state='unlocalized';reason='registration generation not acknowledged'}
+  else if(oldPose){state='pose-only';reason='verified old optics during lens switch'}
+  else if(!optics){state='unlocalized';reason=epoch?.phase!=='settled'?'lens transition':'current optical activation unverified'}
+  else if(guard.validForWorldGeometry===true&&sceneMotion?.registrationValidity?.validForWorldGeometry===true){state='valid';reason=text(guard.reason,160)||'stable reference alignment'}
+  else if(guard.validForPoseGeometry===true&&sceneMotion?.registrationValidity?.validForPoseGeometry===true){state='pose-only';reason=text(guard.reason,160)||'pose-only registration'}
+  else{state='unlocalized';reason=text(guard.reason,160)||'registration not verified'}
+  if(state==='valid')history.delete(key)
+  else if(!history.has(key))history.set(key,now)
+  const since=history.get(key)
+  return {state,validForWorldGeometry:state==='valid',validForPoseGeometry:state==='valid'||state==='pose-only',reason,streamFresh,poseFresh,authorityFresh:fresh,invalidObservedSince:finite(since)?new Date(since).toISOString():null,invalidElapsedMs:finite(since)?Math.max(0,now-since):null,durationLowerBound:true,registrationGeneration:exact&&sceneExact?iso(gen):null}
+ }
+ export function worldGeometryStatus(cameras,tracks,room,now=Date.now()){
+  const eligible=cameras.filter(c=>c.geometryStatus?.validForWorldGeometry===true).map(c=>c.id),poseOnly=cameras.filter(c=>c.geometryStatus?.state==='pose-only').map(c=>c.id)
+  const byId=new Map(cameras.map(c=>[c.id,c.geometryStatus]))
+  const actual=(tracks||[]).filter(t=>t.confirmed===true&&t.observationState==='observed'&&freshAt(t.observedAt,now,1700)&&eligible.includes(t.source))
+  const modes=new Set(),scales=new Set(),sources=new Set()
+  for(const t of actual){
+   const r=t.rigPose,quality=t.quality||'',stereo=r?.space==='room-absolute, two-view triangulated'
+   const contributing=Array.isArray(t.sources)?[...new Set(t.sources)]:[]
+   if(stereo){
+    // track_filter.fuse calls stereo(living,kitchen) in defined source order;
+    // matched identity alone also supplies both sources, but is not stereo.
+    const order=['living','kitchen']
+    if(contributing.length!==2||!order.every((x,i)=>contributing.includes(x)&&eligible.includes(x)&&exactGeneration(r.registrationGenerations?.[i],byId.get(x)?.registrationGeneration))||!Array.isArray(r.sourceObservationIds)||r.sourceObservationIds.length!==2||!r.sourceObservationIds.every(Number.isSafeInteger))continue
+    modes.add('stereo');order.forEach(x=>sources.add(x))
+   }
+   else{modes.add('single');sources.add(t.source)}
+   if(/learned cross-view scale/i.test(quality)||finite(r?.roomScale)&&r.roomScale>0)scales.add('learned-body')
+   else if(finite(r?.roomUnitsPerMeter)&&r.roomUnitsPerMeter>0||finite(room?.roomUnitsPerMeter)&&room.roomUnitsPerMeter>0)scales.add('metric')
+   else scales.add('unscaled-map')
+  }
+  const mode=modes.size>1?'mixed':modes.values().next().value||'not-observed'
+  return {eligibleSources:eligible,poseOnlySources:poseOnly,totalSources:cameras.length,positionMode:mode,positionSources:[...sources],scaleMode:scales.size>1?'mixed':scales.values().next().value||(finite(room?.roomUnitsPerMeter)&&room.roomUnitsPerMeter>0?'metric':'unscaled-map')}
+ }
+ // Only the named pin label and map-compatible candidate center leave the private ledger.
+// A historical surface uses both the Station reference and the actual scan's similarity.
+async function scanPinCompatible(dir, cfg, mapSha, geometry) {
+ if (geometry?.type !== 'historical-scan-surface-point') return true
+ const hash = geometry.scanMeshSha256
+ if (!/^[a-f0-9]{64}$/.test(hash) || cfg.scanMesh?.sha256 !== hash ||
+     cfg.scanMesh?.mapTransformSha256 !== mapSha || !geometry.meshToStationSha256) return false
+ try {
+  const file = join(dirname(cfg.spatialQueryScript), 'scan-frames', hash + '.json')
+  const binding = JSON.parse(await readFile(file, 'utf8'))
+  if (binding.meshSha256 !== hash || binding.mapTransformSha256 !== mapSha ||
+      binding.meshToStationSha256 !== geometry.meshToStationSha256) return false
+  const bytes = await readFile(join(dir, binding.meshToStation))
+  return createHash('sha256').update(bytes).digest('hex') === binding.meshToStationSha256
+ } catch { return false }
+}
+const spatialPinCache=new Map()
+async function readSpatialPins(dir,now){
+ const cached=spatialPinCache.get(dir);if(cached&&now-cached.at<2000)return cached.pins
+ const pins=[]
+ try{
+  const basis=await readFile(join(dir,'calibration','reference-display-transform.json')),mapSha=createHash('sha256').update(basis).digest('hex'),units=JSON.parse(basis.toString('utf8')).units
+  const cfg=JSON.parse(await readFile('__HB_root_platform_slash_79f01eb0b9ccb8__/work/housebot-sensing/neutrino-decision-config.json','utf8'))
+  const db=new DatabaseSync(cfg.knowledgeDb,{readOnly:true})
+  try{
+   // Same effective revision rule as spatial_pin.resolve: revisions explicitly supersede prior candidates.
+   const t=now/1000,rows=db.prepare(`SELECT a.id,e.label,a.value_json,a.status FROM assertion a JOIN entity e ON e.id=a.entity_id WHERE e.kind IN ('spatial-pin','physical-entity','nonphysical-entity') AND a.semantics='named-spatial-pin' AND a.valid_from<=? AND a.recorded_at<=? AND NOT EXISTS (SELECT 1 FROM relation r JOIN assertion b ON b.id=r.source_id WHERE r.target_id=a.id AND r.kind='revises-spatial-pin' AND b.entity_id=a.entity_id AND b.semantics='named-spatial-pin' AND b.valid_from<=? AND b.recorded_at<=?) ORDER BY e.label,a.id`).all(t,t,t,t)
+   for(const row of rows){const a=JSON.parse(row.value_json),point=vec(a.geometry?.centerXYZ),label=text(row.label,120);if(point&&label&&a.coordinateFrame==='station-display'&&a.units===units&&a.mapTransformSha256===mapSha&&await scanPinCompatible(dir,cfg,mapSha,a.geometry))pins.push({id:row.id,label,point,status:row.status==='supported'?'mapped-candidate':'proposed-candidate'})}
+  }finally{db.close()}
+ }catch{}
+ spatialPinCache.set(dir,{at:now,pins});return pins
+}
+export async function readHousebot(dir=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',now=Date.now()){
+ const sceneProof=new Map();const result={available:false,at:now,room:null,cameras:[],pose2d:[],poses3d:[],trackedPositions:[],occupancy:null,brain:{cycleCount:0,lastReflection:null},calibration:{state:'pending'}}
+ try{
+  const db=new DatabaseSync(join(dir,'observations.sqlite'),{readOnly:true})
+  try{
+   const sources=db.prepare("WITH RECURSIVE sources(source) AS (SELECT MIN(source) FROM observations UNION ALL SELECT (SELECT MIN(source) FROM observations WHERE source>sources.source) FROM sources WHERE source IS NOT NULL) SELECT source FROM sources WHERE source IS NOT NULL").all()
+   for(const {source} of sources){
+    const obs=db.prepare("SELECT observed_at,payload FROM observations WHERE source=? AND kind='pose' ORDER BY observed_at DESC LIMIT 1").get(source)
+    if(!obs)continue
+    const p=JSON.parse(obs.payload),at=iso(obs.observed_at),live=Boolean(fresh(at,now)),poses=(Array.isArray(p.poses)?p.poses:[]).slice(0,8).map(a=>Array.isArray(a)?a.slice(0,33).map(safeLandmark):[])
+    result.cameras.push({id:source,status:live?'live':'stale',observedAt:at,persons:live?poses.length:null,inferenceMs:finite(p.inference_ms)?p.inference_ms:null})
+    result.pose2d.push({source,observedAt:at,stale:!live,frameWidth:p.frame_width,frameHeight:p.frame_height,poses:live?poses:[],brokerFrameSha256:typeof p.brokerFrameSha256==='string'&&/^[a-f0-9]{64}$/.test(p.brokerFrameSha256)?p.brokerFrameSha256:null,frameSketch:typeof p.frameSketch==='string'&&/^[A-Za-z0-9+/=]{1728}$/.test(p.frameSketch)?p.frameSketch:null,captureClock:p.captureClock&&typeof p.captureClock.streamEpoch==='string'?{streamEpoch:p.captureClock.streamEpoch,sequence:Number.isSafeInteger(p.captureClock.sequence)?p.captureClock.sequence:null,ptsValue:Number.isSafeInteger(p.captureClock.ptsValue)?p.captureClock.ptsValue:null,ptsTimescale:Number.isSafeInteger(p.captureClock.ptsTimescale)?p.captureClock.ptsTimescale:null}:null})
+   }
+   try{const n=db.prepare('SELECT count(*) n FROM reflections').get(),last=db.prepare('SELECT created_at,reflection FROM reflections ORDER BY id DESC LIMIT 1').get();result.brain={cycleCount:n.n,lastReflection:last?{observedAt:iso(last.created_at),text:text(last.reflection,4000)}:null}}catch{}
+   result.available=true
+  }finally{db.close()}
+ }catch{}
+ // Optional atomic projection from the calibration owner. Geometry is not
+ // inferred from normalized MediaPipe image landmarks.
+ try{
+  const path=join(dir,'station-room.json'),s=await stat(path)
+  if(s.size>8*1024*1024)throw Error('Room projection exceeds dashboard budget')
+  const j=JSON.parse(await readFile(path,'utf8')),c=j.calibration||{}
+  const state=['pending','registered','verified'].includes(c.state)?c.state:'pending'
+  result.calibration={state,method:text(c.method),id:text(c.id)}
+  if(Number.isSafeInteger(j.occupancy?.confirmedPeople)&&j.occupancy.confirmedPeople>=0)result.occupancy={confirmedPeople:j.occupancy.confirmedPeople,rawCandidates:Number.isSafeInteger(j.occupancy.rawCandidates)?j.occupancy.rawCandidates:null,method:text(j.occupancy.method,240)}
+  if(Array.isArray(j.room?.points)){
+   const pts=j.room.points.filter(p=>vec(p)).slice(0,12000)
+   if(pts.length)result.room={points:pts,units:text(j.room.units),coordinateFrame:text(j.room.coordinateFrame)}
+   if(result.room&&finite(j.room.roomUnitsPerMeter)&&j.room.roomUnitsPerMeter>0)result.room.roomUnitsPerMeter=j.room.roomUnitsPerMeter
+   const f=j.room.floor
+   if(result.room&&Array.isArray(f?.outlines)){
+    const outlines=f.outlines.slice(0,30).map(a=>Array.isArray(a)?a.filter(p=>vec(p)).slice(0,2000):[]).filter(a=>a.length>=3)
+    const n=vec(f.plane?.normal),offset=f.plane?.offset
+    if(outlines.length&&n&&finite(offset))result.room.floor={outlines,plane:{normal:n,offset},observedPoints:Number.isSafeInteger(f.observedPoints)?f.observedPoints:null,method:text(f.method,240)}
+   }
+  }
+  if(result.room&&Array.isArray(j.room.walls)){
+   result.room.walls=j.room.walls.filter(w=>w?.kind==='observed_vertical_surface'&&vec(w.a)&&vec(w.b)&&finite(w.height)&&w.height>0).slice(0,100).map(w=>({a:w.a,b:w.b,height:w.height,observations:Number.isSafeInteger(w.observations)?w.observations:null,kind:w.kind,quality:text(w.quality,240)}))
+  }
+  if(state!=='pending')for(const c of Array.isArray(j.cameras)?j.cameras:[]){
+   const camera=result.cameras.find(x=>x.id===c.id)
+   if(camera){
+    camera.registrationStatus=text(c.status,120);sceneProof.set(c.id,c.motion)
+    if(Number.isSafeInteger(c.registeredPoints)&&c.registeredPoints>=0)camera.registeredPoints=c.registeredPoints
+    if(c.motion&&typeof c.motion==='object')camera.motion={status:text(c.motion.status,120),needsRelocalization:c.motion.needsRelocalization===true,observedAt:iso(c.motion.observedAt),globalShiftPx640:finite(c.motion.globalShiftPx640)?c.motion.globalShiftPx640:null}
+    if(vec(c.position)){camera.position=c.position;camera.orientation=vec(c.orientation,4)}
+   }
+  }
+  let hullData=null,hullGuard=null;try{const f=join(dir,"person-hulls.json"),s=await stat(f);if(s.size<2*1024*1024)hullData=JSON.parse(await readFile(f,"utf8"));hullGuard=JSON.parse(await readFile(join(dir,"camera-registration-validity.json"),"utf8"));}catch{}
+  if(state!=='pending'&&result.room?.floor)for(const p of Array.isArray(j.trackedPositions)?j.trackedPositions:[]){
+   const camera=result.cameras.find(c=>c.id===p.source&&c.status==='live')
+   if(camera?.position&&fresh(p.observedAt,now)&&now-Date.parse(p.observedAt)<1700&&vec(p.position)){
+    const t={position:p.position,observedAt:p.observedAt,source:p.source,quality:text(p.quality),footLandmarks:Array.isArray(p.footLandmarks)?p.footLandmarks.filter(Number.isSafeInteger):Number.isSafeInteger(p.footLandmarks)&&p.footLandmarks>=0?p.footLandmarks:null}
+    if(typeof p.trackId==='string'||Number.isSafeInteger(p.trackId))t.trackId=String(p.trackId).slice(0,100)
+    if(finite(p.rootHeight)&&p.rootHeight>0)t.rootHeight=p.rootHeight
+    if(typeof p.partialLocalization==='boolean')t.partialLocalization=p.partialLocalization
+    const rp=p.rigPose
+    if(['body-relative, room-oriented, inferred monocular','room-absolute, two-view triangulated','room-absolute, single-view provisional depth'].includes(rp?.space)&&fresh(rp.observedAt,now)&&rp.joints&&typeof rp.joints==='object'){
+     const names=['pelvis','spine','neck','head','left_0','left_1','left_2','right_0','right_1','right_2','left_leg_0','left_leg_1','left_leg_2','left_leg_3','right_leg_0','right_leg_1','right_leg_2','right_leg_3']
+     const joints=Object.fromEntries(names.filter(n=>vec(rp.joints[n])).map(n=>[n,rp.joints[n]]))
+     if(Object.keys(joints).length){t.rigPose={space:rp.space,observedAt:rp.observedAt,joints};if(finite(rp.roomUnitsPerMeter)&&rp.roomUnitsPerMeter>0)t.rigPose.roomUnitsPerMeter=rp.roomUnitsPerMeter;if(finite(rp.roomScale)&&rp.roomScale>0)t.rigPose.roomScale=rp.roomScale;for(const k of ['matchedJoints','medianReprojectionPx','maxReprojectionPx','arrivalSkewMs'])if(finite(rp[k])&&rp[k]>=0)t.rigPose[k]=rp[k];if(Array.isArray(rp.sourceObservationIds))t.rigPose.sourceObservationIds=rp.sourceObservationIds.filter(Number.isSafeInteger).slice(0,2);if(Array.isArray(rp.registrationGenerations))t.rigPose.registrationGenerations=rp.registrationGenerations.map(x=>iso(x)).slice(0,2);if(rp.timeBasis==='receiver_arrival')t.rigPose.timeBasis=rp.timeBasis;if(typeof rp.depthMethod==='string')t.rigPose.depthMethod=text(rp.depthMethod,200);if(iso(rp.filteredAt)===rp.observedAt&&rp.displayJoints&&typeof rp.displayJoints==='object'){t.rigPose.filteredAt=rp.filteredAt;t.rigPose.displayJoints=Object.fromEntries(names.filter(n=>vec(rp.displayJoints[n])).map(n=>[n,rp.displayJoints[n]]));if(rp.filteredJoints&&typeof rp.filteredJoints==='object')t.rigPose.filteredJoints=Object.fromEntries(names.filter(n=>vec(rp.filteredJoints[n])).map(n=>[n,rp.filteredJoints[n]]));const states=['observed-filtered','observed-reset','derived-observed','held-last-observed','rejected-measurement'];t.rigPose.jointStates=Object.fromEntries(names.filter(n=>states.includes(rp.jointStates?.[n])).map(n=>[n,rp.jointStates[n]]));for(const k of ['learnedBoneCount','kinematicCorrections','rejectedJointMeasurements','resetJointMeasurements'])if(Number.isSafeInteger(rp[k])&&rp[k]>=0)t.rigPose[k]=rp[k];t.rigPose.filterMethod=text(rp.filterMethod,240)}}
+    }
+    if(['observed','last-observed'].includes(p.observationState))t.observationState=p.observationState
+    if(typeof p.confirmed==='boolean')t.confirmed=p.confirmed
+    if(Array.isArray(p.sources))t.sources=p.sources.filter(v=>typeof v==='string').map(v=>v.slice(0,80)).slice(0,8)
+    if(t.confirmed===true&&t.observationState==='observed'&&t.rigPose?.space==='room-absolute, two-view triangulated'){
+     const r=t.rigPose,g=hullGuard?.sources,guardAge=now-Date.parse(hullGuard?.updatedAt);
+     if(g&&guardAge>=-500&&guardAge<=2000&&['living','kitchen'].every((s,i)=>g[s]?.validForWorldGeometry===true&&g[s].registrationGeneration===r.registrationGenerations?.[i])){
+      const posePoint=k=>r.filteredAt===r.observedAt&&r.jointStates?.[k]==='derived-observed'?r.displayJoints?.[k]:(r.filteredAt===r.observedAt?r.filteredJoints?.[k]:null)||r.joints?.[k],anchor=posePoint('pelvis'),head=posePoint('head'),dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+      const h=hullData?.bodies?.find(x=>{
+       if(x.trackId!==t.trackId||!Array.isArray(x.sourceObservationIds)||x.sourceObservationIds.length!==2||!Array.isArray(x.registrationGenerations)||x.registrationGenerations.length!==2||!x.registrationGenerations.every((v,i)=>v===r.registrationGenerations?.[i]))return false;
+       if(x.observedAt===r.observedAt&&x.sourceObservationIds.every((v,i)=>v===r.sourceObservationIds?.[i]))return true;
+       const lag=Date.parse(r.observedAt)-Date.parse(x.observedAt);if(!(lag>=-20&&lag<=200)||!vec(anchor)||!vec(x.poseAnchor)||dist(anchor,x.poseAnchor)>.30)return false;
+       if(vec(head)&&vec(x.poseHead)&&dist(head.map((v,i)=>v-anchor[i]),x.poseHead.map((v,i)=>v-x.poseAnchor[i]))>.42)return false;
+       return true
+      });
+      const m=h?.mesh,age=now-Date.parse(h?.observedAt);
+      if(age>=-500&&age<=350&&m?.encoding==='i16-u16-le'&&vec(m.origin)&&m.step===.002&&Number.isSafeInteger(m.vertexCount)&&m.vertexCount>=30&&m.vertexCount<=65535&&Number.isSafeInteger(m.indexCount)&&m.indexCount>=3&&m.indexCount<=360000&&m.indexCount%3===0&&typeof m.vertices==='string'&&typeof m.indices==='string'&&m.vertices.length===4*Math.ceil(m.vertexCount*6/3)&&m.indices.length===4*Math.ceil(m.indexCount*2/3))t.visualHull={id:h.sourceObservationIds.join('-'),observedAt:h.observedAt,method:h.method,mesh:m}
+     }
+    }
+    result.trackedPositions.push(t)
+   }
+  }
+  result.motionMarkers=observedMotionMarkers(j,result.room,now);
+  if(state==='verified'&&result.room)for(const p of Array.isArray(j.poses3d)?j.poses3d:[]){
+   if(fresh(p.observedAt,now)&&Array.isArray(p.landmarks))result.poses3d.push({observedAt:p.observedAt,landmarks:p.landmarks.slice(0,33).map(v=>vec(v))})
+  }
+ }catch{}
+ // Visibility evidence generated from the actual registered walkthrough
+ // camera-to-landmark rays. It is not a surveyed perimeter or wall mesh.
+ try{
+  if(result.room){
+   const file=join(dir,'calibration','visibility-envelope.json'),info=await stat(file)
+   if(info.size<2*1024*1024){
+    const j=JSON.parse(await readFile(file,'utf8')),outline=Array.isArray(j.outline)?j.outline.filter(p=>vec(p)).slice(0,2000):[]
+    if(outline.length>=3)result.room.visibilityEnvelope={outline,method:text(j.method,240),rayViews:Number.isSafeInteger(j.rayViews)?j.rayViews:null,landmarks:Number.isSafeInteger(j.landmarks)?j.landmarks:null,thresholdIndependentViews:Number.isSafeInteger(j.thresholdIndependentViews)?j.thresholdIndependentViews:null,scale:text(j.scale)}
+   }
+  }
+ }catch{}
+ // Dense room is a separately fetched static local asset, never copied into
+ // the fast pose/status response. Only its file version is advertised here.
+ try{if(result.room){const f=await stat(join(dir,'calibration','dense-room-display.json'));if(f.isFile()&&f.size>0)result.room.denseRoom={version:String(f.mtimeMs)+'-'+f.size,bytes:f.size}}}catch{}
+ // Current local upright camera observations. Coordinate and freshness validation before display.
+ try{
+  const f=join(dir,'person-projections.json'),info=await stat(f)
+  if(info.size<1024*1024){
+   const p=JSON.parse(await readFile(f,'utf8')),g=JSON.parse(await readFile(join(dir,'camera-registration-validity.json'),'utf8')),age=now-Date.parse(g.updatedAt)
+   const epochs=Object.fromEntries(await Promise.all(['living','kitchen'].map(async s=>[s,await readLensEpoch(s,dir)])))
+   if(age>=-500&&age<=2000)result.personProjections=(p.layers||[]).filter(x=>{
+    const a=now-Date.parse(x.observedAt),v=g.sources?.[x.source];
+    const epoch=epochs[x.source],worldMode=!epoch||String(epoch.readbackName??epoch.readbackMode).toLowerCase().includes('superview')||Date.parse(x.registrationGeneration)>=Date.parse(epoch.firstFreshFrameAt);
+    return lensFrameEligible(epoch,x.observedAt)&&worldMode&&['living','kitchen'].includes(x.source)&&a>=-500&&a<=2000&&v?.validForWorldGeometry===true&&v.registrationGeneration===x.registrationGeneration&&vec(x.anchor)&&Array.isArray(x.joints)&&x.joints.length===33&&x.joints.every(j=>j===null||vec(j))&&Array.isArray(x.polygons)&&x.polygons.every(o=>Array.isArray(o.outer)&&o.outer.length>=3&&o.outer.every(p=>vec(p))&&Array.isArray(o.holes)&&o.holes.every(h=>Array.isArray(h)&&h.length>=3&&h.every(p=>vec(p))))
+   }).slice(0,16)
+  }
+ }catch{}
+ // Metadata only in the fast pose/status projection; actual baked JPEG is a
+ // separate latest-only private endpoint, fetched only on frame changes.
+ let frustumGuard=null;try{frustumGuard=JSON.parse(await readFile(join(dir,'camera-registration-validity.json'),'utf8'))}catch{}
+ const lp=await readLensPolicy(dir);
+ let independentCalibration=null;try{const p=join(dir,'camera-calibration-status.json');if((await stat(p)).size<100000)independentCalibration=JSON.parse(await readFile(p,'utf8'))}catch{}
+ for(const c of result.cameras){
+  c.feed=await readFeedMeta(c.id,dir);c.lensEpoch=c.feed?.lensEpoch||await readLensEpoch(c.id,dir);c.videoHealth=await readCameraVideoHealth(c.id,dir,now);c.lensVisual=await readLensVisual(c.id,dir,frustumGuard?.sources?.[c.id],c.lensEpoch);c.lensEligibility=lensEligibility(lp.policy,lp.enabled,lp.runtime,c.id,c.lensEpoch,now,c.lensVisual);const fit=currentContainment(c.feed,c.lensVisual,c.lensEpoch,now);const sharedCurrent=c.lensEligibility.currentInsideNextLens!==null&&c.lensEligibility.currentInsideNextLensEvidence?.basis==='actual-current-shared-world-body-projection';if(!sharedCurrent&&fit.inside===null&&c.feed?.lensReady===true&&Array.isArray(c.feed.poseLandmarks)&&c.feed.poseLandmarks.length===0){c.lensEligibility.currentInsideNextLens=null;c.lensEligibility.currentInsideNextLensObservedAt=null;c.lensEligibility.currentInsideNextLensEvidence=null}else if(!sharedCurrent&&fit.inside!==null&&(c.lensEligibility.currentInsideNextLens===null||Date.parse(fit.observedAt)>Date.parse(c.lensEligibility.currentInsideNextLensObservedAt)+200)){c.lensEligibility.currentInsideNextLens=fit.inside;c.lensEligibility.currentInsideNextLensObservedAt=fit.observedAt;c.lensEligibility.currentInsideNextLensEvidence={basis:fit.source,poseCount:fit.bodyCount}}
+  let currentRegistration=null,registrationSha=null;try{const f=join(dir,'calibration',c.id+'-registration.json');if(['living','kitchen'].includes(c.id)&&(await stat(f)).size<1000000){const bytes=await readFile(f);currentRegistration=JSON.parse(bytes.toString('utf8'));registrationSha=createHash('sha256').update(bytes).digest('hex')}}catch{}
+  c.independentCalibration=independentCameraStatus(independentCalibration,c.id,c.lensEpoch,currentRegistration,registrationSha,now)
+  c.geometryStatus=cameraGeometryStatus(c,frustumGuard?.sources?.[c.id],frustumGuard?.updatedAt,now,geometryInvalidSince,dir+'|'+c.id,{registration:currentRegistration,sceneMotion:sceneProof.get(c.id),rawFrameAt:c.videoHealth?.lastFrameAt})
+  if(c.independentCalibration){
+   if(c.independentCalibration.validCameraGeometry){
+    try{const basis=JSON.parse(await readFile(join(dir,'calibration','reference-display-transform.json'),'utf8')).basis,orientation=independentCameraOrientation(currentRegistration,basis);
+     if(orientation&&vec(currentRegistration.position_display)){c.position=currentRegistration.position_display;c.orientation=orientation;c.registrationStatus='independently verified camera registration';c.registeredPoints=currentRegistration.registered_points;c.cameraPositionAuthority='independent-camera-registration';
+      if(c.lensEpoch?.requestedMode===3){const f=calibratedFrustum(currentRegistration,basis);if(f)c.frustum=f}
+     }
+    }catch{}
+   }else if(c.independentCalibration.state==='calibrating'){c.registrationStatus='camera relocalizing';delete c.frustum}else{c.registrationStatus='last registration unverified';delete c.frustum}
+   continue
+  }else if(!c.geometryStatus.validForWorldGeometry&&!c.geometryStatus.validForPoseGeometry){c.registrationStatus='last registration unverified';delete c.frustum}
+  try{
+   const e=c.lensEpoch,g=frustumGuard?.sources?.[c.id],age=now-Date.parse(frustumGuard?.updatedAt)
+   if(c.status!=='live'||!vec(c.position)||!e||e.phase!=='settled'||String(e.requestedName??e.requestedMode).toLowerCase()!=='superview'&&e.requestedMode!==3||!lensFrameEligible(e,c.feed?.observedAt)||!g?.validForWorldGeometry||age< -500||age>2000)continue
+   const key=dir+'|'+c.id+'|'+g.registrationGeneration
+   let f=frustumCache.get(key)
+   if(!f){
+    const cal=JSON.parse(await readFile(join(dir,'calibration',c.id+'-registration.json'),'utf8')),basis=JSON.parse(await readFile(join(dir,'calibration','reference-display-transform.json'),'utf8')).basis
+    if(cal.registeredAt!==g.registrationGeneration)continue
+    f=calibratedFrustum(cal,basis);if(!f)continue
+    for(const k of frustumCache.keys())if(k.startsWith(dir+'|'+c.id+'|'))frustumCache.delete(k)
+    frustumCache.set(key,f)
+   }
+   if(Math.hypot(...c.position.map((v,i)=>v-f.origin[i]))<.001)c.frustum=f
+  }catch{}
+ }
+ try{const o=JSON.parse(await readFile(join(dir,'home-occupancy.json'),'utf8')),age=now-Date.parse(o.asOf);if(o.schema===1&&Number.isFinite(age)){result.homeOccupancy={asOf:o.asOf,expectedCount:Number.isSafeInteger(o.expectedCount)&&o.expectedCount>=0?o.expectedCount:null,expectedCountStatus:text(o.expectedCountStatus,100),worldEvidenceFresh:o.worldEvidenceFresh===true&&age>=-500&&age<=5000,visibleConfirmedCount:Number.isSafeInteger(o.visibleConfirmedCount)&&o.visibleConfirmedCount>=0?o.visibleConfirmedCount:null,coverageUnknown:o.coverageUnknown===true}}}catch{}
+ result.externalCameras=await readExternalCameras(dir,Date.now());
+ const supplementalIds=new Set(result.externalCameras.filter(c=>c.geometryStatus?.validForWorldGeometry!==true).map(c=>c.id));result.cameras=result.cameras.filter(c=>!supplementalIds.has(c.id));
+ try{const viewProfiles=JSON.parse(await readFile(join(dir,'sensor-display-profiles.json'),'utf8'));if(viewProfiles.schema===1)result.cameras=result.cameras.filter(c=>viewProfiles.cameras?.[c.id]?.hidden!==true)}catch{}
+
+ result.worldGeometry=worldGeometryStatus(result.cameras,result.trackedPositions,result.room,now)
+ result.spatialPins=result.room?await readSpatialPins(dir,now):[]
+ return result
+}
+
+

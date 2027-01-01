@@ -1,0 +1,39 @@
+"""Read-only mTLS client for the new independent Kiosk Sim archive.
+The enrolled certificate is reused; no credential data is copied from __HB_installation_label_f81de1934be876__.
+"""
+import json,os,re,ssl,urllib.request,urllib.error
+from pathlib import Path
+SHA=re.compile(r'[a-f0-9]{64}\Z')
+class SimClient:
+ def __init__(self,base=None,opener=None,tls=None):
+  self.base=(base or os.environ.get('KIOSKSIM_ARCHIVE_URL') or 'https://__HB_host_ip_53ae0a396c43b8__:18765/kiosksim').rstrip('/')
+  self.opener=opener;self.tls=Path(tls or Path.home()/'dev/turtle-hares/Kiosk/archive-tls')
+ def connection(self):
+  if self.opener is None:
+   if not self.base.startswith('https://'):raise ValueError('Pinned archive requires HTTPS')
+   ctx=ssl.create_default_context(cafile=str(self.tls/'server.crt'))
+   ctx.load_cert_chain(str(self.tls/'client.crt'),str(self.tls/'client.key'))
+   self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ctx))
+  return self.opener
+ def catalog(self,cutoff):
+  with self.connection().open(self.base+'/catalog?after='+str(int(cutoff)),timeout=8) as r:return json.load(r)
+ def video(self,id,range_header=None,head=False):
+  if not isinstance(id,str) or not SHA.fullmatch(id):raise ValueError('Invalid video id')
+  headers={}
+  if range_header is not None:
+   if not re.fullmatch(r'bytes=(?:\d+-(?:\d+)?|-\d+)',range_header):raise ValueError('Invalid byte range')
+   headers['Range']=range_header
+  request=urllib.request.Request(self.base+'/video/'+id,headers=headers,method='HEAD' if head else 'GET')
+  try:return self.connection().open(request,timeout=20)
+  except urllib.error.HTTPError as e:
+   if e.code==416:return e
+   raise
+def actual_sim(rows,cutoff,seen,stamp):
+ if not isinstance(rows,list):return
+ for row in rows:
+  if not isinstance(row,dict):continue
+  id=row.get('id');at=stamp(row.get('completedAt'));seed=row.get('seed');size=row.get('videoBytes');dur=row.get('durationSeconds')
+  if not isinstance(id,str) or not SHA.fullmatch(id) or row.get('videoSha256')!=id or not at or at<=cutoff or type(seed)!=int or not 0<=seed<=0xffffffff or type(size)!=int or size<=0 or dur!=900:continue
+  key='sim:'+id
+  if key in seen:continue
+  yield {'key':key,'kind':'sim','id':id,'sha256':id,'seed':seed,'completedAt':at,'name':str(row.get('title') or ''),'durationSeconds':dur,'videoBytes':size,'family':str(row.get('family') or ''),'direction':str(row.get('direction') or ''),'palette':str(row.get('palette') or '')}

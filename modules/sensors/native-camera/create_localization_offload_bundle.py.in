@@ -1,0 +1,38 @@
+"""One-shot private local calibration bundle; exact enrolled mTLS peer only."""
+import sys,json,time,hashlib,zipfile,uuid,os
+from pathlib import Path
+from datetime import datetime,timezone
+sys.path.insert(0,"__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage")
+from local_clip_broker import live_samples
+from browser_sensor_registry import sources
+STATE=Path("__HB_root_home_slash_7ed55b71a2f211__/state")
+def sha(b):return hashlib.sha256(b).hexdigest()
+def main():
+ base=STATE/"calibration"/"gecko-scan";ls=[l for l in (base/"retry-cross"/"exports"/"0"/"images.txt").read_text().splitlines() if not l.startswith("#")]
+ names={int(ls[i].split()[0]):ls[i].split()[9] for i in range(0,len(ls)-1,2) if ls[i]}
+ covered=set()
+ for p in (base/"dream-depth-bright-504").glob("batch-*.json"):covered.update(json.loads(p.read_text()).get("views",[]))
+ now=time.time();queries=[]
+ for rec in sources(STATE,"camera"):
+  if rec.get("transport")!="paired-browser-e2e":continue
+  try:rows=live_samples(STATE,rec["id"],now-4,now+.25,"video-frame")
+  except OSError:continue
+  v=[(t,m,b) for t,m,b in rows if m.get("source")==rec["id"] and sha(b)==m.get("sha256")]
+  if len(v)<2:continue
+  a,c=v[-2],v[-1]
+  ca=a[1].get("captureClock",{});cc=c[1].get("captureClock",{})
+  if not cc.get("streamEpoch") or cc.get("streamEpoch")!=ca.get("streamEpoch") or cc.get("sequence",-1)<=ca.get("sequence",-1):continue
+  queries.append((rec,c))
+ if not queries:print(json.dumps({"state":"no-advancing-browser-source"}));return
+ job=uuid.uuid4().hex;dest=Path(__file__).parent/"offload-bundles";dest.mkdir(exist_ok=True)
+ path=dest/(job+".zip");manifest={"jobId":job,"createdAt":datetime.now(timezone.utc).isoformat(),"expiresUtc":now+600,"scanFrameTransformSha256":sha((base.parent/"reference-display-transform.json").read_bytes()),"references":[],"queries":[]}
+ with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_STORED) as z:
+  for i,name in names.items():
+   if name not in covered:continue
+   b=(base/"frames"/name).read_bytes();file=f"references/view-{i}.jpg";z.writestr(file,b);manifest["references"].append({"scanView":i,"file":file,"sha256":sha(b),"bytes":len(b)})
+  for rec,(_,m,b) in queries:
+   file=f"queries/{rec['id']}.jpg";z.writestr(file,b)
+   manifest["queries"].append({"sourceId":rec["id"],"file":file,"sha256":sha(b),"bytes":len(b),"width":m.get("width"),"height":m.get("height"),"observedAt":m.get("observedAt"),"captureClock":m.get("captureClock"),"packetIdentity":m.get("packetIdentity")})
+  z.writestr("manifest.json",json.dumps(manifest,separators=(",",":"),allow_nan=False))
+ digest=sha(path.read_bytes());print(json.dumps({"state":"bundle-ready","jobId":job,"bundle":str(path),"bundleSha256":digest,"bytes":path.stat().st_size,"references":len(manifest["references"]),"queries":[{k:q[k] for k in ("sourceId","observedAt","sha256","bytes")} for q in manifest["queries"]]}))
+if __name__=="__main__":main()

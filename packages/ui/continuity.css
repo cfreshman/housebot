@@ -1,0 +1,8 @@
+/* Fade the held pixels to black, never to the previous video underneath. */
+:host .camera-media canvas[data-stale] {animation:hb-camera-hold 3s ease-in 5s both}
+@keyframes hb-camera-hold {from{filter:brightness(1)} to{filter:brightness(0)}}
+:host .hb-feeds .camera[data-state=stale] .caption small {
+ background:none;border:1px solid var(--text);border-right-color:transparent;
+ width:9px;height:9px;animation:hb-camera-wait 1s linear infinite
+}
+@keyframes hb-camera-wait {to{transform:rotate(1turn)}}

@@ -1,0 +1,60 @@
+import net from 'node:net';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+const local='http://127.0.0.1:18778',pipe=String.raw`\\.\pipe\housebot-intercom-kiosk-v1`;
+const id=v=>typeof v==='string'&&v.length>0&&v.length<=160;
+const files=new Map([['kiosk-intercom-page.mjs','text/javascript'],['intercom-host-sender.candidate.mjs','text/javascript'],['intercom-browser.candidate.mjs','text/javascript'],['intercom-playback-graph.mjs','text/javascript'],['intercom-stem.worklet.js','text/javascript'],['intercom-display.css','text/css'],['livekit-client.umd.js','text/javascript']]);
+const safeEqual=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+export function createKioskIntercom({tokenFile,assets,pageFile,sdkFile,destinationId,referenceSourceId,pipePath=pipe,localOrigin=local,openView,closeView,canPresent=()=>true,clock=Date.now}){
+ if(!id(destinationId)||!id(referenceSourceId)||typeof openView!=='function'||typeof closeView!=='function')throw Error('Exact selected kiosk route required');
+ const origin=new URL(localOrigin);if(origin.protocol!=='http:'||origin.hostname!=='127.0.0.1'||origin.pathname!=='/')throw Error('Loopback only');const token=readFileSync(tokenFile,'utf8').trim();if(!/^[a-f0-9]{64}$/i.test(token))throw Error('Local owner capability unavailable');
+ let socket=null,buffer='',connected=false,closed=false,call=null,queue=[],retry=null,waiters=new Set(),serial=Promise.resolve(),heartbeat=null;
+ const send=x=>{if(!connected||!socket||socket.destroyed||socket.writableLength>65536)return false;socket.write(JSON.stringify(x)+'\n');return true}
+ const wake=()=>{for(const f of waiters)f();waiters.clear()};
+ const key=x=>x?.sessionId+':'+x?.epoch;
+ const validCall=m=>m?.type==='call'&&m.grant?.ok===true&&m.grant?.accepted===true&&m.grant?.role==='resident'&&id(m.grant.sessionId)&&Number.isSafeInteger(m.grant.epoch)&&m.grant.sessionId===m.admission?.sessionId&&m.grant.epoch===m.admission?.epoch&&id(m.admission.micId)&&Number.isSafeInteger(m.admission.micGeneration)&&['call-only','all-known'].includes(m.admission.policy);
+ async function end(reason){const old=call;call=null;queue=[];wake();if(old){send({type:'receipt',sessionId:old.grant.sessionId,epoch:old.grant.epoch,receipt:{type:'kiosk-closed',reason}});await closeView(old.cookie).catch(()=>{})}}
+ function dispatch(m){
+  if(m.type==='ready'&&m.destinationId===destinationId&&m.referenceSourceId===referenceSourceId){connected=true;send({type:'state',ready:canPresent()||!!call});clearInterval(heartbeat);heartbeat=setInterval(()=>send({type:'state',ready:canPresent()||!!call,...(call?{sessionId:call.grant.sessionId,epoch:call.grant.epoch,phase:call.phase??'unavailable'}:{})}),1000);heartbeat.unref?.();return}
+  if(!connected)return;
+  if(m.type==='call'&&validCall(m)&&m.destinationId===destinationId&&m.referenceSourceId===referenceSourceId){
+   serial=serial.then(async()=>{if(closed||!connected)return;if(call&&key(call.grant)===key(m.grant)){call.grant=m.grant;call.admission=m.admission;wake();return}await end('session-changed');if(!canPresent()){send({type:'state',ready:true,sessionId:m.grant.sessionId,epoch:m.grant.epoch,phase:'unavailable'});return}
+    const c={grant:m.grant,admission:m.admission,baseOutput:m.baseOutput==='rain-speaker'?'rain-speaker':null,cookie:randomBytes(32).toString('hex'),createdAt:clock()};call=c;try{await openView(c.cookie);send({type:'receipt',sessionId:c.grant.sessionId,epoch:c.grant.epoch,receipt:{type:'kiosk-page-open'}})}catch{await end('display-unavailable')}}).catch(()=>{});return
+  }
+  if(m.type==='end'&&call&&m.sessionId===call.grant.sessionId&&m.epoch===call.grant.epoch){serial=serial.then(()=>end('call-ended'));return}
+  if(m.type==='pcm'&&call&&m.meta?.sessionId===call.grant.sessionId&&m.meta?.epoch===call.grant.epoch&&typeof m.pcm==='string'&&m.pcm.length===3416){if(queue.length>=2)queue.shift();queue.push({meta:m.meta,pcm:m.pcm});wake()}
+ }
+ function start(){
+  if(closed||socket)return;const s=net.createConnection(pipePath);socket=s;buffer='';let authTimer=setTimeout(()=>{if(!connected)s.destroy()},3000);s.setEncoding('utf8');
+  s.on('connect',()=>s.write(JSON.stringify({type:'hello',token,destinationId})+'\n'));
+  s.on('data',chunk=>{buffer+=chunk;if(buffer.length>262144){s.destroy();return}let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i);buffer=buffer.slice(i+1);try{dispatch(JSON.parse(line))}catch{s.destroy();break}}});
+  s.on('error',()=>{});s.on('close',()=>{clearTimeout(authTimer);if(socket!==s)return;socket=null;connected=false;clearInterval(heartbeat);heartbeat=null;serial=serial.then(()=>end('owner-link-lost'));if(!closed)retry=setTimeout(start,1000)});
+ }
+ function authorized(req){const cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('hb_kiosk_call='))?.slice(14);return !!call&&connected&&safeEqual(cookie,call.cookie)&&req.headers.host===origin.host&&['127.0.0.1','::ffff:127.0.0.1','::1'].includes(req.socket.remoteAddress)}
+ const json=(res,v,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(v))};
+ async function body(req){let n=0;const chunks=[];for await(const x of req){n+=x.length;if(n>32768)throw Error('bounded');chunks.push(x)}return JSON.parse(Buffer.concat(chunks))}
+ async function handle(req,res){
+  const u=new URL(req.url,origin);if(!u.pathname.startsWith('/intercom/'))return false;
+  if(!authorized(req)){res.writeHead(403,{'Cache-Control':'no-store'}).end();return true}
+  const c=call,f=u.pathname.slice('/intercom/'.length),method=req.method;
+  if(method==='GET'&&f===''){
+   let origin;try{const w=new URL(c.grant.audio.url);if(w.protocol!=='wss:'&&!(w.protocol==='ws:'&&w.hostname==='127.0.0.1'))throw Error();origin=w.origin}catch{res.writeHead(403).end();return true}
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' "+origin+"; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'Permissions-Policy':'camera=(), microphone=()','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});
+   res.end('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/intercom/intercom-display.css"><link rel="stylesheet" href="/intercom/kiosk-intercom.css"><script src="/intercom/livekit-client.umd.js" defer></script><script type="module" src="/intercom/kiosk-intercom-page.mjs"></script></head><body><main id="call"><p id="status" role="status">Connecting intercom...</p><button id="join" hidden>Join accepted call</button></main></body></html>');return true
+  }
+  if(method==='GET'&&f==='kiosk-intercom.css'){res.writeHead(200,{'Content-Type':'text/css','Cache-Control':'no-store'});res.end('html,body,#call{margin:0;width:100%;height:100%;background:black;color:white}#call{position:relative;display:grid;place-items:center;font:24px system-ui}#status,#join{z-index:21}#join[hidden]{display:none}');return true}
+  if(method==='GET'&&files.has(f)){try{const path=f==='kiosk-intercom-page.mjs'?pageFile:f==='livekit-client.umd.js'?sdkFile:join(assets,f);const bytes=readFileSync(path);res.writeHead(200,{'Content-Type':files.get(f),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(bytes)}catch{res.writeHead(404).end()}return true}
+  if(req.headers.origin!==origin.origin||req.headers['x-housebot-intercom']!=='1'||method!=='POST'){res.writeHead(403).end();return true}
+  try{
+   if(f==='state'){json(res,{active:true,grant:c.grant,admission:c.admission,destinationId,referenceSourceId,baseOutput:c.baseOutput});return true}
+   if(f==='clock'){json(res,{utcMs:clock()});return true}
+   if(f==='pull'){if(!queue.length)await new Promise(r=>{const done=()=>{clearTimeout(t);waiters.delete(done);r()};const t=setTimeout(done,120);waiters.add(done)});if(call!==c||!connected){json(res,{active:false},410);return true}json(res,{active:true,frame:queue.shift()??null});return true}
+   if(f==='source'){const m=await body(req);if(call!==c||c.baseOutput!=='rain-speaker'||m.meta?.sessionId!==c.grant.sessionId||m.meta?.epoch!==c.grant.epoch||m.meta?.destinationId!==destinationId||m.meta?.sourceRole!=='accepted-remote-audio'||typeof m.pcm!=='string'||m.pcm.length>22000)throw Error('base source binding');json(res,{accepted:send({type:'source',meta:m.meta,pcm:m.pcm})});return true}
+   if(f==='reference'){const m=await body(req);if(call!==c||c.baseOutput||m.meta?.sessionId!==c.grant.sessionId||m.meta?.epoch!==c.grant.epoch||m.meta?.destinationId!==destinationId||m.meta?.referenceSourceId!==referenceSourceId||typeof m.pcm!=='string'||m.pcm.length>22000)throw Error('reference binding');json(res,{accepted:send({type:'reference',meta:m.meta,pcm:m.pcm})});return true}
+   if(f==='receipt'){const m=await body(req);if(call!==c||typeof m.type!=='string'||m.type.length>64)throw Error('receipt');if(m.type==='connected'||m.type==='waiting-gesture'||m.type==='unavailable'){c.phase=m.type;send({type:'state',ready:true,sessionId:c.grant.sessionId,epoch:c.grant.epoch,phase:m.type})}const fields={type:m.type};for(const k of ['frames','width','height','trackSid','participantId','remoteParticipantId','connection','reason'])if(typeof m[k]==='string'&&m[k].length<=160||Number.isFinite(m[k]))fields[k]=m[k];json(res,{accepted:send({type:'receipt',sessionId:c.grant.sessionId,epoch:c.grant.epoch,destinationId,receipt:fields})});return true}
+  }catch{json(res,{accepted:false},400);return true}
+  res.writeHead(404).end();return true
+ }
+ return {start,handle,active:()=>!!call,async suspend(){await serial;await end('view-changed')},async close(){closed=true;clearTimeout(retry);clearInterval(heartbeat);socket?.destroy();await serial;await end('controller-closed')}}
+}

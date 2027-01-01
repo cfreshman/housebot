@@ -1,0 +1,38 @@
+"""Single scoped camera relay trial: clean hardware H264, no raw recording."""
+import argparse,subprocess,time
+p=argparse.ArgumentParser();p.add_argument('source',choices=['kitchen','living']);a=p.parse_args()
+# Reattach the source's explicit recovery supervisor on natural relay startup.
+# Active camera streams are untouched; absent profiles opt out.
+from pathlib import Path
+root=Path(__file__).resolve().parents[2]
+profile=root/'state'/('camera-recovery-'+a.source+'-profile.json')
+launcher=root/'research'/'start-camera-recovery.ps1'
+if profile.is_file() and launcher.is_file():
+ try:
+  cp=subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-File',str(launcher),'-Source',a.source],
+      timeout=20,capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+  print(a.source,'recovery launcher status',cp.returncode,flush=True)
+ except Exception as e:
+  print(a.source,'recovery launcher deferred',type(e).__name__,flush=True)
+# Reattach explicitly enabled adaptive optics controller on natural source startup.
+# Idempotent project launcher plus exclusive runtime lease excludes duplicates.
+adaptive=root/'research'/'start-adaptive-lens.ps1'
+if adaptive.is_file() and (root/'state'/'adaptive-lens-enabled.json').is_file():
+ try:
+  cp=subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-File',str(adaptive)],timeout=20,capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+  print(a.source,'adaptive lens launcher status',cp.returncode,flush=True)
+ except Exception as e:print(a.source,'adaptive lens launcher deferred',type(e).__name__,flush=True)
+port=19554 if a.source=='kitchen' else 19555
+ff=r'__HB_home_directory_8cf76a5b97a79d__\dev\ffmpeg\bin\ffmpeg.exe'
+args=[ff,'-hide_banner','-loglevel','warning','-nostats','-nostdin','-fflags','nobuffer','-flags','low_delay','-err_detect','ignore_err','-analyzeduration','3000000','-probesize','3000000','-hwaccel','cuda','-hwaccel_output_format','cuda','-f','mpegts','-i',f'udp://127.0.0.1:{port}?localaddr=127.0.0.1&sources=127.0.0.1&fifo_size=8192&overrun_nonfatal=1','-map','0:v:0','-an','-sn','-dn','-fps_mode','passthrough','-c:v','h264_nvenc','-preset','p1','-tune','ull','-rc','cbr','-b:v','5M','-maxrate','5M','-bufsize','200k','-g','15','-bf','0','-zerolatency','1','-rc-lookahead','0','-forced-idr','1','-muxdelay','0','-muxpreload','0','-progress','pipe:1','-stats_period','1','-f','mpegts',f'udp://127.0.0.1:{port+100}?pkt_size=1316']
+delay=1
+while True:
+ began=time.monotonic();print(a.source,'clean hardware video relay starting',flush=True)
+ try:
+  cp=subprocess.run(args,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+  print(a.source,'clean relay exited',cp.returncode,flush=True)
+ except OSError as e:print(a.source,type(e).__name__,flush=True)
+ delay=1 if time.monotonic()-began>15 else min(10,max(1,delay*2))
+ time.sleep(delay)
+
+

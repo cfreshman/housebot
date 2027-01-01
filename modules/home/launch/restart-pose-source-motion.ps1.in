@@ -1,0 +1,63 @@
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][ValidateSet('kitchen','living')][string]$Source)
+$ErrorActionPreference='Stop'
+$py='__HB_root_home_windows_23622f586946a3__\.venv\Scripts\python.exe';$root='__HB_root_home_windows_23622f586946a3__';$state="$root\state";$camera="$state\gopro-cohn\$Source.json"
+$new="$root\src\housebot\perception\live_pose_world_rtmdet_motion_candidate.py";$old="$root\src\housebot\perception\live_pose_world_rtmdet_video_pose_candidate.py"
+$port=if($Source -eq 'kitchen'){8554}else{8555}
+$cfgArg="--direct-$Source-config";$flag=[regex]::Escape($cfgArg)
+$existing=@(Get-CimInstance Win32_Process|Where-Object {$_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match 'live_pose_world_rtmdet_video_pose_candidate\.py' -and $_.CommandLine -match $flag})
+if(!$existing){throw "Exact old $Source worker missing"}
+$roots=@($existing|Where-Object {$_.ParentProcessId -notin $existing.ProcessId});if($roots.Count -ne 1){throw 'Unexpected multiple source workers'}
+# Resolve prior RTMP auth privately before any stop, preserving exact rollback.
+if($Source -eq 'kitchen'){
+ $cfg=ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=2 -o ServerAliveCountMax=2 rain.local 'cat "$HOME/housebot-ingest/housebot.yml"'
+ $reader=$cfg|& $py -c "import yaml,sys,urllib.parse as u; d=yaml.safe_load(sys.stdin); r=next(x for x in d['authInternalUsers'] if any(p['action']=='read' for p in x['permissions'])); print(u.urlencode({'user':r['user'],'pass':r['pass']}))"
+ if(!$reader){throw 'Cannot recover private rollback RTMP credentials, old worker left active'}
+ $env:HOUSEBOT_KITCHEN_URL='rtmp://__HB_host_ip_700c1e1d63c663__:1936/housebot/kitchen?'+$reader;$env:HOUSEBOT_LIVING_URL='rtmp://__HB_host_ip_700c1e1d63c663__:1936/housebot/living?'+$reader
+}
+# Check current authenticated direct camera API before restart; no unauthenticated control.
+& $py -c "import sys;sys.path.insert(0,r'__HB_root_home_windows_23622f586946a3__\src\housebot\perception');from direct_gopro import DirectGoPro;g=DirectGoPro(r'$camera');assert g.get('/gopro/camera/state');print('$Source authenticated control reachable')"
+if($LASTEXITCODE){throw 'Direct camera control unavailable, old worker untouched'}
+function StopCamera {
+ & $py -c "import sys;sys.path.insert(0,r'__HB_root_home_windows_23622f586946a3__\src\housebot\perception');from direct_gopro import DirectGoPro;DirectGoPro(r'$camera').stop()"
+}
+function StartWorker([string]$Script,[switch]$Legacy){
+ $env:OPENBLAS_NUM_THREADS='1';$env:OMP_NUM_THREADS='1'
+ $arg=@($Script,'--db',"$state\observations.sqlite",'--model','D:\HousebotModels\mediapipe\pose_landmarker_full.task','--detector','D:\HousebotModels\mediapipe\efficientdet_lite0_int8.tflite','--ffmpeg','__HB_home_directory_8cf76a5b97a79d__\dev\ffmpeg\bin\ffmpeg.exe','--fps','8','--capture-width','1920','--capture-height','1080','--tiling-interval','2.4','--seconds','0','--source',"$Source=HOUSEBOT_$($Source.ToUpper())_URL",$cfgArg,$camera,'--direct-fanout')
+ if($Legacy -and $Source -eq 'kitchen'){ $arg+=@('--source','living=HOUSEBOT_LIVING_URL') }
+ if(!$Legacy){$arg+=@('--expected-roi',"$state\expected-pose-roi.json",'--segmentation-raw-input')}
+ $tag=if($Legacy){"$Source-rollback"}else{"$Source-motion"}
+ return Start-Process -FilePath $py -ArgumentList $arg -WindowStyle Hidden -PassThru -RedirectStandardOutput "$state\perception-$tag.stdout.log" -RedirectStandardError "$state\perception-$tag.stderr.log"
+}
+function FreshSource([DateTimeOffset]$After,[switch]$CheckRaw){
+ for($i=0;$i -lt 35;$i++){
+  try{
+   $m=Get-Content "$state\feeds\$Source.json" -Raw|ConvertFrom-Json
+   if([DateTimeOffset]$m.observedAt -gt $After -and ([DateTimeOffset]::Now-[DateTimeOffset]$m.observedAt).TotalSeconds -lt 3){
+    if(!$CheckRaw){return $true}
+    $r=Get-Content "$state\segmentation-input\$Source.json" -Raw|ConvertFrom-Json
+    if([DateTimeOffset]$r.observedAt -gt $After -and ([DateTimeOffset]::Now-[DateTimeOffset]$r.observedAt).TotalSeconds -lt 3){
+      $hash=(Get-FileHash "$state\segmentation-input\$Source.jpg" -Algorithm SHA256).Hash.ToLower()
+      if($hash -eq $r.sha256){return $true}
+    }
+   }
+  }catch{}
+  Start-Sleep -Seconds 1
+ }
+ return $false
+}
+$after=[DateTimeOffset]::Now
+taskkill /PID $roots[0].ProcessId /T /F|Out-Null
+StopCamera
+$q=StartWorker $new
+"New $Source motion+raw worker PID $($q.Id)"
+if(FreshSource $after -CheckRaw){"Verified fresh $Source direct pose and exact raw frame hash; rollback not needed";exit 0}
+# No duplicate receiver. Restore only the source whose change failed.
+$bad=Get-CimInstance Win32_Process|Where-Object {$_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match 'live_pose_world_rtmdet_motion_candidate\.py' -and $_.CommandLine -match $flag}
+$br=$bad|Where-Object {$_.ParentProcessId -notin $bad.ProcessId}
+foreach($b in $br){taskkill /PID $b.ProcessId /T /F|Out-Null}
+StopCamera
+$r=StartWorker $old -Legacy
+"Restored $Source prior worker PID $($r.Id)"
+if(FreshSource ([DateTimeOffset]::Now)){throw 'New candidate failed, old source recovered'}
+throw 'Source recovery needs attention'

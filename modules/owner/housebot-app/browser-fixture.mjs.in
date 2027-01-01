@@ -1,0 +1,65 @@
+import {fileURLToPath} from 'node:url'
+import {readFile} from 'node:fs/promises'
+import {createServer} from 'node:http'
+import {createPairAuthority} from './housebot-pairing.mjs'
+import {createRequire} from 'node:module'
+import assert from 'node:assert/strict'
+import {identity,channel,hash} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public/keys.mjs'
+import {pairingRealtimeAuth} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/hub/socket-auth.mjs'
+import {housebotLane} from './housebot-lane.mjs'
+import {startHousebotPublisher} from './housebot-publisher.mjs'
+import {chromium} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/work/pwa-browser-check/node_modules/playwright-core/index.mjs'
+const require=createRequire('__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/package.json'),{WebSocketServer}=require('ws')
+const pc=await identity(),phone=await identity(true),device='FIXTURE12345',peer={code:device,hash:await hash(phone.token)}
+const auth=pairingRealtimeAuth({db:{prepare:()=>({first:async()=>peer})},desktopHash:await hash(pc.token)})
+const staticFiles=new Map([['/housebot/','index.html'],['/housebot/app.mjs','app.mjs'],['/housebot/style.css','style.css'],['/housebot/housebot-rpc.mjs','housebot-rpc.mjs'],['/housebot/housebot-media.mjs','housebot-media.mjs'],['/housebot/camera-sync.mjs','camera-sync.mjs'],['/housebot/camera-clock-basis.mjs','camera-clock-basis.mjs'],['/housebot/camera-sync.css','camera-sync.css'],['/housebot/housebot-connect.mjs','housebot-connect.mjs'],['/housebot/icon.svg','icon.svg'],['/housebot/manifest.webmanifest','manifest.webmanifest']])
+const root='__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public/'
+let origin,phoneSocket=null,syncRequests=0,seq=0
+const pcKeys=await channel(pc,phone.pk,'pc',device)
+async function syncReply(box){const m=await pcKeys.open(box);assert.equal(m.kind,'opticalClock');syncRequests++;if(m.op==='close')return;const resp=await pcKeys.seal({kind:'opticalClockState',body:'Camera sync',session:m.session,seq:++seq,cameras:[{id:'living',ready:true,reason:'Show the pattern',count:0,progress:0},{id:'kitchen',ready:true,reason:'Show the pattern',count:0,progress:0}]});if(phoneSocket?.readyState===1)phoneSocket.send(JSON.stringify({type:'media',packet:{...resp,seq,at:Date.now()}}))}
+const server=createServer(async(req,res)=>{
+ try{
+  if(req.url==='/v1/socket-ticket'){let body='';for await(const p of req)body+=p;const {device}=JSON.parse(body);const ticket=await auth.issue(req.headers['x-th-key'],device);res.writeHead(ticket?200:401,{'content-type':'application/json'});res.end(JSON.stringify(ticket||{}));return}
+  if(req.url==='/v1/live'){let body='';for await(const p of req)body+=p;const box=JSON.parse(body);const a=await auth.paired(req.headers['x-th-key'],box.device);assert.equal(a.role,'phone');await syncReply(box);res.writeHead(200,{'content-type':'application/json'});res.end('{}');return}
+  if(req.url==='/seed'){res.writeHead(200,{'content-type':'text/html'});res.end('<html>Fixture seed</html>');return}
+  const f=staticFiles.get(req.url);if(f||['/keys.mjs','/store.mjs','/socket-client.mjs','/icons.svg','/noto-sans-mono.ttf'].includes(req.url)){let file=f?new URL('./'+f,import.meta.url):root+req.url.slice(1);res.writeHead(200,{'content-type':req.url.endsWith('.mjs')?'text/javascript':req.url.endsWith('.css')?'text/css':req.url.endsWith('.svg')?'image/svg+xml':req.url.endsWith('.ttf')?'font/ttf':'text/html'});res.end(await readFile(file));return}
+  res.writeHead(404);res.end()
+ }catch{res.writeHead(500);res.end()}
+})
+await new Promise(r=>server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+server.address().port;const url=origin.replace('http','ws')+'/realtime/v1?lane=housebot'
+const lane=housebotLane({...auth,allowedOrigins:new Set([origin]),WebSocketServerImpl:WebSocketServer});const general=new WebSocketServer({noServer:true});general.on('connection',ws=>{let session=null;ws.on('message',async raw=>{const m=JSON.parse(String(raw));if(!session){session=await auth.authorize(m.ticket);assert.equal(session.role,'phone');phoneSocket=ws;ws.send(JSON.stringify({type:'ready'}));return}assert.equal(m.route,'live');await syncReply(m.data);ws.send(JSON.stringify({type:'response',id:m.id,status:200,body:{ok:true}}))})});server.on('upgrade',(req,socket,head)=>{if(lane.upgrade(req,socket,head))return;if(req.url==='/realtime/v1')general.handleUpgrade(req,socket,head,s=>general.emit('connection',s));else socket.destroy()})
+const points=Array.from({length:700},(_,i)=>{const x=(i%35)*.2,z=Math.floor(i/35)*.2;return i%3?[x,0,z]:[x,.3,z]})
+const room={available:true,cameras:[{id:'living',status:'live',observedAt:new Date().toISOString(),position:[0,1,0]},{id:'kitchen',status:'live',observedAt:new Date().toISOString(),position:[6,1,3]}],room:{points,walls:[{a:[0,0,0],b:[6.8,0,0]},{a:[6.8,0,0],b:[6.8,0,3.8]},{a:[6.8,0,3.8],b:[0,0,3.8]}]},occupancy:{confirmedPeople:1,method:'Synthetic fixture'},calibration:{state:'verified'},trackedPositions:[{trackId:'fixture-one',confirmed:true,position:[3,1,2],observedAt:new Date().toISOString()}],brain:{cycleCount:1,lastReflection:{text:'Synthetic fixture. Not actual residence data.',observedAt:new Date().toISOString()}}}
+let liveTicks=0
+const provider=async({op,input},ctx)=>{
+ if(op==='room')return room
+ if(op==='room.live'){liveTicks++;return {available:true,at:Date.now(),occupancy:{confirmedPeople:liveTicks%2},trackedPositions:room.trackedPositions,cameras:room.cameras,calibration:room.calibration}}
+ if(op==='camera.sync'){const msg=await ctx.reader.open(input.box);assert.equal(msg.kind,'opticalClock');syncRequests++;return {result:msg.op==='close'?null:{kind:'opticalClockState',body:'Camera sync',session:msg.session,seq:syncRequests,cameras:[{id:'living',ready:true,reason:'Show the pattern',count:0,progress:0},{id:'kitchen',ready:true,reason:'Show the pattern',count:0,progress:0}]}}}
+ if(op==='camera.snapshot')return {jpeg:(await readFile(new URL('./fixture-camera.jpg',import.meta.url))).toString('base64'),observedAt:new Date().toISOString(),frameVersion:'fixture'}
+ if(op==='stats'){if(input.kind==='taxonomy')return {taxonomy:[{type:'home.entered',label:'Coming home'},{type:'home.left',label:'Leaving home'}]};if(input.kind==='series')return {bins:[1,2,0,3,1,0,2].map((n,i)=>({label:'Day '+(i+1),confirmedCount:n,coverageSampleCount:3,coverageStatus:i===5?'unknown':'observed'}))};if(input.kind==='events')return {events:[{status:'confirmed',observedAt:new Date().toISOString()}]};if(input.kind==='hooks')return {subscriptions:[{eventType:'home.entered',enabled:true}],outbox:[],dispatchMode:'preview'}}
+ if(op==='agent.catalog')return {tools:[{name:'sense_world',description:'Fixture shared tool'},{name:'get_scene',description:'Fixture shared tool'}]}
+ throw Error('Not provided by fixture')
+}
+const authority=createPairAuthority({file:fileURLToPath(new URL('./fixture-pair-'+crypto.randomUUID()+'.json',import.meta.url)),origin,owner:()=>peer.code});const qr=await authority.issue('create','fixture-only-password');await assert.rejects(authority.issue('unlock','wrong'),/Incorrect password/);
+let publisher,browser
+try{
+ publisher=await startHousebotPublisher({url,ticket:()=>auth.issue(pc.token,device),keys:await channel(pc,phone.pk,'pc',device),provide:provider,admit:x=>authority.admit(x,pc.pk),viewerKeys:async id=>{const g=await authority.lookup(id);return g?channel(pc,g.pk,'pc',id):null}})
+ browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--disable-gpu']})
+ const page=await browser.newPage({viewport:{width:393,height:852}});const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ await page.goto(origin+'/housebot/');await page.locator('#gate').waitFor({state:'visible'});assert.equal(await page.locator('#views').isVisible(),false);assert.equal(await page.getByText('Pair Housebot',{exact:true}).isVisible(),true)
+ await page.goto(qr.url);await page.locator('#roomPlot canvas').waitFor({timeout:15000});await page.waitForFunction(()=>document.getElementById('notice').textContent.startsWith('Live'));await page.waitForTimeout(1700);assert(liveTicks>0)
+ await page.screenshot({path:new URL('./fixture-dark-room-phone.png',import.meta.url).pathname.replace(/^\//,'')})
+ await page.getByRole('button',{name:'Cameras',exact:true}).click();await page.getByText('Get current frame',{exact:true}).first().waitFor();await page.getByRole('button',{name:'Get current frame'}).first().click();await page.waitForFunction(()=>document.querySelector('img.camera')?.naturalWidth===320)
+ await page.screenshot({path:new URL('./fixture-dark-camera-phone.png',import.meta.url).pathname.replace(/^\//,'')})
+ await page.getByRole('button',{name:'Camera sync',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.ocAction').disabled);await page.getByRole('button',{name:'Start sync',exact:true}).click();await page.locator('canvas[aria-label="Optical timing pattern"]').waitFor({state:'visible'});await page.getByRole('button',{name:'Close',exact:true}).click();assert(syncRequests>0)
+ await page.getByRole('button',{name:'Stats',exact:true}).click();await page.getByText('Activity timeline',{exact:true}).waitFor()
+ for(const [tab,text] of [['World','Current tracks'],['Hooks','Subscriptions'],['Research','Shared agent capabilities']]){await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:tab,exact:true}).click();await page.getByText(text,{exact:true}).first().waitFor()}
+ assert.equal(errors.length,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ await page.reload();await page.locator('#roomPlot canvas').waitFor()
+ const second=await browser.newPage();await second.goto(qr.url);await second.locator('#gate').waitFor({state:'visible'});assert.equal(await second.locator('#views').isVisible(),false)
+ await page.setViewportSize({width:1280,height:800});await page.screenshot({path:new URL('./fixture-dark-room-desktop.png',import.meta.url).pathname.replace(/^\//,'')})
+ console.log(JSON.stringify({pass:true,unpairedGate:true,pairedBrowser:true,views:['room','cameras','world','stats','hooks','research'],directPair:true,reloadPair:true,oneUse:true,liveTicks,syncRequests,errors,phoneFits:true,synthetic:true}))
+}finally{await browser?.close();publisher?.close();lane.close();for(const s of general.clients)s.terminate();general.close();server.close()}
+
+
+

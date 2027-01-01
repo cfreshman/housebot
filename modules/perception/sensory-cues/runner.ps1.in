@@ -1,0 +1,11 @@
+param([Parameter(Mandatory = $true)][ValidateSet('start','status','stop')][string]$Action)
+$ErrorActionPreference = 'Stop'
+$python = '__HB_root_home_windows_23622f586946a3__\.venv\Scripts\python.exe'
+$runner = Join-Path $PSScriptRoot 'runner.py'
+if ($Action -eq 'start') {
+    $process = Start-Process -FilePath $python -ArgumentList @('-B','-I',('"' + $runner + '"'),'run') -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru
+    Write-Output "Launcher PID $($process.Id). Check runner.ps1 status for the actual worker and first snapshot."
+} else {
+    & $python -B -I $runner $Action
+    if ($LASTEXITCODE -ne 0) { throw "Runner $Action failed." }
+}

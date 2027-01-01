@@ -1,0 +1,105 @@
+"""The first local Housebot thinking loop, with an inspectable observation and reflection ledger."""
+import argparse, datetime as dt, json, sqlite3, time, urllib.request, urllib.error
+from pathlib import Path
+
+OBJECTIVE="Understand the world, learn from it, and update your objectives and thinking as you learn."
+TOOLS=[
+    {"type":"function","function":{"name":"world_summary","description":"Read actual recent observations by source, including evidence IDs and detection counts. Detection is not proof of presence or absence.","parameters":{"type":"object","properties":{"minutes":{"type":"integer","description":"Recent minutes to examine."}},"required":["minutes"]}}},
+    {"type":"function","function":{"name":"observe","description":"Retrieve recent individual pose observations and their image-space coordinates. A camera label does not establish a 3D location.","parameters":{"type":"object","properties":{"source":{"type":"string"},"limit":{"type":"integer"}},"required":["source","limit"]}}},
+    {"type":"function","function":{"name":"world_state","description":"Current estimated shared room camera poses, ongoing camera motion and anonymous tracked person positions. Coordinates are provisional; geometry is incomplete.","parameters":{"type":"object","properties":{}}}},
+    {"type":"function","function":{"name":"inspect_scene","description":"Ask the local visual model on __HB_installation_label_f81de1934be876__ a question about a fresh camera frame from living or kitchen. It returns a textual description as evidence, not certainty.","parameters":{"type":"object","properties":{"source":{"type":"string","enum":["living","kitchen"]},"question":{"type":"string"}},"required":["source","question"]}}},
+    {"type":"function","function":{"name":"sensor_events","description":"Read recent semantic vision and computer/room audio observations from the local evidence timeline.","parameters":{"type":"object","properties":{"limit":{"type":"integer"}}}}},
+    {"type":"function","function":{"name":"recall","description":"Retrieve recent prior learning and working objectives.","parameters":{"type":"object","properties":{"limit":{"type":"integer"}},"required":["limit"]}}},
+]
+def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
+def call_tool(db,name,args):
+    if name=="world_summary":
+        minutes=max(1,min(60,int(args.get("minutes",5))))
+        start=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(minutes=minutes)).isoformat()
+        rows=db.execute("""SELECT source,count(*),
+          sum(CASE WHEN json_array_length(payload,'$.poses')>0 THEN 1 ELSE 0 END),
+          min(id),max(id),min(observed_at),max(observed_at)
+          FROM observations WHERE observed_at >= ? GROUP BY source""",(start,)).fetchall()
+        return {"window_minutes":minutes,"sources":[dict(zip(("source","samples","pose_detected_samples","first_id","last_id","first_at","last_at"),x)) for x in rows],
+                "time_basis":"receiver arrival; image-space detections; not ground truth"}
+    if name=="observe":
+        source=str(args.get("source",""))
+        limit=max(1,min(20,int(args.get("limit",5))))
+        rows=db.execute("SELECT id,source,observed_at,payload FROM observations WHERE source=? ORDER BY id DESC LIMIT ?",(source,limit)).fetchall()
+        out=[]
+        for i,s,stamp,payload in rows:
+            poses=json.loads(payload).get("poses",[])
+            result=[]
+            for pose in poses:
+                visible=[p for p in pose if (p.get("visibility") or 0)>=.5]
+                if visible:
+                    result.append({"visible_landmarks":len(visible),"bbox":[round(min(p['x'] for p in visible),3),round(min(p['y'] for p in visible),3),round(max(p['x'] for p in visible),3),round(max(p['y'] for p in visible),3)]})
+            out.append({"evidence_id":i,"source":s,"observed_at":stamp,"detections":len(poses),"pose_boxes":result})
+        return out
+    if name=="world_state":
+        room=json.loads(Path(r'__HB_root_home_windows_23622f586946a3__\state\station-room.json').read_text());return {"updatedAt":room.get("updatedAt"),"calibration":room.get("calibration"),"cameras":room.get("cameras",[]),"tracks":[{k:v for k,v in t.items() if k not in ("rigPose",)} for t in room.get("trackedPositions",[])],"note":"Anonymous tracks are provisional, not identity or proof of presence."}
+    if name=="inspect_scene":
+        data=json.dumps({"source":args.get("source","living"),"question":args.get("question","What is visible?")}).encode();req=urllib.request.Request("http://127.0.0.1:18941/inspect",data=data,headers={"Content-Type":"application/json"})
+        with urllib.request.urlopen(req,timeout=70) as r:return json.load(r)
+    if name=="sensor_events":
+        limit=max(1,min(15,int(args.get("limit",5))));db.execute("CREATE TABLE IF NOT EXISTS sensor_events(id INTEGER PRIMARY KEY,source TEXT NOT NULL,observed_at TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL)");return [{"eventId":i,"source":s,"observedAt":t,"kind":k,"payload":json.loads(p)} for i,s,t,k,p in db.execute("SELECT id,source,observed_at,kind,payload FROM sensor_events ORDER BY id DESC LIMIT ?",(limit,))]
+    if name=="recall":
+        count=max(1,min(8,int(args.get("limit",3))))
+        return [{"id":i,"created_at":t,"reflection":r} for i,t,r in db.execute("SELECT id,created_at,reflection FROM reflections ORDER BY id DESC LIMIT ?",(count,))]
+    return {"error":"unknown tool"}
+
+def request(url,key,path,data=None):
+    req=urllib.request.Request(url+path,data=None if data is None else json.dumps(data).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+    with urllib.request.urlopen(req,timeout=240) as r: return json.load(r)
+
+def cycle(db,url,key,model):
+    prior=call_tool(db,"recall",{"limit":3})
+    msgs=[{"role":"system","content":f"You are Housebot. Your initial objective is: {OBJECTIVE}\nYour current senses are represented by tool results, which are evidence, not perfect ground truth. You may choose your own working objectives and revise them as you learn. The only available actions in this experiment are the listed local query tools. Distinguish observations from hypotheses. At the end of each cycle, record a concise reflection with evidence IDs, uncertainty, your next questions, and any working objectives you choose. Previous reflections are your memory."},
+          {"role":"user","content":json.dumps({"time":utc(),"previous_reflections":prior,"available_sensor_observations":call_tool(db,"world_summary",{"minutes":2}),"world_state":call_tool(db,"world_state",{}),"recent_sensor_events":call_tool(db,"sensor_events",{"limit":3})})}]
+    actions=[]
+    for _ in range(5):
+        response=request(url,key,"/v1/chat/completions",{"model":model,"messages":msgs,"tools":TOOLS,"tool_choice":"auto","max_tokens":450,"temperature":0.45})
+        m=response["choices"][0]["message"]
+        calls=m.get("tool_calls") or []
+        if not calls:
+            reflection=m.get("content") or ""
+            if not reflection.strip(): reflection="[No final reflection returned.]"
+            db.execute("INSERT INTO reflections(created_at,reflection,evidence) VALUES(?,?,?)",(utc(),reflection,json.dumps(actions)))
+            db.commit();print(json.dumps({"status":"saved","tool_calls":len(actions),"reflection":reflection}),flush=True)
+            return
+        msgs.append({"role":"assistant","content":m.get("content") or "","tool_calls":calls})
+        for c in calls:
+            f=c["function"];name=f["name"]
+            try:args=json.loads(f.get("arguments") or "{}");result=call_tool(db,name,args)
+            except Exception as error: result={"error":type(error).__name__}
+            actions.append({"tool":name,"args":args if 'args' in locals() else {},"result":result})
+            msgs.append({"role":"tool","tool_call_id":c["id"],"content":json.dumps(result,separators=(",",":"))})
+    db.execute("INSERT INTO reflections(created_at,reflection,evidence) VALUES(?,?,?)",(utc(),"[Cycle exceeded tool turn limit; tool evidence retained.]",json.dumps(actions)))
+    db.commit()
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--db",required=True)
+    p.add_argument("--key-file",required=True)
+    p.add_argument("--endpoint",default="http://127.0.0.1:18940")
+    p.add_argument("--interval",type=float,default=90)
+    p.add_argument("--once",action="store_true")
+    a=p.parse_args()
+    key=Path(a.key_file).read_text(encoding="utf-8-sig").strip()
+    db=sqlite3.connect(a.db,timeout=20)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("CREATE TABLE IF NOT EXISTS reflections(id INTEGER PRIMARY KEY,created_at TEXT NOT NULL,reflection TEXT NOT NULL,evidence TEXT NOT NULL)")
+    db.commit()
+    while True:
+        try:
+            models=request(a.endpoint,key,"/v1/models")
+            model=models["data"][0]["id"]
+            cycle(db,a.endpoint,key,model)
+            if a.once:return
+            time.sleep(a.interval)
+        except (OSError,ValueError,KeyError,sqlite3.Error) as e:
+            print(json.dumps({"status":"waiting","error":type(e).__name__}),flush=True)
+            if a.once:raise
+            time.sleep(15)
+if __name__=="__main__":main()
+

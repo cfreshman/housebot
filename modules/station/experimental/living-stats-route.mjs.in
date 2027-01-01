@@ -1,0 +1,27 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+const exec=promisify(execFile),kinds=new Set(['taxonomy','series','events','durations','coverage','hooks','occupancy','regions']),buckets=new Set(['day','week','month','year']);
+const staticFiles=new Map([['/living-stats',['living-stats.html','text/html; charset=utf-8']],['/living-stats/',['living-stats.html','text/html; charset=utf-8']],['/living-stats/app.mjs',['living-stats.mjs','text/javascript; charset=utf-8']],['/living-stats/style.css',['living-stats.css','text/css; charset=utf-8']]]);
+const jsonHeaders={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const date=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(s)&&Number.isFinite(Date.parse(s));
+export function queryArgs(u,state){const p=u.searchParams,kind=p.get('kind');if(!kinds.has(kind)||[...p.keys()].some(k=>!['kind','start','end','timezone','event','bucket','limit'].includes(k)))throw Error('Invalid query');
+ const args=['-B',join(state,'..','src','housebot','world','living_stats.py'),'--state',state,'--action','query','--kind',kind];
+ const start=p.get('start'),end=p.get('end');if(!date(start)||!date(end)||Date.parse(start)>=Date.parse(end))throw Error('Invalid dates');args.push('--start',start,'--end',end,'--timezone','America/New_York');
+ if(p.has('timezone')&&p.get('timezone')!=='America/New_York')throw Error('Invalid timezone');
+ if(p.has('event')){const event=p.get('event');if(!/^[a-z][a-z0-9_.-]{0,63}$/.test(event))throw Error('Invalid event');args.push('--event',event)}
+ if(p.has('bucket')){const bucket=p.get('bucket');if(!buckets.has(bucket))throw Error('Invalid bucket');args.push('--bucket',bucket)}
+ if(p.has('limit')){const limit=Number(p.get('limit'));if(!Number.isInteger(limit)||limit<1||limit>500)throw Error('Invalid limit');args.push('--limit',String(limit))}
+ return args;
+}
+let queue=Promise.resolve();
+function scheduled(f){const p=queue.then(f,f);queue=p.catch(()=>{});return p}
+export async function livingStatsRoute(req,res,u,here){if(!staticFiles.has(u.pathname)&&u.pathname!=='/api/living-stats')return false;
+ if(req.method!=='GET'){res.writeHead(405);res.end();return true}
+ if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)){res.writeHead(403);res.end();return true}
+ const file=staticFiles.get(u.pathname);if(file){try{const b=await readFile(join(here,file[0]));res.writeHead(200,{'Content-Type':file[1],'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(b)}catch{res.writeHead(404);res.end()}return true}
+ const state=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state';let args;try{args=queryArgs(u,state)}catch{res.writeHead(400,jsonHeaders);res.end(JSON.stringify({error:'Invalid query'}));return true}
+ try{const value=await scheduled(async()=>{const result=await exec(join(state,'..','.venv','Scripts','python.exe'),args,{windowsHide:true,timeout:12000,maxBuffer:3000000});return JSON.parse(result.stdout)});res.writeHead(200,jsonHeaders);res.end(JSON.stringify(value))}
+ catch{res.writeHead(503,jsonHeaders);res.end(JSON.stringify({error:'Local stats unavailable'}))}return true;
+}

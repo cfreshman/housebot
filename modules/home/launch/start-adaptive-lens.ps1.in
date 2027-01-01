@@ -1,0 +1,8 @@
+# Idempotent Housebot adaptive lens worker launcher. No camera commands here.
+$ErrorActionPreference='Stop';$root='__HB_root_home_windows_23622f586946a3__';$state=Join-Path $root 'state';$enabled=Join-Path $state 'adaptive-lens-enabled.json';$ready=Join-Path $state 'calibration\lens-runtime-ready.json';$script=Join-Path $root 'research\adaptive-lens-stage\adaptive_runtime.py';$pidfile=Join-Path $state 'adaptive-lens-controller.pid'
+if(-not(Test-Path -LiteralPath $enabled) -or -not((Get-Content -LiteralPath $enabled -Raw|ConvertFrom-Json).enabled)){Write-Output 'Adaptive lens not enabled';exit 0}
+if(-not(Test-Path -LiteralPath $ready) -or -not((Get-Content -LiteralPath $ready -Raw|ConvertFrom-Json).ready)){Write-Output 'Adaptive lens model-aware runtime not ready';exit 0}
+$existing=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'python.exe' -and $_.CommandLine -match 'adaptive_runtime\.py.*--apply'})
+if($existing){Write-Output 'Adaptive lens already running';exit 0}
+$env:OPENBLAS_NUM_THREADS='1';$env:OMP_NUM_THREADS='1';$q=Start-Process -FilePath "$root\.venv-map\Scripts\python.exe" -ArgumentList @('-B','-u',$script,'--apply') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput "$state\adaptive-lens-controller.stdout.log" -RedirectStandardError "$state\adaptive-lens-controller.stderr.log" -PassThru
+$q.Id|Set-Content -LiteralPath $pidfile -Encoding utf8NoBOM;Write-Output "Adaptive lens controller requested PID $($q.Id)"

@@ -1,0 +1,99 @@
+import {makeStationThumbnails,objectThumbnailReference} from './station-object-thumbnails.mjs'
+import {openKiosk3DArchive,validKiosk3DId} from '../../KioskArchive/kiosk3d-reader.mjs'
+import {openKiosk3DSemantic} from '../../KioskArchive/kiosk3d-semantic.mjs'
+import {makeStationObjectCatalogue} from './station-object-catalogue.mjs'
+import {currentGenerationVersion,promptGenerationVersion,completedGenerationVersion} from './station-object-version.mjs'
+
+// Legacy display labels are curated from the six already verified archive
+// records; they are not producer names and never modify the immutable tars.
+const legacyObjectTitles=new Map([
+ ['run-__HB_deployment_id_942f9696d202e7__','Moai'],
+ ['run-__HB_deployment_id_97a82a836f52eb__','Enigma machine'],
+ ['run-__HB_deployment_id_d9b4827b03f5e4__',"Rubik’s cube"],
+ ['run-__HB_deployment_id_0149b507dff0f3__','Great white shark'],
+ ['run-__HB_deployment_id_59e34e2020f603__','Sphinx of Giza'],
+ ['run-__HB_deployment_id_5a95f34157f50d__','Coelacanth']
+])
+export function objectTitle(item){return item.name||legacyObjectTitles.get(item.id)||'Archived object'}
+
+// Only inspect the two actual Jev error reviews, never the separate
+// duplicate-view probability. A missing or malformed pair stays unknown.
+export async function objectErrorProbability(archive,item){
+ try{
+  const record=await archive.read(item.id)
+  const reviews=['primary-review.json','opposite-review.json']
+  if(!reviews.every(name=>record.files.some(file=>file.name===name)))return null
+  const probabilities=[]
+  for(const name of reviews){
+   const artifact=await archive.artifact(item.id,name)
+   const chunks=[]
+   for await(const chunk of artifact.stream())chunks.push(Buffer.from(chunk))
+   const review=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+   if(review.ok!==true||review.malformed===true||!Number.isFinite(review.probability)||review.probability<0||review.probability>1)return null
+   probabilities.push(review.probability)
+  }
+  return Math.max(...probabilities)
+ }catch{return null}
+}
+
+const viewsetDir='reconstruction/viewset/'
+const viewLayout=['front','right','back','left']
+const score=x=>Number.isFinite(x)&&x>=0&&x<=1?x:null
+export async function objectViewset(archive,record){
+ if(!record.conditioning||!record.files?.some(x=>x.name===viewsetDir+'sheet.png'))return null
+ const viewset={sheet:viewsetDir+'sheet.png',layout:viewLayout.map(view=>({view,state:'unknown',expected:null,sameOrientation:null})),model:null,threshold:null}
+ try{
+  const artifact=await archive.artifact(record.id,viewsetDir+'review.json'),chunks=[]
+  for await(const c of artifact.stream())chunks.push(Buffer.from(c))
+  const review=JSON.parse(Buffer.concat(chunks))
+  if(review.ready!==true||!Array.isArray(review.accepted)||!Array.isArray(review.rejected))return viewset
+  // Archived full validation has already cross-checked the accepted native
+  // views, the review witness, and the actual painted image/slot hashes.
+  if(!viewLayout.every(v=>review.accepted.includes(v)!==review.rejected.includes(v)))return viewset
+  if(record.files?.some(x=>x.name===viewsetDir+'original-sheet.png'))viewset.originalSheet=viewsetDir+'original-sheet.png'
+  viewset.model=typeof review.model==='string'?review.model:null;viewset.threshold=score(review.threshold);viewset.historical=review.kind==='historical-jev-decision-summary'
+  viewset.layout=viewLayout.map(view=>({view,state:review.accepted.includes(view)?'pass':'fail',expected:score(review.scores?.[view]?.expected),sameOrientation:score(review.scores?.[view]?.sameOrientation),mirrorExpected:score(review.scores?.[view]?.mirrorExpected),...(review.mirrorCorrections?.[view]?.transform==='horizontal-flip'?{mirrorCorrection:'horizontal-flip',originalMirrorExpected:score(review.mirrorCorrections[view].original?.mirrorExpected)}:{}),historicalScore:viewset.historical?score(review.scores?.[view]):null,selected:Array.isArray(record.conditioning.nativeViews)?record.conditioning.nativeViews.includes(view):null}))
+ }catch{}
+ return viewset
+}
+
+export function makeStationObjects(archive=openKiosk3DArchive(),semantic=null,{indexRoot,thumbnailRoot}={}){
+ const index=makeStationObjectCatalogue(archive,{...(indexRoot?{root:indexRoot}:{}),...(thumbnailRoot?{thumbnailRoot}:{}),project:async(record,thumbnail)=>{
+  const errorProbability=await objectErrorProbability(archive,record)
+  return {id:record.id,name:record.name,title:objectTitle(record),at:record.at,thumbnail,generationVersion:completedGenerationVersion(record),...(errorProbability===null?{}:{errorProbability})}
+ }})
+ semantic??=openKiosk3DSemantic({root:archive.root,archive:index.semanticArchive})
+ const thumbnails=makeStationThumbnails(archive,{...(thumbnailRoot?{root:thumbnailRoot}:{}),cachedReference:index.reference,onThumbnail:index.recordThumbnail})
+ const versionCache=new Map()
+ async function cardFor(e){
+  if(e.card.generationVersion)return e.card
+  const hint=promptGenerationVersion(e.record.prompt)
+  if(hint==='unknown')return {...e.card,generationVersion:hint}
+  const prior=versionCache.get(e.id)
+  if(prior?.key===e.key)return {...e.card,generationVersion:prior.tag}
+  const record=await archive.read(e.id).catch(()=>null)
+  const tag=completedGenerationVersion(record)
+  if(record)versionCache.set(e.id,{key:e.key,tag})
+  return {...e.card,generationVersion:tag}
+ }
+ async function catalogue(query){
+  const entries=await index.entries(),items=await Promise.all(entries.map(cardFor)),byId=new Map(items.map(i=>[i.id,i]))
+  if(!query)return {items,total:items.length,currentGenerationVersion}
+  const needle=query.trim().toLocaleLowerCase(),matches=new Map()
+  for(const e of entries){const r=e.record;if([r.name,r.caption,r.idea,r.prompt,r.id,r.reconstruction,e.card.title].some(s=>typeof s==='string'&&s.toLocaleLowerCase().includes(needle)))matches.set(e.id,byId.get(e.id))}
+  const results=await semantic.search({query,limit:50}).catch(()=>null)
+  for(const match of results?.matches||[])if(byId.has(match.id))matches.set(match.id,byId.get(match.id))
+  return {items:[...matches.values()],total:items.length,semantic:!!results?.indexed,currentGenerationVersion}
+ }
+ async function detail(id){
+  if(!validKiosk3DId(id||''))return null
+  const record=await archive.read(id).catch(()=>null)
+  return record?{...record,title:objectTitle(record),generationVersion:completedGenerationVersion(record),viewset:await objectViewset(archive,record)}:null
+ }
+ async function media(id,name){
+  const record=await detail(id)
+  if(!record||!name||record.model.name!==name&&record.viewset?.sheet!==name&&record.viewset?.originalSheet!==name&&!record.sourceImages.some(image=>image.name===name)&&!record.conditioning?.paintImages?.some(image=>image.name===name))return null
+  return archive.artifact(id,name).catch(()=>null)
+ }
+ return {catalogue,detail,media,thumbnail:thumbnails.get}
+}

@@ -1,0 +1,119 @@
+import {readFile,writeFile,rename,unlink} from 'node:fs/promises'
+import {createHash,randomUUID} from 'node:crypto'
+import {join} from 'node:path'
+const digest=(viewer,key)=>createHash('sha256').update(viewer+'\0'+key).digest('hex').slice(0,24)
+export const sourceId=(viewer,key)=>'browser-'+digest(viewer,key)
+export const hostId=viewer=>'sensor-'+digest(viewer,'device')
+const types=['camera','microphone','display','speaker']
+const bucket=kind=>kind+'s'
+const read=async path=>JSON.parse(await readFile(path,'utf8'))
+const label=x=>x?.label||null
+const allowed=(kind,key)=>typeof key==='string'&&types.includes(kind)&&(kind==='display'?key==='display-main':key.startsWith(kind+'-')&&/^[a-z][a-z0-9-]{0,31}$/.test(key))
+export function profileStore({state,authority,owner}){
+ const file=join(state,'sensor-display-profiles.json')
+ let jobs=Promise.resolve()
+ function serial(fn){const p=jobs.then(fn);jobs=p.catch(()=>{});return p}
+ async function load(){
+  const x=await read(file)
+  if(x.schema!==1||!x.cameras)throw Error('Profiles unavailable')
+  return x
+ }
+ async function registered(){
+  const {sources}=await read(join(state,'browser-sensors.json'))
+  return sources.filter(r=>types.includes(r.kind)&&typeof r.key==='string'&&typeof r.id==='string')
+ }
+ async function save(old,next,valid){
+  if(JSON.stringify(next)===JSON.stringify(old))return
+  const temp=file+'.'+randomUUID()+'.tmp'
+  try{
+   await writeFile(temp,JSON.stringify(next,null,2)+'\n',{flag:'wx',mode:0o600})
+   if(JSON.stringify(old)!==JSON.stringify(await load())||!await valid())throw Error('Profiles changed')
+   await rename(temp,file)
+  }finally{await unlink(temp).catch(()=>{})}
+ }
+ function owned(v,regs){return regs.filter(r=>r.id===sourceId(v,r.key))}
+ function bind(x,v,regs){
+  const h=hostId(v);x.hosts??={};x.hosts[h]??={}
+  for(const r of owned(v,regs)){
+   const t=x[bucket(r.kind)]??={}
+   if(t[r.id]?.hostId&&t[r.id].hostId!==h)throw Error('Source registration changed')
+   t[r.id]={...t[r.id],hostId:h}
+  }
+  return h
+ }
+ function setLabel(t,id,value){
+  if(typeof value!=='string'||/[\x00-\x1f\x7f]/.test(value))throw Error('Invalid name')
+  if(value.trim())t[id].label=value.trim()
+  else delete t[id].label
+ }
+ async function adopt(viewers,verified){
+  return serial(async()=>{
+   const old=await load(),x=structuredClone(old),regs=await registered()
+   for(const v of viewers)if(owned(v,regs).length)bind(x,v,regs)
+   if(verified){
+    const {viewer,mic,display}=verified,rows=owned(viewer,regs)
+    if(!rows.some(r=>r.kind==='microphone'&&r.id===mic&&r.sampleRate===48000)||!rows.some(r=>r.kind==='display'&&r.id===display))throw Error('Host not proven')
+    for(const [t,id,n] of [[x.hosts,hostId(viewer),'__HB_installation_label_f81de1934be876__'],[x.microphones,mic,'__HB_installation_label_f81de1934be876__ mic'],[x.displays,display,'__HB_installation_label_f81de1934be876__ display']]){
+     if(t[id].label&&t[id].label!==n)throw Error('Existing label retained')
+     setLabel(t,id,n)
+    }
+   }
+   await save(old,x,async()=>true)
+   return publicDevices(x,regs)
+  })
+ }
+ async function provide(request,ctx){
+  const current=owner(),viewer=ctx?.viewerId,op=request?.op,input=request?.input??{}
+  const valid=async scope=>{
+   if(!current||current!==owner()||ctx?.active?.()!==true)return false
+   if(viewer===null||viewer===undefined)return scope==='housebot-app'
+   const a=await authority.lookup(viewer)
+   return a?.scope===scope&&a.owner===current&&current===owner()&&ctx.active()
+  }
+  if(op==='sensor.names.inventory'){
+   if(!await valid('housebot-app'))throw Error('Owner required')
+   const v=await inventory();if(!await valid('housebot-app'))throw Error('Owner unavailable');return v
+  }
+  if(!['sensor.names.read','sensor.names.set'].includes(op)||!await valid('housebot-sensor'))throw Error('This sensor only')
+  return serial(async()=>{
+   const regs=await registered(),old=await load(),x=structuredClone(old),mine=owned(viewer,regs),h=bind(x,viewer,regs)
+   const inputs=new Map(mine.map(r=>[r.key,r]))
+   for(const {kind,key} of input.endpoints??[]){
+    if(!allowed(kind,key))throw Error('Unknown endpoint')
+    const id=sourceId(viewer,key),seen=inputs.get(key)
+    if(seen&&seen.kind!==kind)throw Error('Mismatched endpoint')
+    if(!seen)inputs.set(key,{id,key,kind,status:'attached'})
+    const t=x[bucket(kind)]??={}
+    if(t[id]?.hostId&&t[id].hostId!==h)throw Error('Wrong device')
+    t[id]={...t[id],hostId:h}
+   }
+   if(op==='sensor.names.set'){
+    if(input.kind==='host'&&input.id===h)setLabel(x.hosts,h,input.label)
+    else{
+     const r=[...inputs.values()].find(e=>e.kind===input.kind&&e.id===input.id)
+     if(!r)throw Error('Endpoint not attached')
+     setLabel(x[bucket(r.kind)],r.id,input.label)
+    }
+   }
+   if(!await valid('housebot-sensor'))throw Error('Sensor changed')
+   await save(old,x,()=>valid('housebot-sensor'))
+   return {id:h,label:label(x.hosts[h]),endpoints:[...inputs.values()].map(({id,kind,key,status})=>({id,kind,key,status,label:label(x[bucket(kind)]?.[id])}))}
+  })
+ }
+ async function inventory(){return publicDevices(await load(),await registered())}
+ async function applyCapabilities(r){
+  const x=await load()
+  return {...r,capabilities:r.capabilities.map(c=>{const a=x.cameras?.[c.resource]||x.displays?.[c.resource];return a?.label?{...c,label:a.label}:c})}
+ }
+ return {adopt,provide,inventory,applyCapabilities}
+}
+export function publicDevices(x,regs){
+ const hosts=new Map(),bySource=new Map(regs.map(r=>[r.id,r]))
+ for(const [id,h]of Object.entries(x.hosts||{}))hosts.set(id,{id,label:h.label||'Sensor '+id.slice(-5),endpoints:[]})
+ for(const kind of types)for(const [id,e] of Object.entries(x[bucket(kind)]||{})){
+  if(e.hidden||!e.hostId||!hosts.has(e.hostId))continue
+  const r=bySource.get(id)
+  hosts.get(e.hostId).endpoints.push({id,kind,label:e.label||null,status:r?.status||'registered'})
+ }
+ return {hosts:[...hosts.values()]}
+}

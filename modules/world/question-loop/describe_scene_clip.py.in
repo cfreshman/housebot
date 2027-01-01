@@ -1,0 +1,196 @@
+"""Local clip inference for ordinary describe_scene. Never persists raw model input."""
+import base64,datetime as dt,hashlib,json,os,sqlite3,subprocess,time,urllib.request
+from pathlib import Path
+HERE=Path(__file__).resolve().parent
+SERVICE=HERE.parent/'local-decision-bakeoff-stage'/'lfm3-service-status.json'
+FFMPEG=Path('__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe')
+def vision_identity():
+    from vision_constrained import identity
+    selected=identity()
+    if selected is not None:return selected
+    status=json.loads(SERVICE.read_text(encoding='utf-8-sig'))
+    label=status.get('model','')
+    if status.get('state')!='ready':raise RuntimeError('local multimodal model unavailable')
+    if label.lower().startswith('lfm3-omni'):
+        return status.get('modelAlias','lfm3-omni-2b'),label,bool(status.get('capabilities',{}).get('audio'))
+    if label.lower().startswith('lfm3-vl'):
+        return status.get('modelAlias','lfm3-vl-2b'),label,False
+    raise RuntimeError('unknown local multimodal model')
+def stamp(s):
+    t=dt.datetime.fromisoformat(s.replace('Z','+00:00'))
+    if t.tzinfo is None:raise ValueError('absolute timestamp requires offset')
+    return t.timestamp()
+def unavailable(code,note,receipt=None,window_info=None):
+    result={'status':'unavailable','code':code,'note':note+' This is not negative observation.'}
+    if window_info:result['historyWindowAtSelection']=window_info
+    if receipt is not None:result['frame']=receipt
+    print(json.dumps(result,ensure_ascii=True,separators=(',',':')))
+def encode_video(frames,fps):
+    # In-memory Matroska from actual frames; nominal playback matches decoder sampling, original clock
+    # receipts remain separate. Never interpolate or duplicate missing frames.
+    data=b''.join(image for _,image in frames)
+    if not FFMPEG.is_file():raise RuntimeError('local video encoder unavailable')
+    cmd=[str(FFMPEG),'-hide_banner','-loglevel','error','-f','image2pipe','-framerate',str(fps),'-vcodec','mjpeg','-i','pipe:0','-an','-vf','scale=trunc(iw/2)*2:trunc(ih/2)*2','-c:v','libx264','-threads','1','-preset','ultrafast','-crf','0','-pix_fmt','yuv420p','-f','matroska','pipe:1']
+    response=subprocess.run(cmd,input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=25,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if response.returncode!=0 or not response.stdout:raise RuntimeError('local video packaging unavailable')
+    return response.stdout
+def describe_clip(a,args,allowed,focus,resident,k,diag,mark,log,*,replay=None):
+    if replay is not None:
+        old=replay.frame
+        times=old['requestedRange']
+        args={**args,'sources':[r['source'] for r in old['videoCoverage']],
+              'microphone':bool(old['audioCoverage']),
+              **({'audioSource':old['audioCoverage']['source']} if old['audioCoverage'] else {}),
+              'timeRange':{n:times[n] for n in ('startAt','endAt')}}
+        def unavailable_replay():
+            from sensory_adapters import unavailable as unavailable_ref
+            try:return_payload={**unavailable_ref(),'reference':replay.descriptor()}
+            except (ValueError,OSError,TypeError):return_payload=unavailable_ref()
+            log('unavailable','reference-unavailable')
+            print(json.dumps(return_payload,ensure_ascii=True,allow_nan=False,separators=(',',':')))
+    t=args['timeRange'];duration=t.get('durationSeconds');start=t.get('startAt');end=t.get('endAt')
+    if duration is not None:
+        if start is not None or end is not None or type(duration) not in (int,float) or not 1<=duration<=10:raise ValueError('invalid trailing duration')
+        end=dt.datetime.now(dt.timezone.utc).isoformat();start=(dt.datetime.fromisoformat(end)-dt.timedelta(seconds=duration)).isoformat()
+    elif not isinstance(start,str) or not isinstance(end,str) or (replay is None and not 1<=stamp(end)-stamp(start)<=10):raise ValueError('invalid absolute interval')
+    if args.get('source') is not None and args.get('sources') is not None:raise ValueError('choose source or sources')
+    sources=args.get('sources') or ([args['source']] if args.get('source') is not None else [])
+    world=args.get('worldRegion');region=args.get('region');microphone=args.get('microphone',False);audio_source=args.get('audioSource','pc-mic')
+    from microphone_registry import source_ids
+    if audio_source not in source_ids(a.state) or (args.get('audioSource') is not None and not microphone):raise ValueError('invalid microphone source')
+    if not isinstance(sources,list) or not all(isinstance(s,str) and s in allowed for s in sources) or len(set(sources))!=len(sources):raise ValueError('invalid source selection')
+    if type(microphone) is not bool or (world is not None and (sources or region is not None)) or (region is not None and len(sources)!=1) or (not sources and world is None and not microphone):raise ValueError('invalid clip selection')
+    # A list of cameras can be handled independently, while a world
+    # region or combined sound and picture is joint unless explicitly split.
+    focuses=args.get('focusBySource')
+    grouping=t.get('grouping','by-source' if focuses or (len(sources)>1 and not microphone and world is None) else 'joint')
+    if grouping not in ('joint','by-source'):raise ValueError('unsupported media grouping')
+    diag['groupingExplicit']='grouping' in t
+    if world is not None:sources=allowed[:]
+    if microphone and 'focus' not in args:
+        focus=('Describe visible objects and relationships in the images and audible sounds in the independent microphone samples separately.'
+               if sources else 'Describe audible sounds and changes in the supplied microphone samples.')
+    diag['focusProvided']='focus' in args
+    if focuses is not None:
+        selected=set(sources)
+        if microphone:selected.add(audio_source)
+        if (grouping!='by-source' or not isinstance(focuses,dict) or not focuses
+            or not set(focuses).issubset(selected)
+            or any(not isinstance(v,str) or not 1<=len(v)<=400 or not v.strip() for v in focuses.values())):
+            raise ValueError('invalid source focus')
+        diag['focusedSources']=len(focuses)
+    actor=json.loads(os.environ.get('HOUSEBOT_DECISION_ACTOR_CONTEXT','null'))
+    capture_started=time.perf_counter()
+    mark('clip-selection')
+    from clip_window import window,failure
+    checked={}
+    try:
+        from local_clip_broker import select_clip,RETENTION,AUDIO_RETENTION
+        if replay is not None:
+            replay.check()
+            # No raw input while waiting for initial admission.
+            receipt,images,audio=old,old['views'],old['audioCoverage']
+        else:
+            receipt,images,audio=select_clip(a.state,sources=sources,start_at=start,end_at=end,duration_seconds=None,region=region,world_region=world,microphone=microphone,window_info=checked,live_tail=duration is not None,audio_source=audio_source)
+    except Exception as e:
+        if replay is not None:return unavailable_replay()
+        code,note=failure(e,checked)
+        diag.update(selectionCode=code,selectionWindow=checked,selectedCameraCount=len(sources),
+                    requestedWorldRegion=world is not None,requestedRegion=region is not None)
+        log('error',type(e).__name__)
+        return unavailable(code,note,window_info=checked)
+    if not isinstance(receipt,dict) or not receipt.get('observedAt') or not receipt.get('frameVersion'):
+        return unavailable('clip-receipt-unavailable','No exact timestamped clip receipt.')
+    if not images and not audio:return unavailable('clip-empty','No selected camera or microphone coverage for this interval.',receipt)
+    if microphone and not audio:return unavailable('microphone-coverage-unavailable','Requested microphone clip is unavailable.',receipt)
+    if (sources or world is not None) and not images:return unavailable('camera-coverage-unavailable','Requested camera clip is unavailable.',receipt)
+    lease_started=time.perf_counter()
+    diag.update(selectionMs=round((lease_started-capture_started)*1000,2))
+    mark('clip-residency')
+    try:
+        from contextlib import ExitStack
+        import uuid
+        clip_id=uuid.uuid4().hex
+        diag['clipRequestId']=clip_id
+        variant='omni' if audio else 'vl'
+        with ExitStack() as slot:
+            slot.enter_context(resident('vision',variant=variant,clip_timing=(clip_id,diag.get('packetsCompleted',0)+1)))
+            diag.update(leaseAndSwitchMs=round((time.perf_counter()-lease_started)*1000,2))
+            if replay is not None:
+                receipt,images,audio=replay.materialize()
+            alias,label,omni=vision_identity()
+            if audio and not omni:return unavailable('audio-model-unavailable','The resident local vision model cannot process audio.',receipt)
+            if not audio and omni:return unavailable('video-model-unavailable','The requested vision-only resident model is unavailable.',receipt)
+            from clip_packets import run_clip_packets
+            def between_packets():
+                mark('clip-residency')
+                slot.close()
+                slot.enter_context(resident('vision',variant=variant,clip_timing=(clip_id,diag.get('packetsCompleted',0)+1)))
+                if vision_identity()!=(alias,label,omni):
+                    raise RuntimeError('model identity changed between packets')
+            packet_result=run_clip_packets(alias,label,focus,receipt,images,audio,mark,diag,
+                                           grouping=grouping,between_packets=between_packets,focus_by_source=focuses,
+                                           replay_guard=replay.check if replay is not None else None)
+            diag.update(clipProcessingMs=round(packet_result["elapsedSeconds"]*1000,2))
+            if len(packet_result['archiveCallIds'])==1 and len(packet_result['segments'])==1:
+                receipt['archiveCallId']=packet_result['archiveCallIds'][0]
+    except Exception as e:
+        log('error',type(e).__name__)
+        if not microphone and diag.get('stage')=='clip-residency':
+            from vision_reply import admission_failure
+            reply=admission_failure(diag)
+            if reply:
+                if replay is not None:reply['newObservation']=False
+                print(json.dumps(reply))
+                return
+        if replay is not None:return unavailable_replay()
+        stage=diag.get('stage','clip-inference')
+        if stage=='clip-budget':
+            return unavailable('local-clip-budget-unavailable','The selected samples could not be fit or counted in the resident model context. No conclusion about the scene.',receipt)
+        if stage=='clip-packaging':
+            return unavailable('local-clip-package-unavailable','The selected media could not be packaged faithfully. No conclusion about the scene.',receipt)
+        return unavailable('local-clip-model-unavailable','Local multimodal inference did not complete.',receipt)
+    text=packet_result['description']
+    if not isinstance(text,str) or not text.strip():return unavailable('empty-description','Local model supplied no description.',receipt)
+    source='world-region' if world else ('+'.join(sources) if sources else 'microphone')
+    if microphone:source=source+'+'+audio_source if sources else audio_source
+    result={'status':'model_hypothesis','model':label,'source':source,'frame':receipt,'viewCount':len(set(v['source'] for v,_ in images)),'frameSampleCount':len(images),'audioIncluded':bool(audio),'focus':focus,'actorContext':actor,**packet_result,'note':'Bounded local clip description with exact source sample coverage; not independently confirmed events, identity, synchronized exposure or hidden activity. Only this actual model tool-call input may be archived locally per configured archive; no continuous recording.'}
+    if replay is not None:
+        replay.descriptor()  # Recheck the authorized sources before any durable write.
+        result.update(requestMode='exact-reference',newObservation=False)
+    else:
+        result['requestMode']='trailing' if duration is not None else 'absolute'
+    result['sharedFocusProvided']='focus' in args
+    if focuses:
+        from clip_segments import applied_focus
+        result['focusBySource']=focuses
+        result['sharedFocus']=focus
+        result['focus']=applied_focus(result)
+        result['focusBasis']='The segment sourceRequest identifies the exact task. Shared focus applies to channels without an override.'
+    result['clipRequestId']=clip_id
+    from sensor_archive import retention
+    result['historyWindowAtCompletion']=window(stamp(start),stamp(end),time.time(),
+        video=bool(sources) or world is not None,audio=microphone,
+        video_seconds=retention(a.state,RETENTION),audio_seconds=retention(a.state,AUDIO_RETENTION))
+    if not packet_result['complete']:
+        result['note']='One or more model answers are incomplete. Inspect segments and actual sensor coverage. '+result['note']
+    result['sensorCoverage']={'audio':(receipt.get('audioCoverage') or {}).get('status'),
+        'video':[{'source':v['source'],'status':v['status']} for v in receipt.get('videoCoverage',[])]}
+    from scene_samples import microphone_scope,media_summary
+    result={**media_summary(result),**result}
+    if audio:
+        result['sensorCoverage']['microphone']=microphone_scope(result)
+    file_started=time.perf_counter()
+    mark('commit-clip-evidence')
+    if not a.db.is_file():raise ValueError('shared knowledge unavailable')
+    c=sqlite3.connect(a.db.resolve().as_uri()+'?mode=rw',uri=True,timeout=8);c.row_factory=sqlite3.Row
+    try:
+        with c:
+            from scene_modality import store_scene,modality
+            eid,aid=store_scene(k,c,result)
+    finally:c.close()
+    diag.update(commitMs=round((time.perf_counter()-file_started)*1000,2))
+    from sensory_adapters import attach
+    public=attach(a.state,a.db,'describe_scene',{**result,'modality':modality(result),'evidenceId':eid,'assertionId':aid},allowed_sources=allowed)
+    mark('complete');log('ok');print(json.dumps(public,ensure_ascii=True,allow_nan=False,separators=(',',':')))
+

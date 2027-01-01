@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{name}}</title>
+<meta name="color-scheme" content="dark"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="{{background}}">
+<meta name="apple-mobile-web-app-title" content="{{name}}">
+<link rel="preload" as="font" href="/noto-sans-mono.ttf" type="font/ttf" crossorigin>
+<link rel="icon" type="image/svg+xml" href="/housebot.svg" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+{{manifest}}
+<link rel="stylesheet" href="/packages/ui/shared.css">
+{{styles}}
+<script defer src="/packages/enrollment/vendor/jsQR.js"></script>
+<script type="module" src="/apps/{{app}}/app.mjs"></script>
+</head><body><header class="bar">{{lockup}}</header><main><p role="status">Connecting to housebot…</p></main></body></html>

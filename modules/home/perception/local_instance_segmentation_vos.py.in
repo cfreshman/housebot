@@ -1,0 +1,228 @@
+"""Housebot exact raw frame + Cutie causal VOS producer. Candidate; no raw history.
+Existing v4 registry retains authoritative detection identity and stationary evidence.
+"""
+import argparse,base64,datetime as dt,hashlib,http.client,json,math,ssl,threading,time,subprocess,queue,sys,os,uuid
+from pathlib import Path
+import cv2,numpy as np
+BASE=Path("__HB_root_home_slash_7ed55b71a2f211__")
+sys.path.insert(0,str(BASE/"src/housebot/perception"))
+from instance_temporal_vos import VideoInstances,mask as contourmask,iou,polys,bbox,static_change_evidence,gray,W,H,ESTABLISHED_TTL
+from dirty_scheduler import DirtyScheduler
+from local_instance_segmentation_temporal import camera_stable as legacy_camera_stable,PIN,HOST,PORT,KEY,finite,points
+ROOT=BASE/"state";OUT=ROOT/"segmentation"
+WORK=BASE/"research/video-mask-test";WORKER=Path(__file__).with_name("vos_worker.py");PY=BASE/".venv-cuda126/Scripts/python.exe"
+SESSION=uuid.uuid4().hex
+def camera_stable(src):
+    stable,generation,hard=legacy_camera_stable(src)
+    try:
+        guard=json.loads((ROOT/'camera-registration-validity.json').read_text());v=guard['sources'][src];age=time.time()-dt.datetime.fromisoformat(guard['updatedAt']).timestamp()
+        return bool(stable and 0<=age<=2.5 and v['validForWorldGeometry'] and v['registrationGeneration']==generation),generation,hard
+    except (OSError,ValueError,KeyError,TypeError):return False,generation,hard
+
+def now_iso():return dt.datetime.now(dt.timezone.utc).isoformat()
+def fresh(src):
+    for _ in range(4):
+        try:
+            m=json.loads((ROOT/"segmentation-input"/(src+".json")).read_text())
+            stamp=dt.datetime.fromisoformat(m["observedAt"].replace("Z","+00:00")).timestamp()
+            if not -.5<=time.time()-stamp<=1.2:return None
+            raw=(ROOT/"segmentation-input"/(src+".jpg")).read_bytes()
+            if len(raw)<=1500000 and raw.startswith(b"\xff\xd8") and hashlib.sha256(raw).hexdigest()==m["sha256"] and isinstance(m.get("frameSketch"),str):
+                return m,raw,stamp
+        except (OSError,ValueError,KeyError):pass
+        time.sleep(.02)
+    return None
+def rle_decode(r,h,w):
+    if not isinstance(r,dict) or r.get("encoding")!="row-major one-runs start,length" or (r.get("height"),r.get("width"))!=(h,w):raise ValueError("invalid mask RLE")
+    m=np.zeros(h*w,np.uint8)
+    for a,n in r["runs"]:
+        if not isinstance(a,int) or not isinstance(n,int) or not 0<=a<=a+n<=h*w:raise ValueError("invalid RLE run")
+        m[a:a+n]=255
+    return m.reshape(h,w)
+def segment(src,m,raw):
+    version=m["observedAt"]+":"+m["sha256"]
+    body={"source":src,"frameTimestamp":m["observedAt"],"frameVersion":version,"image":base64.b64encode(raw).decode(),"minConfidence":.5,"excludePerson":True,"includeMaskRle":True}
+    t=time.monotonic();c=http.client.HTTPSConnection(HOST,PORT,context=ssl._create_unverified_context(),timeout=4)
+    try:
+        c.connect()
+        if hashlib.sha256(c.sock.getpeercert(binary_form=True)).hexdigest().upper()!=PIN:raise RuntimeError("TLS pin mismatch")
+        c.request("POST","/v1/segment",body=json.dumps(body,separators=(",",":")).encode(),headers={"Authorization":"Bearer "+KEY,"Content-Type":"application/json"})
+        r=c.getresponse()
+        if r.status!=200:raise RuntimeError("segmentation HTTP "+str(r.status))
+        d=json.loads(r.read(4000000))
+    finally:c.close()
+    if d.get("source")!=src or d.get("frameTimestamp")!=m["observedAt"] or d.get("frameVersion")!=version or d.get("frameSha256","").lower()!=m["sha256"].lower() or (d.get("frameWidth"),d.get("frameHeight"))!=(m["width"],m["height"]):
+        raise RuntimeError("detector response does not match raw frame")
+    out=[]
+    for x in d.get("instances",[]):
+        label=x.get("label");conf=x.get("confidence");bb=x.get("bboxNormalized")
+        if not isinstance(label,str) or not finite(conf) or conf<.5 or label.casefold()=="person" or x.get("classId")==0:continue
+        if not isinstance(bb,list) or len(bb)!=4 or not all(finite(v) and 0<=v<=1 for v in bb):continue
+        pp=[p for p in x.get("contoursNormalized",[]) if points(p)]
+        if not pp:continue
+        try:
+            mask=rle_decode(x.get("maskRle"),m["height"],m["width"])
+            if np.count_nonzero(mask)!=x.get("maskPixels"):continue
+        except (ValueError,TypeError,KeyError):continue
+        out.append({k:x.get(k) for k in ("id","label","classId","confidence","bboxNormalized","maskPixels","maskRle")}|{"contoursNormalized":pp})
+    return out,{"model":d.get("model"),"modelSha256":d.get("modelSha256"),"backend":d.get("backend"),"elapsedMs":d.get("elapsedMs"),"roundtripMs":round((time.monotonic()-t)*1000,1)}
+class Worker:
+    def __init__(self):
+        self.lock=threading.Lock();self.p=None;self.q=None;self.next_retry=0;self.n=0;self.epochs={}
+    def _read(self,p,q):
+        try:
+            for line in p.stdout:
+                try:q.put(json.loads(line))
+                except ValueError:q.put({"type":"error","error":"malformed worker reply"})
+        finally:q.put({"type":"error","error":"worker exited"})
+    def _stop(self):
+        p=self.p;self.p=None;self.epochs={}
+        if p is not None:
+            try:p.stdin.close()
+            except Exception:pass
+            try:p.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                p.terminate()
+                try:p.wait(timeout=3)
+                except subprocess.TimeoutExpired: p.kill();p.wait(timeout=3)
+    def start(self):
+        if time.monotonic()<self.next_retry:raise RuntimeError("worker retry backoff")
+        log=open(WORK/"live-worker.stderr.log","a",encoding="utf-8")
+        env=dict(os.environ,PYTHONDONTWRITEBYTECODE="1",HF_HUB_OFFLINE="1",TORCH_HOME="D:/HousebotModels/torch-home")
+        self.p=subprocess.Popen([str(PY),"-u",str(WORKER),"--engine","cutie"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,bufsize=1,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),env=env)
+        log.close();self.q=queue.Queue()
+        threading.Thread(target=self._read,args=(self.p,self.q),daemon=True).start()
+        r=self.q.get(timeout=20)
+        if r.get("type")!="ready":raise RuntimeError("worker failed to start")
+        self.epochs={}
+    def send(self,src,epoch,seq,stamp,sha,raw,seeds,retire):
+        with self.lock:
+            try:
+                if self.p is None or self.p.poll() is not None:self.start()
+                self.n+=1
+                reset=self.epochs.get(src)!=epoch
+                q={"requestId":self.n,"source":src,"epoch":epoch,"seq":seq,"captureTs":stamp,"frameSha256":sha,"jpeg":base64.b64encode(raw).decode(),"seeds":seeds,"retire":retire,"reset":reset}
+                self.p.stdin.write(json.dumps(q,separators=(",",":"))+"\n");self.p.stdin.flush()
+                r=self.q.get(timeout=3)
+                if r.get("type")!="result" or r.get("requestId")!=self.n or r.get("frameSha256")!=sha or r.get("source")!=src or r.get("epoch")!=epoch or r.get("seq")!=seq or not r.get("accepted"):
+                    raise RuntimeError("invalid/stale VOS response")
+                self.epochs[src]=epoch
+                return r
+            except Exception as e:
+                self._stop();self.next_retry=time.monotonic()+5
+                return {"error":type(e).__name__+": "+str(e),"needs_seed":True,"masks":{}}
+def apply_vos(tracker,instances,temporal,r,m,raw,stamp,stable):
+    """Only replace stale dynamic/changed-track overlays, never actual detection or stable static prior."""
+    if not stable or not r.get("masks"):return instances,0
+    actual={x["trackId"]:x for x in instances if x["provenance"]=="model-observed"}
+    output={x["trackId"]:x for x in instances}
+    observed_masks=[contourmask(x["contoursNormalized"]) for x in actual.values()]
+    n=0;cur=gray(raw)
+    for k,rr in r["masks"].items():
+        id=int(k);t=tracker.tracks.get(id)
+        if t is None or id in actual:continue
+        age=stamp-t["last_detection"];known=bool(t.get("known_static"))
+        if age>(ESTABLISHED_TTL if t.get('confirmed') else 6):continue
+        changed,evidence=static_change_evidence(t.get("reference_gray"),cur,t.get("reference_mask",t["mask"])) if known else (False,{})
+        if known and not changed:continue # keep stationary prior
+        full=rle_decode(rr,m["height"],m["width"]);pm=cv2.resize(full,(W,H),interpolation=cv2.INTER_NEAREST)
+        pixels=int(np.count_nonzero(pm))
+        if pixels<12:
+            t['vos_absent_streak']=t.get('vos_absent_streak',0)+1
+            if not t.get('confirmed') or t['vos_absent_streak']>=2:
+                output.pop(id,None);temporal.setdefault('suppressed',[]).append({'trackId':id,'reason':'cutie-visible-mask-absent','visualSuppressionConfirmed':True}) # current visibility not identity removal
+            continue
+        t['vos_absent_streak']=0
+        prev=t.get("reference_mask",t["mask"]);ratio=pixels/max(1,np.count_nonzero(prev))
+        if ratio>2.5 or any(iou(pm,om)>.35 for om in observed_masks):continue
+        if known and changed and iou(pm,prev)>.8:
+            # Photometric evidence says old contour is obstructed/changed; don't show unchanged hallucinated shape.
+            if t.get('positive_change_streak',0)>=2:
+                output.pop(id,None);temporal.setdefault('suppressed',[]).append({'trackId':id,'reason':'static-change-and-unchanged-vos-mask','visualSuppressionConfirmed':True})
+            continue
+        pp=polys(pm);bb=bbox(pm)
+        if not pp or not bb:continue
+        t["mask"]=pm;t["mask_at"]=stamp;t["last_vos"]=stamp;t['last_visible_evidence']=stamp
+        output[id]={"id":"vos-"+str(id),"trackId":id,"label":t["label"],"classId":t["classId"],"confidence":round(t["confidence"]*math.exp(-age/6),4),"bboxNormalized":bb,"maskPixels":int(np.count_nonzero(full)),"contoursNormalized":pp,"provenance":"video-propagated","observedDetectionAt":t["last_detection"],"knownStatic":known,"confirmationStatus":'established' if t.get('confirmed') else 'tentative',"propagation":{"method":"cutie-video-memory","frameSha256":m["sha256"],"modelSeconds":r.get("seconds"),**evidence}}
+        n+=1
+    return list(output.values()),n
+def publish(outdir,src,result):
+    p=outdir/(src+".json");tmp=p.with_suffix(".tmp");tmp.write_text(json.dumps(result,separators=(",",":")));tmp.replace(p)
+def run(src,worker,args):
+    if src=="kitchen":time.sleep(.16)
+    # Preserve registry IDs/session over exact source frames; no raw file history.
+    tracker=VideoInstances(src);last=None;seq=0;epoch=uuid.uuid4().hex;last_detector=0;last_metadata={};known_worker_ids=set();force=True;last_log=0;count=0;next_due=0;scheduler=DirtyScheduler()
+    while True:
+        started=time.monotonic()
+        try:
+            x=fresh(src)
+            if x:
+                m,raw,stamp=x;version=m["observedAt"]+":"+m["sha256"]
+                if version!=last and started>=next_due:
+                    last=version;seq+=1;next_due=started+max(.02,1/args.fps-.065)
+                    stable,generation,hard=camera_stable(src)
+                    planned,region,dirty_reason,dirty_diag=scheduler.choose(raw,tracker.tracks,started,generation,stable,force=force,base_interval=args.detect_interval)
+                    # Regional inference proven on a limited sample only: preserve complete model coverage in production.
+                    detector_due=planned!='skip' and not (args.proof_gap and 12<=started-args.start<17.5)
+                    detections=[];detector_error=None
+                    if detector_due:
+                        try:detections,last_metadata=segment(src,m,raw);last_detector=started;scheduler.did_infer('full',started);force=False
+                        except Exception as exc:detector_error=type(exc).__name__;force=True
+                    instances,temporal=tracker.step(detections,raw,stamp,stable,generation,hard)
+                    if temporal.get("reset"):
+                        epoch=uuid.uuid4().hex;known_worker_ids.clear();force=True
+                    seeds={str(x["trackId"]):x["maskRle"] for x in instances if x.get("provenance")=="model-observed" and x.get("maskRle")}
+                    worker_eligible={id for id,t in tracker.tracks.items() if stamp-t["last_detection"]<=(ESTABLISHED_TTL if t.get('confirmed') and not t.get('known_static') else 6.)}
+                    retire=list(known_worker_ids-worker_eligible)
+                    # No temporal propagation during invalid location/moved camera; re-seed next stable frame.
+                    r={"masks":{},"needs_seed":True}
+                    if stable:
+                        if seeds or known_worker_ids:
+                            r=worker.send(src,epoch,seq,stamp,m["sha256"],raw,seeds,retire)
+                        if r.get("needs_seed") or r.get("error"):
+                            known_worker_ids.clear();force=bool(r.get("error")) or not tracker.tracks or any(not t.get("known_static") for t in tracker.tracks.values())
+                        else:known_worker_ids=set(map(int,r.get("masks",{})))
+                    else:force=True;known_worker_ids.clear()
+                    instances,n=apply_vos(tracker,instances,temporal,r,m,raw,stamp,stable)
+                    temporal.update(modelObserved=sum(x["provenance"]=="model-observed" for x in instances),propagated=sum(x["provenance"]=="video-propagated" for x in instances),staticHeld=sum(x["provenance"]=="static-prior-held" for x in instances),vosPropagated=n,vosTracked=len(r.get("masks",{})),vosEngine="cutie",vosSeconds=r.get("seconds"),vosMemory=r.get("memory"),vosError=r.get("error"),detectorRefresh=detector_due and not detector_error,detectorError=detector_error,dirtyReason=dirty_reason,dirtyProposal=region,dirtyEvidence=dirty_diag,detectorScope="full" if detector_due else "none",stationaryRefreshTargetSeconds=4.5)
+                    trackEvidence=tracker.evidence(stamp,instances,temporal.get('suppressed',[]),stable)
+                    def iso_ts(value):return dt.datetime.fromtimestamp(value,dt.timezone.utc).isoformat() if value is not None else None
+                    for ev in trackEvidence:
+                        ev['instanceTrackId']=src+':'+SESSION+':'+str(ev['trackId'])
+                        for key in ('confirmedAt','firstModelObservedAt','lastModelObservedAt','lastVisibleEvidenceAt','existenceUntil'):ev[key]=iso_ts(ev.get(key))
+                        ev['modelObservationIntervals']=[{'firstModelObservedAt':iso_ts(q['first']),'lastModelObservedAt':iso_ts(q['last']),'modelObservations':q['observations']} for q in ev['modelObservationIntervals']]
+                    for it in instances:
+                        it.pop("maskRle",None);it["instanceTrackId"]=src+":"+SESSION+":"+str(it["trackId"]);it["observedDetectionAt"]=dt.datetime.fromtimestamp(it["observedDetectionAt"],dt.timezone.utc).isoformat()
+                    result={"source":src,"frameTimestamp":m["observedAt"],"frameVersion":version,"frameSha256":m["sha256"],"frameWidth":m["width"],"frameHeight":m["height"],"sourceFrameWidth":1920,"sourceFrameHeight":1080,"input":"exact ephemeral unannotated JPEG from native decoded frame","frameSketch":m["frameSketch"],"receivedAt":now_iso(),**last_metadata,"instances":instances,"temporal":temporal,"trackingSession":SESSION,"trackEvidence":trackEvidence,"cameraStable":stable,"registrationGeneration":generation}
+                    temporal.update(publishAgeMs=round((time.time()-stamp)*1000,1),processingMs=round((time.monotonic()-started)*1000,1))
+                    if time.time()-stamp<=1.5:
+                        publish(args.out,src,result);count+=1
+                    else:
+                        continue
+                    if args.once or time.monotonic()-last_log>(2 if args.proof_gap else 10):
+                        print(json.dumps({"source":src,"frames":count,"frameTimestamp":m["observedAt"],"ageMs":round((time.time()-stamp)*1000,1),"temporal":temporal,"instances":[{"label":i["label"],"trackId":i["trackId"],"provenance":i["provenance"],"knownStatic":i.get("knownStatic",False)} for i in instances]}),flush=True);last_log=time.monotonic()
+        except Exception as e:
+            print(json.dumps({"source":src,"error":type(e).__name__+": "+str(e)}),flush=True)
+        if args.once:return
+        if args.seconds and time.monotonic()>=args.deadline:return
+        time.sleep(.025)
+if __name__=="__main__":
+    p=argparse.ArgumentParser();p.add_argument("--out",type=Path,required=True);p.add_argument("--fps",type=float,default=1);p.add_argument("--detect-interval",type=float,default=2);p.add_argument("--once",action="store_true");p.add_argument("--seconds",type=float,default=0);p.add_argument("--proof-gap",action="store_true");args=p.parse_args()
+    args.out.mkdir(parents=True,exist_ok=True);worker=Worker()
+    if args.proof_gap and args.out.resolve()==OUT.resolve():raise ValueError("proof gap limited to isolated output")
+    try:worker.start()
+    except Exception:worker._stop();worker.next_retry=time.monotonic()+5
+    args.start=time.monotonic();args.deadline=args.start+args.seconds
+    threads=[threading.Thread(target=run,args=(s,worker,args)) for s in ("living","kitchen")]
+    try:
+        for t in threads:t.start()
+        for t in threads:t.join()
+    finally:worker._stop()
+
+
+
+
+
+
+
+

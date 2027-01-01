@@ -1,0 +1,73 @@
+"""Private, authenticated, read-only Housebot canonical text delta feed."""
+import argparse,hashlib,http.server,json,pathlib,sqlite3,ssl,time,urllib.parse,socket,os
+HERE=pathlib.Path(__file__).resolve().parent
+
+def js(v):return json.dumps(v,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+def digest(v):return hashlib.sha256(v).hexdigest()
+def bounded_text(v,n=6000):return str(v)[:n]
+def evidence(d,id):
+    r=d.execute('SELECT id,source_kind,source_id,receipt_sha,observed_at,recorded_at,metadata FROM evidence WHERE id=?',(id,)).fetchone()
+    if not r:return None
+    md=json.loads(r[6]);a=md.get('actorContext') or {}
+    return {'id':r[0],'sourceKind':r[1],'sourceId':r[2],'receiptSha':r[3],'observedAt':r[4],'recordedAt':r[5], 'actorContext':{k:a[k] for k in ('agent','run','kind') if k in a}, 'source':md.get('source'),'model':md.get('model'),'registrationGeneration':md.get('registrationGeneration'),'lensEpoch':md.get('lensEpoch')}
+def row(ident,kind,txt,p,at):
+    x={'id':ident,'kind':kind,'text':bounded_text(txt,12000),'provenance':p,'recordedAt':at};x['revision']=digest(js(x).encode());return x
+
+def delta(cfg,a,e,limit):
+    d=sqlite3.connect(pathlib.Path(cfg['database']).resolve().as_uri()+'?mode=ro',uri=True,timeout=2);d.execute('PRAGMA query_only=ON')
+    d.execute('BEGIN');out=[];n={'assertion':a,'episode':e}
+    try:
+        ar=d.execute('SELECT a.rowid,a.id,a.entity_id,t.label,a.predicate,a.scope,a.value_json,a.status,a.semantics,a.valid_from,a.recorded_at FROM assertion a JOIN entity t ON t.id=a.entity_id WHERE a.rowid>? ORDER BY a.rowid LIMIT ?',(a,limit)).fetchall()
+        er=d.execute('SELECT rowid,id,subject,kind,source,start,end,description FROM episode WHERE rowid>? ORDER BY rowid LIMIT ?',(e,limit)).fetchall()
+        for rid,id,ent,label,pred,scope,val,st,sem,vfrom,at in ar:
+            links=[]
+            for (eid,) in d.execute('SELECT evidence_id FROM assertion_evidence WHERE assertion_id=? ORDER BY evidence_id',(id,)):
+                ev=evidence(d,eid)
+                if ev:links.append(ev)
+            # Canonical assertion value is structured recorded metadata, not raw media.
+            value=json.loads(val)
+            text=f'{label}: {pred}; {bounded_text(js(value),4000)}; scope {scope}; status {st}; semantics {sem}'
+            out.append(row(id,'assertion',text,{'entityId':ent,'label':label,'predicate':pred,'scope':scope,'status':st,'semantics':sem,'validFrom':vfrom,'evidence':links},at));n['assertion']=rid
+        for rid,id,sub,kind,src,start,end,desc in er:
+            ev=evidence(d,id); at=ev['recordedAt'] if ev else end
+            out.append(row(id,'episode',f'{kind}: {sub or ""}; {desc}; source {src}',{'subject':sub,'episodeKind':kind,'source':src,'start':start,'end':end,'evidence':ev},at));n['episode']=rid
+        more=bool(d.execute('SELECT 1 FROM assertion WHERE rowid>? LIMIT 1',(n['assertion'],)).fetchone() or d.execute('SELECT 1 FROM episode WHERE rowid>? LIMIT 1',(n['episode'],)).fetchone())
+    finally:d.close()
+    return {'schema':1,'authority':'housebot-canonical-text-snapshot','batchId':digest(js(out).encode()),'rows':out,'next':n,'hasMore':more}
+class Server(http.server.HTTPServer):
+    allow_reuse_address=True
+    def __init__(self,cfg,ctx):
+        self.cfg=cfg;self.ctx=ctx;super().__init__((cfg['bind'],cfg['port']),Handler)
+    def get_request(self):
+        raw,addr=self.socket.accept();raw.settimeout(5)
+        if addr[0]!=self.cfg['allowedClient']:
+            raw.close();raise OSError('non-paired source')
+        try:
+            tls=self.ctx.wrap_socket(raw,server_side=True)
+            if digest(tls.getpeercert(binary_form=True))!=self.cfg['clientCertSha256']:
+                tls.close();raise OSError('unpaired certificate')
+            return tls,addr
+        except Exception:raw.close();raise OSError('TLS denied') from None
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*a):pass
+    def do_GET(self):
+        try:
+            u=urllib.parse.urlsplit(self.path);q=urllib.parse.parse_qs(u.query,strict_parsing=True)
+            if u.path!='/v1/delta' or set(q)!={'assertionAfter','episodeAfter','limit'} or any(len(v)!=1 for v in q.values()):raise ValueError()
+            a,e,l=(int(q[k][0]) for k in ('assertionAfter','episodeAfter','limit'))
+            if min(a,e)<0 or not 1<=l<=128:raise ValueError()
+            result=delta(self.server.cfg,a,e,l);payload=js(result).encode()
+            if len(payload)>8*1024*1024:raise ValueError()
+            self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+            with (HERE/'feed-status.jsonl').open('a',encoding='utf8') as f:f.write(js({'at':time.time(),'status':'ok','rowCount':len(result['rows']),'cursor':result['next'],'bytes':len(payload)})+'\n')
+        except Exception as ex:
+            try:self.send_error(400,'Unavailable')
+            except OSError:pass
+            try:
+                with (HERE/'feed-status.jsonl').open('a',encoding='utf8') as f:f.write(js({'at':time.time(),'status':'unavailable','errorType':type(ex).__name__})+'\n')
+            except OSError:pass
+
+def main():
+    cfg=json.loads((HERE/'config.json').read_text(encoding='utf-8-sig'));ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_2;ctx.verify_mode=ssl.CERT_REQUIRED;ctx.load_cert_chain(HERE/'tls/box-server-cert.pem',HERE/'tls/box-server-key.pem');ctx.load_verify_locations(HERE/'tls/__HB_installation_label_081a2c2dde42a4__-client-cert.pem');s=Server(cfg,ctx)
+    (HERE/'server-status.json').write_text(js({'state':'listening','pid':os.getpid(),'bind':cfg['bind'],'port':cfg['port'],'onlyClient':cfg['allowedClient'],'authority':'read-only canonical text and evidence references, mutual TLS'}));s.serve_forever()
+if __name__=='__main__':main()

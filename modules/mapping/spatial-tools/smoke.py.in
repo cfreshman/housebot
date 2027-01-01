@@ -1,0 +1,28 @@
+from spatial_evidence import Evidence, TOOLS
+from pathlib import Path
+import json,time
+state=Path(r'__HB_root_home_slash_7ed55b71a2f211__/state');repo=Path(r'__HB_root_home_slash_7ed55b71a2f211__')
+e=Evidence(state,repo)
+t=time.perf_counter();cap=e.call('sense_capabilities');print('CAP',round((time.perf_counter()-t)*1000,1),cap)
+t=time.perf_counter();snap=e.call('sense_snapshot');print('SNAP',round((time.perf_counter()-t)*1000,1),json.dumps({k:snap[k] for k in ('asOf','mapTiming','roomCoordinates','currentObservedTrackCount','estimatedRoomPersonCount','cameraCoverage')}))
+print('POS evidence',[(p['evidenceId'],p['source'],p['timing']['ageSeconds'],p['timing']['freshness'],p['detectionCount']) for p in snap['cameraPoseDetections']])
+print('SYNC semantic',[(p['eventId'],p['source'],p['timing']['ageSeconds'],p['timing']['freshness']) for p in snap['latestSemanticEvents']])
+print('TRACKS',[(p['trackId'],p['locationStatus'],p['observationId'],p['evidenceLinked'],p.get('partialLocalization')) for p in snap['anonymousTracks']])
+for source,props in cap['sources'].items():
+ if 'pose' not in props['observationKinds']:continue
+ t=time.perf_counter();r=e.call('sense_poses',{'source':source,'limit':1});print('POSE',source,round((time.perf_counter()-t)*1000,1),[(o['evidenceId'],o['detectionCount'],len(o['poses'][0]['joints']) if o['poses'] else 0,o['timing']) for o in r['observations']])
+ t=time.perf_counter();q=e.call('sense_camera',{'source':source});print('CAM',source,round((time.perf_counter()-t)*1000,1),q['registrationStatus'],q['motion']['timing']['freshness'],list(q.get('frustum',{}).get('directionsInMapFrame',{})))
+ f=e.call('sense_frame',{'source':source});print('FRAME',source,f['status'],f.get('timing'),f.get('sha256'))
+ if f['status']=='verified_local_preview':
+  try:
+   check,raw=e.resolve_local_frame(f['mediaRef']);print('FRAME resolve',len(raw),'bytes')
+  except ValueError as err:print('FRAME changed',str(err))
+print('EVENTS', [(x['eventId'],x['kind'],x['timing']['freshness']) for x in e.call('sense_events',{'limit':3})['events']])
+print('OBJECTS',[(x['label'],x['freshness']) for x in e.call('sense_objects',{'limit':3})['anchors']])
+print('UNKNOWN',e.call('sense_camera',{'source':'../state'}))
+with e.db() as c:
+ try: c.execute('CREATE TABLE SHOULD_NOT_EXIST(x)');raise AssertionError('Read/write!')
+ except Exception as err:print('READONLY',type(err).__name__,str(err))
+for name in ('sense_capabilities','sense_snapshot','sense_events','sense_objects'):
+ obj=e.call(name); (Path('proof-'+name+'.json')).write_text(json.dumps(obj,indent=2,allow_nan=False))
+print('PASS')

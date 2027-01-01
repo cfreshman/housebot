@@ -1,0 +1,29 @@
+from pathlib import Path
+import hashlib,subprocess,json
+h=Path('../housebot-app-stage').resolve()
+st=Path('__HB_root_platform_slash_79f01eb0b9ccb8__/work/station-experimental')
+base=Path('../sensor-qr-core')
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+local=[];remote=[]
+for n in ['sensor-names.mjs','room-endpoints.mjs','owner_archive_read.py','publisher-entry.mjs','station-housebot-read.mjs','station-housebot.mjs']:
+ src=Path('box')/n;dest=(st if n.startswith('station-') else h)/n
+ assert sha(Path('before')/n)==sha(dest),n
+ if n.endswith('.mjs'):subprocess.run(['node','--check',src],check=True)
+ else:compile(src.read_bytes(),n,'exec')
+ local.append(dict(source=str(src),path=str(dest),before=sha(dest),after=sha(src)))
+for n in ['sensor/device-names.mjs','sensor/sensors.mjs','app.mjs','sensor/style.css','sensor/app.mjs','sensor/index.html','sensor/worker.js']:
+ src=Path('public')/n
+ assert src.is_file()
+ remote.append(dict(name=n,source=str(src),before=sha(Path('before')/n.replace('/','-')),after=sha(src)))
+for q in ['chromium','chromium-reduce-phone-mic-only']:
+ o=json.loads(Path('receipts/'+q+'.json').read_bytes());assert o['pass'] and o['resumed'] and o['sensorCamera']==0
+p=Path('names-release.json');p.write_text(json.dumps(dict(local=local,remote=remote,receipts={'../housebot-app-stage/publisher-entry.mjs':local[3]['before']},provider=sha(h/'housebot-rpc.mjs')),indent=2))
+digest=sha(p)
+s=(base/'apply-pair.ps1').read_text().replace(sha(base/'sensor-release.json'),digest)
+s=s.replace('sensor-release.json',p.name).replace('10200','21992').replace('sensor-display-4af9261f35','sensor-names-'+digest[:10]).replace('local.Count -ne 4','local.Count -ne 6').replace('$idx=3;','$idx=5;').replace('display/receipts/box-activation.json','receipts/box-activation.json').replace("'sensor-pairing'","'sensor-names'").replace("'sensor-pairing-restore'","'sensor-names-restore'")
+Path('local.ps1').write_text(s)
+s=(base/'display-release.py').read_text().replace(sha(base/'sensor-release.json'),digest)
+s=s.replace('sensor-release.json',p.name).replace('display/receipts/','receipts/').replace("['sensor/pair-code.mjs','sensor/display-pair.mjs','sensor-approval.mjs',","['sensor/device-names.mjs','sensor/sensors.mjs',").replace('housebot-sensor-enroll-4af9261f35','housebot-sensor-names-'+digest[:10])
+s=s.replace('sensor/style.css?v=9','sensor/style.css?v=10').replace("'sensor/app.mjs':'sensor/app.mjs?v=25'","'sensor/sensors.mjs':'sensor/sensors.mjs?v=26','sensor/app.mjs':'sensor/app.mjs?v=26'").replace('eight static','seven static')
+Path('remote.py').write_text(s)
+print(digest)

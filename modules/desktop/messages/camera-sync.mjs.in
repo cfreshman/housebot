@@ -1,0 +1,239 @@
+// Companion optical timing. Nothing here changes camera modes, PTS, fusion, or the microphone.
+import {spawn} from 'node:child_process'
+import {createInterface} from 'node:readline'
+import {join} from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {mkdir,writeFile,rename,readFile} from 'node:fs/promises'
+import {performance} from 'node:perf_hooks'
+const box=process.env.TH_HOUSEBOT_ROOT||'__HB_root_home_slash_7ed55b71a2f211__'
+const maxAge=8500
+const median=a=>{const v=a.slice().sort((a,b)=>a-b),n=v.length;return (v[n>>1]+v[(n-1)>>1])/2}
+const round=n=>Math.round(n*1000)/1000
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+export const targetMs=1000/30
+
+// Constant relative phase for this short session. A held-out *later* block
+// tests extrapolation. Never infer physical scanout latency from callback order.
+export function fitClock(hits){
+ const a=hits.slice().sort((x,y)=>x.seq-y.seq)
+ const span=a.length?a.at(-1).start-a[0].start:0
+ const progress=Math.min(1,a.length/16,span/3400)
+ if(progress<1)return {progress}
+ const split=a[0].start+.65*span,train=a.filter(v=>v.start<=split),test=a.filter(v=>v.start>split)
+ if(train.length<9||test.length<5||test.at(-1).start-test[0].start<600)return {progress:.94}
+ const phase=p=>(p.start+p.end)/2-p.pts90k/90
+ const offset=median(train.map(phase))
+ const errors=test.map(p=>Math.abs(phase(p)-offset))
+ const limit=p=>Math.abs(phase(p)-offset)+(p.end-p.start)/2+p.drawMs+(p.split?(p.end-p.start)/2:0)
+ const trainSpread=median(train.map(p=>Math.abs(phase(p)-offset)))
+ const bound=Math.max(...test.map(limit),Math.abs(median(test.map(phase))-offset)+2*trainSpread)
+ const origins=a.map(p=>p.packetOriginMs).filter(Number.isFinite)
+ const ticks=a.map(p=>p.nativeFrameTicks).filter(Number.isFinite)
+ const worst=Math.max(...a.map(p=>Math.abs(phase(p)-offset)))
+ return {progress:1,fit:{offsetMs:round(offset),train:train.length,heldOut:test.length,
+   packetOriginMs:origins.length?round(median(origins)):null,framePeriodMs:ticks.length?round(median(ticks)/90):null,
+   spanMs:round(span),testStartSequence:test[0].seq,medianHoldoutMs:round(median(errors)),maxHoldoutMs:round(Math.max(...errors)),
+   maxAllResidualMs:round(worst),empiricalHalfWidthMs:round(Math.max(bound,worst)),
+   medianUpdateMs:round(median(a.map(p=>p.end-p.start))),splitCodes:a.filter(p=>p.split).length,screenTearDetectionAvailable:false,
+   phoneRangeMs:[a[0].start,a.at(-1).end],sourceRange90k:[a[0].pts90k,a.at(-1).pts90k]}}
+}
+export function relativeResult(cameras){
+ // Match the existing Kitchen-relative-to-Living convention where applicable.
+ const base=cameras.find(c=>c.id==='living')||cameras[0]
+ const pairs=cameras.filter(c=>c!==base).map(c=>{
+   const width=round(base.fit.empiricalHalfWidthMs+c.fit.empiricalHalfWidthMs)
+   const delta=c.fit.offsetMs-base.fit.offsetMs
+   const receipt=[c.fit.packetOriginMs,base.fit.packetOriginMs].every(Number.isFinite)?
+      round(delta-(c.fit.packetOriginMs-base.fit.packetOriginMs)):null
+   return {source:c.id,reference:base.id,addToSourcePtsMs:round(c.fit.offsetMs-base.fit.offsetMs),
+     changeFromReceiptMs:receipt,
+     empiricalHalfWidthMs:width,withinFrame:width<=targetMs,
+     separationMs:round(Math.max(0,c.fit.phoneRangeMs[0]-base.fit.phoneRangeMs[1],base.fit.phoneRangeMs[0]-c.fit.phoneRangeMs[1]))}
+ })
+ return {pairs,reference:base.id,relativeOnly:true,
+   quality:!pairs.length?'single':pairs.every(r=>r.withinFrame)?'within':'uncertain',
+   absoluteCaptureAt:null,exposureUncertaintyMs:null,exposureVerified:false,
+   frameTargetMs:targetMs,method:'Optical code on one monotonic phone timeline. Add signed milliseconds to source PTS milliseconds to compare with reference. Later held-out errors plus sampled draw-window and split allowances. ArUco sequence verification rejects inconsistent optical IDs; individual screen tears may not be observable. No bound on absolute display, rolling exposure, PTS convention, inter-visit drift or future drift. No fusion changes.'}
+}
+
+export function makeRun(session,tag,origin){
+ const draws=new Map(),cameras=new Map()
+ let clockIssue=false,expected=null
+ const reset=(s,id,why)=>Object.assign(s,{id,epoch:null,seen:new Set(),pending:new Map(),hits:[],reason:why,fit:null,progress:0,lastPts:null,lastArrival:null,recognitionCount:0,acquired:false,bootstrap:[],phaseSeed:null,rejectedOpticalCodes:0})
+ function ingest(rows){
+  if(!Array.isArray(rows)||rows.length>260)return
+  for(const r of rows){
+   if(!Array.isArray(r)||r.length!==4||!r.every(Number.isFinite))continue
+   const [seq,start,drawEnd,end]=r
+   if(!Number.isSafeInteger(seq)||seq<1||seq>=1048576||start<0||drawEnd<start||end<=drawEnd||end-start<5||end-start>250||drawEnd-start>8)continue
+   if(draws.has(seq)&&!same(draws.get(seq),r)){clockIssue=true;continue}
+   if(!draws.has(seq))draws.set(seq,r)
+  }
+  while(draws.size>1600)draws.delete(draws.keys().next().value)
+ }
+ function update(rows,selected){
+  for(const row of rows){
+   let c=cameras.get(row.id)
+   if(!c){c=reset({},row.id,'Show the pattern');cameras.set(row.id,c)}
+   // Keep the completed measurement while that camera's lens is restored.
+   if(c.fit)continue
+   if(row.id!==selected){c.ready=row.ready;c.reason=row.reason;continue}
+   if(!row.ready){
+    // Preserve already witnessed data across short timing receipt gaps. The
+    // next actual ready row revalidates the source epoch before accepting more.
+    c.ready=!!(row.transientWait&&c.epoch&&same(c.epoch,row.epoch));c.waitingFreshFrame=true;c.reason=row.reason;continue
+   }
+   const jumped=c.lastPts!=null&&Number.isFinite(row.arrivalMs)&&Number.isFinite(c.lastArrival)&&Math.abs((row.pts90k-c.lastPts)/90-(row.arrivalMs-c.lastArrival))>1500
+   if(!same(c.epoch,row.epoch)||jumped||(c.lastPts!=null&&row.pts90k<c.lastPts)){
+    reset(c,row.id,c.lastPts!=null?'Source changed - retry':'Show the pattern');c.epoch=row.epoch
+   }
+   c.ready=true;c.waitingFreshFrame=false;c.lastPts=row.pts90k;c.lastArrival=row.arrivalMs;c.recognitionCount=Number.isSafeInteger(row.recognitionCount)?row.recognitionCount:0
+   c.acquired=row.acquired===true
+   for(const hit of row.hits||[])if(hit.nativePacketMatched===true&&Number.isInteger(hit.seqModulo)&&hit.seqModulo>=1&&hit.seqModulo<=999&&!c.seen.has(hit.pts90k))c.pending.set(hit.pts90k,hit)
+   while(c.pending.size>120)c.pending.delete(c.pending.keys().next().value)
+   const latest=Math.max(0,...draws.keys())
+   for(const [pts,h] of c.pending){
+    // 999 unique temporal IDs, no reuse inside the most recent receipt window.
+    // Match only unambiguous exact phone draw receipt; old pending hits expire.
+    const matches=[...draws.values()].filter(r=>r[0]>latest-260&&((r[0]-1)%999)+1===h.seqModulo)
+    if(matches.length!==1)continue
+    const r=matches[0];c.pending.delete(pts)
+    if(c.seen.has(pts)||c.hits.some(x=>x.seq===r[0])||c.bootstrap.some(x=>x.seq===r[0]))continue
+    const q={...h,seq:r[0],start:r[1],end:r[3],drawMs:r[2]-r[1]},phase=(x)=>(x.start+x.end)/2-x.pts90k/90
+    c.seen.add(pts)
+    if(c.phaseSeed===null){
+      c.bootstrap.push(q);c.bootstrap=c.bootstrap.slice(-12)
+      const a=c.bootstrap.slice().sort((a,b)=>a.seq-b.seq)
+      let group=null
+      for(let i=0;i<a.length-2&&!group;i++)for(let j=i+1;j<a.length-1&&!group;j++)for(let k=j+1;k<a.length&&!group;k++){
+        const v=[a[i],a[j],a[k]],p=v.map(phase)
+        if(v[2].start-v[0].start>=150&&v[0].pts90k<v[1].pts90k&&v[1].pts90k<v[2].pts90k&&Math.max(...p)-Math.min(...p)<=40)group=v
+      }
+      if(group){c.phaseSeed=median(group.map(phase));c.hits.push(...group);c.rejectedOpticalCodes+=c.bootstrap.length-group.length;c.bootstrap=[]}
+      continue
+    }
+    const previous=c.hits.at(-1)
+    if(Math.abs(phase(q)-c.phaseSeed)>75||previous&&(q.seq<=previous.seq||q.pts90k<=previous.pts90k)){c.rejectedOpticalCodes++;continue}
+    c.hits.push(q)
+   }
+   if(c.hits.length>160){c.hits=c.hits.slice(-160);c.seen=new Set(c.hits.map(h=>h.pts90k))}
+   const fit=fitClock(c.hits);c.progress=fit.progress;c.fit=fit.fit
+   if(c.fit)c.fit.rejectedOpticalCodes=c.rejectedOpticalCodes
+   c.reason=c.fit?'Measured':!c.acquired?'Find the marker':c.phaseSeed===null?'Marker found; checking session sequence':c.progress>=.65?'Checking later frames':'Reading pattern'
+  }
+ }
+ const report=()=>[...cameras.values()].map(c=>({id:c.id,ready:c.fit?true:!!c.ready,acquired:!!c.acquired,waitingFreshFrame:!!c.waitingFreshFrame,progress:c.progress,count:c.hits.length,recognitionCount:c.recognitionCount,rejectedOpticalCodes:c.rejectedOpticalCodes,reason:c.reason,fit:c.fit||null}))
+ function finish(){
+   const all=[...cameras.values()].filter(c=>!expected||expected.includes(c.id))
+   if(clockIssue||!all.length||all.some(c=>!c.fit))return null
+   return {...relativeResult(all),schema:1,session,tag,phoneTimeOriginMs:origin,
+     measuredAt:new Date().toISOString(),validity:'Observed sample range only. Invalidate on source, decoder, lens, registration or phone timebase change.',
+     cameras:all.map(c=>({id:c.id,epoch:c.epoch,fit:c.fit,samples:c.hits}))}
+ }
+ return {session,tag,origin,ingest,update,report,finish,select(id){const c=cameras.get(id);if(c&&!c.fit){c.ready=false;c.acquired=false;c.reason='Switching to Linear'}},setExpected(ids){if(!expected&&ids.length)expected=[...ids]},get invalid(){return clockIssue}}
+}
+
+export function sampler(root=box){
+ let child=null,busy=false
+ function stop(){const p=child;child=null;if(p){p.stdin.end();p.kill()}}
+ let next
+ function fail(){const cb=next;next=null;cb?.(null)}
+ async function request(input){
+   if(busy)return null
+   busy=true
+   try{
+     if(!child){
+       const py=process.env.TH_OPTICAL_PYTHON||join(root,'.venv','Scripts','python.exe')
+       const p=spawn(py,['-u','-B',join(root,'src','housebot','perception','optical_sync.py')],{cwd:root,windowsHide:true,stdio:['pipe','pipe','ignore']})
+       child=p
+       const closed=()=>{if(child===p){child=null;fail()}}
+       p.on('error',closed);p.once('exit',closed);p.stdin.on('error',closed)
+       createInterface({input:p.stdout}).on('line',s=>{if(child!==p)return;const cb=next;next=null;try{cb?.(JSON.parse(s))}catch{cb?.(null)}})
+     }
+     const data=await new Promise(resolve=>{
+       const t=setTimeout(()=>{stop();fail()},10000)
+       next=x=>{clearTimeout(t);resolve(x)}
+       child.stdin.write(JSON.stringify(input)+'\n')
+     })
+     return data?.cameras||null
+   }finally{busy=false}
+ }
+ return {request,stop(){stop();fail()},async closeLease(session){
+  const dir=join(root,'state','optical-sync'),dest=join(dir,'active.json'),tmp=join(dir,'close-'+randomUUID()+'.tmp')
+  try{const v=JSON.parse(await readFile(dest,'utf8'));if(v.session!==session)return;await writeFile(tmp,JSON.stringify({...v,active:false,scan:false,updatedAt:Date.now()}));const check=JSON.parse(await readFile(dest,'utf8'));if(check.session===session)await rename(tmp,dest)}catch{}
+ }}
+}
+
+export async function storeResult(result,root=box){
+ const dir=join(root,'state','optical-sync')
+ await mkdir(dir,{recursive:true})
+ const dest=join(dir,result.session+'.json'),temp=dest+'.'+randomUUID()+'.tmp'
+ await writeFile(temp,JSON.stringify({...result,epochFields:['transportEpoch','decoderEpoch','lensEpoch','readbackMode','registrationGeneration','timebaseNumerator','timebaseDenominator','width','height']})+'\n',{flag:'wx'})
+ await rename(temp,dest)
+}
+
+export function opticalService({source=sampler(),save=storeResult,now=()=>performance.now()}={}){
+ const seen=new Map()
+ let run,timer,latest=[],activeUntil=0,alive=null,completed=null,ownerKey=null,latestControl=0,failed=false
+ function end(){
+  const old=run;
+  if(timer)clearTimeout(timer)
+  timer=null;run=null;completed=null;latest=[];alive=null;activeUntil=0;ownerKey=null;failed=false;source.stop()
+  if(old)void source.closeLease?.(old.session)
+ }
+ async function poll(current){
+  if(run!==current)return
+  if(!alive()||now()>activeUntil)return end()
+  const selected=current.selectedCamera,phase=current.phase
+  const rows=await source.request({session:current.session,tag:current.tag,scan:current.scan&&!completed,active:true,selectedCamera:selected||null,phase:phase||'acquire'}).catch(()=>null)
+  if(run!==current)return
+  if(!alive()||now()>activeUntil)return end()
+  if(selected!==current.selectedCamera||phase!==current.phase){timer=setTimeout(()=>void poll(current),0);timer.unref?.();return}
+  if(rows){
+   latest=rows;failed=false
+   if(!completed)current.update(rows,current.selectedCamera)
+  }
+  else failed=true
+  timer=setTimeout(()=>void poll(current),current.scan&&!completed?110:950)
+  timer.unref?.()
+ }
+ return {end,async receive(packet,msg,reader,device,active,send){
+   if(!active()||packet.from!=='phone'||packet.device!==device||msg.kind!=='opticalClock'||msg.id!==packet.id||
+      !Number.isSafeInteger(packet.at)||packet.at>Date.now()+5000||Date.now()-packet.at>10000||
+      !Number.isSafeInteger(packet.seq)||!['open','run','close'].includes(msg.op)||
+      !/^[a-f0-9-]{36}$/.test(msg.session)||!Number.isInteger(msg.tag)||msg.tag<0||msg.tag>=4096||
+      !Number.isFinite(msg.origin)||msg.origin<=0)return
+   if(seen.has(msg.id))return
+   seen.set(msg.id,now())
+   for(const [k,t]of seen)if(now()-t>30000)seen.delete(k)
+   if(ownerKey!==null&&ownerKey!==reader){end();latestControl=0}
+   if(packet.seq<=latestControl)return
+   latestControl=packet.seq
+   if(msg.op==='close'){if(run?.session===msg.session)end();return}
+   if(!run||run.session!==msg.session){
+     end();ownerKey=reader;alive=active;activeUntil=now()+maxAge
+     run=makeRun(msg.session,msg.tag,msg.origin);run.scan=msg.op==='run';run.selectedCamera=null;run.phase='acquire';void poll(run)
+   }
+   const cur=run
+   if(cur.origin!==msg.origin||cur.tag!==msg.tag)return
+   activeUntil=now()+maxAge
+   if(!completed&&typeof msg.selectedCamera==='string'&&latest.some(c=>c.id===msg.selectedCamera)){if(cur.selectedCamera!==msg.selectedCamera){cur.selectedCamera=msg.selectedCamera;cur.select(cur.selectedCamera)}cur.phase=msg.phase==='timing'?'timing':'acquire';if(Array.isArray(msg.expectedCameras)&&msg.expectedCameras.includes(msg.selectedCamera)){const ids=[...new Set(msg.expectedCameras)].filter(id=>latest.some(c=>c.id===id));cur.setExpected(ids)}}
+   if(msg.op==='run'&&!completed){cur.scan=true;cur.ingest(msg.rows)}
+   const cameras=cur.report()
+   const answer={kind:'opticalClockState',body:'Camera sync',session:cur.session,selectedCamera:cur.selectedCamera,phase:cur.phase,reply:msg.id,cameras,seq:packet.seq,
+     error:cur.invalid?'Phone clock changed. Start again.':failed?'No timing stream from Box.':null}
+   if(!completed&&cur.scan&&!failed){
+    const result=cur.finish()
+    if(result){
+     if(!cur.saving){
+      cur.saving=true
+      try{await save(result);if(run===cur)completed=result}
+      catch{answer.error='Could not save timing on Box.'}
+      finally{cur.saving=false}
+     }
+    }
+   }
+   if(completed&&run===cur){const {cameras:details,...summary}=completed;answer.result=summary}
+   if(run===cur&&active())await send(answer)
+ }}
+}

@@ -1,0 +1,43 @@
+"""Annotated AEC output capture pipe, backwards compatible raw path."""
+import argparse,json,os,struct,sys,time
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'research'/'question-loop-stage'))
+from audio_ring_writer_stdlib_candidate import put_audio,ARCHIVE_MAX_AGE_SECONDS,WriterDiagnostics
+WIN=15600
+
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--state',type=Path,default=Path(r'__HB_root_home_slash_7ed55b71a2f211__/state/audio-events.json'));p.add_argument('--source',choices=['pc-mic','pc-mic-echo-cancelled','pc-mic-postgain'],default='pc-mic');p.add_argument('--acquisition-json',action='store_true');a=p.parse_args();previous=None;annotated=a.acquisition_json or a.source in ('pc-mic-echo-cancelled','pc-mic-postgain')
+ if a.source in ('pc-mic-echo-cancelled','pc-mic-postgain') and a.state.name=='audio-events.json':a.state=a.state.with_name('audio-events-postgain.json' if a.source=='pc-mic-postgain' else 'audio-events-clean.json')
+ diagnostics=WriterDiagnostics(a.state,a.source)
+ while True:
+  h=sys.stdin.buffer.read(12 if annotated else 8)
+  if len(h)!=(12 if annotated else 8):
+   if h:diagnostics.report("writer-truncated-header",None,force=True)
+   else:diagnostics.flush(force=True)
+   return
+  at=struct.unpack('<Q',h[:8])[0];quality=None;acquisition=None
+  if annotated:
+   n=struct.unpack('<I',h[8:])[0]
+   if not 0<n<=4096:diagnostics.report('writer-metadata-size',at,force=True);return
+   b=sys.stdin.buffer.read(n)
+   if len(b)!=n:diagnostics.report('writer-truncated-metadata',at,force=True);return
+   try:
+    quality=json.loads(b)
+    if not isinstance(quality,dict):raise ValueError("metadata must be object")
+    acquisition=quality.pop("acquisition",None)
+    if a.source=="pc-mic":quality=None
+   except ValueError:diagnostics.report('writer-invalid-metadata',at,force=True);return
+  raw=sys.stdin.buffer.read(WIN*2)
+  if len(raw)!=WIN*2:diagnostics.report('writer-truncated-pcm',at,force=True);return
+  if previous is not None and at<=previous:diagnostics.report('writer-nonmonotonic',at);continue
+  previous=at
+  if time.time()-at/1000>ARCHIVE_MAX_AGE_SECONDS:diagnostics.report('writer-stale',at);continue
+  try:
+   if not put_audio(a.state.parent,raw,at,a.source,processing=quality,acquisition=acquisition):diagnostics.report("writer-rejected",at);continue
+   done=time.time();value={'schema':1,'source':a.source,'model':'PCM rolling microphone buffer (no classifier)','observedAt':at/1000,'lastSuccessAt':done,'sampleAgeMs':round((done-at/1000)*1000,2),'active':[],'recent':[],'rawAudioRetained':True,'rawAudioPersistence':'rolling 3600-second local audio ring','audioRetentionSeconds':3600}
+   if a.source=='pc-mic-postgain':value.update(rawAudioRetained=False,audioRetained=True,audioProvenance='actual verified pink shared mic gain-adjusted pre-send, not forwarded call')
+   if quality is not None:value['processing']=quality
+   if isinstance(acquisition,dict):value['captureClock']=acquisition.get('captureClock')
+   diagnostics.report('written',at,value=value)
+  except (OSError,ValueError,RuntimeError):diagnostics.report('writer-error',at)
+if __name__=='__main__':main()

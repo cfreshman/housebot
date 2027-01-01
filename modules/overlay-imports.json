@@ -1,0 +1,246 @@
+{
+  "H/research/housebot-app-stage/publisher-entry.intercom-integrated.candidate.mjs": {
+    "../livekit-transport-stage/intercom-host-bridge.integrated-candidate.mjs": "T/Housebot/intercom/intercom-host-bridge.integrated-candidate.mjs",
+    "../livekit-transport-stage/intercom-owner-provider.candidate.mjs": "T/Housebot/intercom/intercom-owner-provider.candidate.mjs"
+  },
+  "H/research/ipad-sensor-stage/rain-media-lane.mjs": {
+    "radio-artwork.mjs": "T/hub/radio-artwork.mjs",
+    "radio-url.mjs": "T/hub/radio-url.mjs"
+  },
+  "H/research/joint-pose-model-stage/plane-overlay-hidden-installed.mjs": {
+    "mediamtx-webrtc-reader.mjs": "T/Station/experimental/mediamtx-webrtc-reader.mjs",
+    "station-housebot-lens-overlay.mjs": "T/Station/experimental/station-housebot-lens-overlay.mjs",
+    "station-housebot-rig.mjs": "T/Station/experimental/station-housebot-rig.mjs",
+    "station-paired-video.mjs": "T/Station/experimental/station-paired-video.mjs"
+  },
+  "H/research/joint-pose-model-stage/plane-overlay-hidden-source.mjs": {
+    "mediamtx-webrtc-reader.mjs": "T/Station/experimental/mediamtx-webrtc-reader.mjs",
+    "station-housebot-lens-overlay.mjs": "T/Station/experimental/station-housebot-lens-overlay.mjs",
+    "station-housebot-rig.mjs": "T/Station/experimental/station-housebot-rig.mjs",
+    "station-paired-video.mjs": "T/Station/experimental/station-paired-video.mjs"
+  },
+  "H/research/joint-pose-model-stage/preview-server.mjs.installed-direct-merge.mjs": {
+    "../../KioskArchive/kiosk3d-failures.mjs": "T/KioskArchive/kiosk3d-failures.mjs",
+    "../../KioskArchive/kiosk3d-progress.mjs": "T/KioskArchive/kiosk3d-progress.mjs",
+    "../../config/machines.mjs": "T/config/machines.mjs",
+    "../../control/provider-usage.mjs": "T/control/provider-usage.mjs",
+    "../../control/rain-now-playing.mjs": "T/control/rain-now-playing.mjs",
+    "../../control/rain-stream.mjs": "T/control/rain-stream.mjs",
+    "../../control/rain-timers.mjs": "T/control/rain-timers.mjs",
+    "../../control/station-local-stream.mjs": "T/control/station-local-stream.mjs",
+    "../../control/station-report-store.mjs": "T/control/station-report-store.mjs",
+    "../../control/station-talk-projection.mjs": "T/control/station-talk-projection.mjs",
+    "../../control/station-webcast-markers.mjs": "T/control/station-webcast-markers.mjs",
+    "../../messages/credentials.mjs": "T/messages/credentials.mjs",
+    "../../messages/link.mjs": "T/messages/link.mjs",
+    "../../messages/native-voice.mjs": "T/messages/native-voice.mjs",
+    "../../messages/public/board-data.mjs": "T/messages/public/board-data.mjs",
+    "agent-roster-read.mjs": "T/Station/experimental/agent-roster-read.mjs",
+    "board-attention.mjs": "T/Station/experimental/board-attention.mjs",
+    "external-camera-preview.mjs": "T/Station/experimental/external-camera-preview.mjs",
+    "feature-stream.mjs": "T/Station/experimental/feature-stream.mjs",
+    "housebot-wake-feedback.mjs": "T/Station/experimental/housebot-wake-feedback.mjs",
+    "iii-rss.mjs": "T/Station/experimental/iii-rss.mjs",
+    "living-stats-route.mjs": "T/Station/experimental/living-stats-route.mjs",
+    "mic-rms-stream.mjs": "T/Station/experimental/mic-rms-stream.mjs",
+    "rain-storage-read.mjs": "T/Station/experimental/rain-storage-read.mjs",
+    "recording-summary.mjs": "T/Station/experimental/recording-summary.mjs",
+    "station-housebot-cloud-read.mjs": "T/Station/experimental/station-housebot-cloud-read.mjs",
+    "station-housebot-feed.mjs": "T/Station/experimental/station-housebot-feed.mjs",
+    "station-housebot-intercom-route.mjs": "T/Station/experimental/station-housebot-intercom-route.mjs",
+    "station-housebot-native-video.mjs": "T/Station/experimental/station-housebot-native-video.mjs",
+    "station-housebot-pairing-route.mjs": "T/Station/experimental/station-housebot-pairing-route.mjs",
+    "station-housebot-read.mjs": "T/Station/experimental/station-housebot-read.mjs",
+    "station-housebot-sense-read.mjs": "T/Station/experimental/station-housebot-sense-read.mjs",
+    "station-kiosk2-read.mjs": "T/Station/experimental/station-kiosk2-read.mjs",
+    "station-kiosk3d-read.mjs": "T/Station/experimental/station-kiosk3d-read.mjs",
+    "station-main-read.mjs": "T/Station/experimental/station-main-read.mjs",
+    "station-message-read.mjs": "T/Station/experimental/station-message-read.mjs",
+    "station-object-read.mjs": "T/Station/experimental/station-object-read.mjs",
+    "station-object-version.mjs": "T/Station/experimental/station-object-version.mjs",
+    "station-paired-video-route.mjs": "T/Station/experimental/station-paired-video-route.mjs"
+  },
+  "H/research/joint-pose-model-stage/station-housebot-read.mjs.installed-direct-merge.mjs": {
+    "camera-map-geometry.mjs": "T/Station/experimental/camera-map-geometry.mjs",
+    "external-camera-preview.mjs": "T/Station/experimental/external-camera-preview.mjs",
+    "station-housebot-feed.mjs": "T/Station/experimental/station-housebot-feed.mjs",
+    "station-housebot-lens-containment.mjs": "T/Station/experimental/station-housebot-lens-containment.mjs",
+    "station-housebot-lens-policy.mjs": "T/Station/experimental/station-housebot-lens-policy.mjs",
+    "station-housebot-lens-visual.mjs": "T/Station/experimental/station-housebot-lens-visual.mjs",
+    "station-housebot-motion-markers.mjs": "T/Station/experimental/station-housebot-motion-markers.mjs"
+  },
+  "H/research/joint-pose-model-stage/station-housebot.mjs.installed-direct-merge.mjs": {
+    "mediamtx-webrtc-reader.mjs": "T/Station/experimental/mediamtx-webrtc-reader.mjs",
+    "station-housebot-lens-overlay.mjs": "T/Station/experimental/station-housebot-lens-overlay.mjs",
+    "station-housebot-rig.mjs": "T/Station/experimental/station-housebot-rig.mjs",
+    "station-paired-video.mjs": "T/Station/experimental/station-paired-video.mjs"
+  },
+  "H/research/room-capture-direct-20261231/app.mjs": {
+    "intercom/intercom-playback-graph.mjs": "T/messages/site/public/housebot/intercom/intercom-playback-graph.mjs",
+    "intercom/intercom-resident-console.candidate.mjs": "T/messages/site/public/housebot/intercom/intercom-resident-console.candidate.mjs"
+  },
+  "H/research/room-capture-direct-20261231/housebot-media.mjs": {
+    "room-viewer.mjs": "T/messages/site/public/housebot/room-viewer.mjs"
+  },
+  "H/research/room-capture-direct-20261231/publisher-before.mjs": {
+    "guest-owner-requester.mjs": "H/research/housebot-app-stage/guest-owner-requester.mjs",
+    "housebot-publisher.intercom-integrated.candidate.mjs": "H/research/housebot-app-stage/housebot-publisher.intercom-integrated.candidate.mjs",
+    "owner-archive-provider.mjs": "H/research/housebot-app-stage/owner-archive-provider.mjs",
+    "owner-shared-reader.mjs": "H/research/housebot-app-stage/owner-shared-reader.mjs",
+    "sensor-names.mjs": "H/research/housebot-app-stage/sensor-names.mjs",
+    "station-intercom-owner-bridge.mjs": "H/research/housebot-app-stage/station-intercom-owner-bridge.mjs"
+  },
+  "H/research/room-capture-direct-20261231/publisher-entry.mjs": {
+    "guest-owner-requester.mjs": "H/research/housebot-app-stage/guest-owner-requester.mjs",
+    "housebot-publisher.intercom-integrated.candidate.mjs": "H/research/housebot-app-stage/housebot-publisher.intercom-integrated.candidate.mjs",
+    "owner-archive-provider.mjs": "H/research/housebot-app-stage/owner-archive-provider.mjs",
+    "owner-shared-reader.mjs": "H/research/housebot-app-stage/owner-shared-reader.mjs",
+    "sensor-names.mjs": "H/research/housebot-app-stage/sensor-names.mjs",
+    "station-intercom-owner-bridge.mjs": "H/research/housebot-app-stage/station-intercom-owner-bridge.mjs"
+  },
+  "H/research/room-capture-quality-20261231/app.mjs": {
+    "intercom/intercom-playback-graph.mjs": "T/messages/site/public/housebot/intercom/intercom-playback-graph.mjs",
+    "intercom/intercom-resident-console.candidate.mjs": "T/messages/site/public/housebot/intercom/intercom-resident-console.candidate.mjs",
+    "room-capture.mjs": "T/messages/site/public/housebot/room-capture.mjs"
+  },
+  "H/research/room-capture-quality-20261231/housebot-media.mjs": {
+    "room-viewer.mjs": "T/messages/site/public/housebot/room-viewer.mjs"
+  },
+  "H/research/room-capture-quality-20261231/publisher-entry.mjs": {
+    "guest-owner-requester.mjs": "H/research/housebot-app-stage/guest-owner-requester.mjs",
+    "housebot-publisher.intercom-integrated.candidate.mjs": "H/research/housebot-app-stage/housebot-publisher.intercom-integrated.candidate.mjs",
+    "owner-archive-provider.mjs": "H/research/housebot-app-stage/owner-archive-provider.mjs",
+    "owner-shared-reader.mjs": "H/research/housebot-app-stage/owner-shared-reader.mjs",
+    "station-intercom-owner-bridge.mjs": "H/research/housebot-app-stage/station-intercom-owner-bridge.mjs"
+  },
+  "H/research/sensor-names-core/public/sensor/device-names.mjs": {
+    "portable-camera.mjs": "T/messages/site/public/housebot/sensor/portable-camera.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_guest_guest-media.mjs": {
+    "orbit-controls-r180.mjs": "T/messages/site/public/housebot/guest/orbit-controls-r180.mjs",
+    "progressive-room-preview.mjs": "T/messages/site/public/housebot/guest/progressive-room-preview.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_history-view.mjs": {
+    "archive-view.mjs": "T/messages/site/public/housebot/archive-view.mjs",
+    "calls-view.mjs": "T/messages/site/public/housebot/calls-view.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_owner-room-reader.mjs": {
+    "owner-shared-read-client.mjs": "T/messages/site/public/housebot/owner-shared-read-client.mjs",
+    "shared-room-reader.mjs": "T/messages/site/public/housebot/shared-room-reader.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_direct-kiosk-client.mjs": {
+    "kiosk-direct-datachannel.mjs": "T/messages/site/public/housebot/sensor/kiosk-direct-datachannel.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_direct-owner-mic-pcm-sender.clock-safe-candidate.mjs": {
+    "owner-mic-pcm-tap.mjs": "T/messages/site/public/housebot/sensor/owner-mic-pcm-tap.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_display-pair.mjs": {
+    "pair-code.mjs": "T/messages/site/public/housebot/sensor/pair-code.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_hybrid-kiosk-mirror.mjs": {
+    "kiosk-data-contract.mjs": "T/messages/site/public/housebot/sensor/kiosk-data-contract.mjs",
+    "kiosk/visualizer.js": "T/messages/site/public/housebot/sensor/kiosk/visualizer.js",
+    "surface-mirror.mjs": "T/messages/site/public/housebot/sensor/surface-mirror.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_kiosk-direct-datachannel.mjs": {
+    "kiosk-data-contract.mjs": "T/messages/site/public/housebot/sensor/kiosk-data-contract.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_paired_audio_publisher.mjs": {
+    "paired_audio_source_contract.mjs": "T/messages/site/public/housebot/sensor/paired_audio_source_contract.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_sensor-browser-audio-producer.final-candidate.mjs": {
+    "direct-owner-mic-pcm-sender.clock-safe-candidate.mjs": "T/messages/site/public/housebot/sensor/direct-owner-mic-pcm-sender.clock-safe-candidate.mjs",
+    "paired_audio_publisher.mjs": "T/messages/site/public/housebot/sensor/paired_audio_publisher.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_sensor-browser-livekit-producer.candidate.mjs": {
+    "paired-browser-livekit-source.simulcast-candidate.mjs": "T/messages/site/public/housebot/sensor/paired-browser-livekit-source.simulcast-candidate.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_sensor-client.mjs": {
+    "sensor-protocol.mjs": "T/messages/site/public/housebot/sensor/sensor-protocol.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_sensor-producers.mjs": {
+    "portable-camera.mjs": "T/messages/site/public/housebot/sensor/portable-camera.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_sensors.mjs": {
+    "livekit-source-loader.mjs": "T/messages/site/public/housebot/sensor/livekit-source-loader.mjs",
+    "portable-camera.mjs": "T/messages/site/public/housebot/sensor/portable-camera.mjs",
+    "sensor-browser-audio-producer.final-candidate.mjs": "T/messages/site/public/housebot/sensor/sensor-browser-audio-producer.final-candidate.mjs",
+    "sensor-browser-livekit-producer.candidate.mjs": "T/messages/site/public/housebot/sensor/sensor-browser-livekit-producer.candidate.mjs",
+    "sensor-producers.mjs": "T/messages/site/public/housebot/sensor/sensor-producers.mjs",
+    "stop-device-cameras.mjs": "T/messages/site/public/housebot/sensor/stop-device-cameras.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_surface-mirror.mjs": {
+    "surface-receiver.mjs": "T/messages/site/public/housebot/sensor/surface-receiver.mjs"
+  },
+  "H/research/sensor-qr-core/display/asset-cache/_housebot_sensor_surface-receiver.mjs": {
+    "surface-publisher.mjs": "T/messages/site/public/housebot/sensor/surface-publisher.mjs"
+  },
+  "H/research/sensor-video-efficiency-20261231/app.mjs": {
+    "connect.mjs": "T/messages/site/public/housebot/sensor/connect.mjs",
+    "device-names.mjs": "T/messages/site/public/housebot/sensor/device-names.mjs",
+    "direct-kiosk-client.mjs": "T/messages/site/public/housebot/sensor/direct-kiosk-client.mjs",
+    "display-pair.mjs": "T/messages/site/public/housebot/sensor/display-pair.mjs",
+    "hybrid-kiosk-mirror.mjs": "T/messages/site/public/housebot/sensor/hybrid-kiosk-mirror.mjs",
+    "pwa-update.mjs": "T/messages/site/public/housebot/sensor/pwa-update.mjs",
+    "sensor-client.mjs": "T/messages/site/public/housebot/sensor/sensor-client.mjs"
+  },
+  "H/research/sensor-video-efficiency-20261231/sensor-producers.mjs": {
+    "portable-camera.mjs": "T/messages/site/public/housebot/sensor/portable-camera.mjs"
+  },
+  "H/research/sensor-video-efficiency-20261231/sensor-producers.original.mjs": {
+    "portable-camera.mjs": "T/messages/site/public/housebot/sensor/portable-camera.mjs"
+  },
+  "H/research/sensor-video-efficiency-20261231/sensors.mjs": {
+    "livekit-source-loader.mjs": "T/messages/site/public/housebot/sensor/livekit-source-loader.mjs",
+    "portable-camera.mjs": "T/messages/site/public/housebot/sensor/portable-camera.mjs",
+    "sensor-browser-audio-producer.final-candidate.mjs": "T/messages/site/public/housebot/sensor/sensor-browser-audio-producer.final-candidate.mjs",
+    "sensor-browser-livekit-producer.candidate.mjs": "T/messages/site/public/housebot/sensor/sensor-browser-livekit-producer.candidate.mjs",
+    "stop-device-cameras.mjs": "T/messages/site/public/housebot/sensor/stop-device-cameras.mjs"
+  },
+  "H/research/sensor-video-efficiency-20261231/sensors.original.mjs": {
+    "livekit-source-loader.mjs": "T/messages/site/public/housebot/sensor/livekit-source-loader.mjs",
+    "portable-camera.mjs": "T/messages/site/public/housebot/sensor/portable-camera.mjs",
+    "sensor-browser-audio-producer.final-candidate.mjs": "T/messages/site/public/housebot/sensor/sensor-browser-audio-producer.final-candidate.mjs",
+    "sensor-browser-livekit-producer.candidate.mjs": "T/messages/site/public/housebot/sensor/sensor-browser-livekit-producer.candidate.mjs",
+    "stop-device-cameras.mjs": "T/messages/site/public/housebot/sensor/stop-device-cameras.mjs"
+  },
+  "T/Housebot/guest/owner-release/owner-app/housebot-media.mjs": {
+    "room-viewer.mjs": "T/messages/site/public/housebot/room-viewer.mjs"
+  },
+  "T/Housebot/guest/owner-release/owner-app/intercom/intercom-resident-console.candidate.mjs": {
+    "intercom-browser.candidate.mjs": "T/messages/site/public/housebot/intercom/intercom-browser.candidate.mjs",
+    "intercom-cues.mjs": "T/messages/site/public/housebot/intercom/intercom-cues.mjs",
+    "intercom-owner-rpc.candidate.mjs": "T/messages/site/public/housebot/intercom/intercom-owner-rpc.candidate.mjs",
+    "intercom-resident-controller.candidate.mjs": "T/messages/site/public/housebot/intercom/intercom-resident-controller.candidate.mjs"
+  },
+  "T/Housebot/guest/owner-release/pc-publisher/publisher-entry.mjs": {
+    "../livekit-transport-stage/intercom-host-bridge.integrated-candidate.mjs": "T/Housebot/intercom/intercom-host-bridge.integrated-candidate.mjs",
+    "../livekit-transport-stage/intercom-owner-provider.candidate.mjs": "T/Housebot/intercom/intercom-owner-provider.candidate.mjs"
+  },
+  "T/Housebot/intercom/kiosk-adapter-stage/kiosk-intercom-page.mjs": {
+    "intercom-browser.candidate.mjs": "T/Housebot/intercom/intercom-browser.candidate.mjs",
+    "intercom-host-sender.candidate.mjs": "T/Housebot/intercom/intercom-host-sender.candidate.mjs",
+    "intercom-playback-graph.mjs": "T/Housebot/intercom/intercom-playback-graph.mjs"
+  },
+  "T/work/dot-kiosk-archive/server.lifecycle.staged.mjs": {
+    "alerts.mjs": "T/alerts.mjs",
+    "bridge.mjs": "T/bridge.mjs",
+    "control/context-probe.mjs": "T/control/context-probe.mjs",
+    "control/desktop-link.mjs": "T/control/desktop-link.mjs",
+    "control/dispatch.mjs": "T/control/dispatch.mjs",
+    "control/fleet.mjs": "T/control/fleet.mjs",
+    "control/ingress-safety.mjs": "T/control/ingress-safety.mjs",
+    "control/library101.mjs": "T/control/library101.mjs",
+    "control/mac-dream.mjs": "T/control/mac-dream.mjs",
+    "control/nightly-functional.mjs": "T/control/nightly-functional.mjs",
+    "control/peer-service.mjs": "T/control/peer-service.mjs",
+    "control/resources.mjs": "T/control/resources.mjs",
+    "engine.mjs": "T/engine.mjs",
+    "messages/desktop.mjs": "T/messages/desktop.mjs",
+    "messages/gpu-speech.mjs": "T/messages/gpu-speech.mjs",
+    "sandbox.mjs": "T/sandbox.mjs",
+    "voice-notes/webcast.mjs": "T/voice-notes/webcast.mjs",
+    "work/dot-kiosk-archive/kiosk-archive-start.mjs": "T/work/dot-kiosk-archive/kiosk-archive-start.mjs",
+    "workspace.mjs": "T/workspace.mjs"
+  }
+}

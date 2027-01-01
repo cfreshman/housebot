@@ -1,0 +1,122 @@
+[CmdletBinding()]param([ValidateSet('check','apply','rollback')][string]$Mode='check')
+$ErrorActionPreference='Stop'
+Set-Location -LiteralPath $PSScriptRoot
+$runtime=(Resolve-Path '../housebot-app-stage').Path
+$state=(Resolve-Path '../../state').Path
+$statusPath=Join-Path $state 'housebot-app-publisher.json'
+$tvStatus='__HB_root_platform_slash_79f01eb0b9ccb8__/work/dot-box-tv-window/window-status.json'
+$mic="$env:LOCALAPPDATA/OrbitLocal/intercom-host-mic-status.json"
+$entry=Join-Path $runtime 'publisher-entry.mjs'
+$store=Join-Path $runtime 'room-capture-store.mjs'
+$stamp=Get-Date -Format yyyyMMdd-HHmmss
+$lock=Get-Content release.json -Raw|ConvertFrom-Json
+$prior=$lock.beforePublisher
+$spatial=Join-Path $runtime 'room-direct.mjs'
+$sh=$lock.files.'room-direct.mjs'
+$sb=Join-Path $PSScriptRoot 'store-before.mjs'
+$oldStore=$lock.beforeStore
+$post=$lock.files.'publisher-entry.mjs'
+$storeHash=$lock.files.'room-capture-store.mjs'
+$backup=Join-Path $PSScriptRoot 'publisher-before.mjs'
+function Get-CaptureDigest([string]$p){
+ if(Test-Path -LiteralPath $p){
+  if((Get-Item -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected link'}
+  return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+ }
+ return ''
+}
+function Assert-IdleOwner{
+ $root=Join-Path $state 'room-captures'
+ if(Test-Path -LiteralPath $root){
+  foreach($capture in (Get-ChildItem $root -Filter session.json -Recurse -File)){
+   $session=Get-Content -LiteralPath $capture.FullName -Raw|ConvertFrom-Json
+   if($session.phase -eq 'receiving' -and $capture.LastWriteTime -gt (Get-Date).AddMinutes(-3)){throw 'Room capture in progress'}
+  }
+ }
+
+ $v=Get-Content $tvStatus -Raw|ConvertFrom-Json
+ $m=Get-Content $mic -Raw|ConvertFrom-Json
+ if($v.state -ne 'running' -or $v.mode -ne 'background' -or $m.uplink.active -ne $false -or !$m.ready -or [math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()-$m.at) -gt 5000){throw 'Live call guard'}
+}
+function Set-CaptureFile([string]$source,[string]$target,[string]$before,[string]$after){
+ if((Get-CaptureDigest $target) -ne $before -or (Get-CaptureDigest $source) -ne $after){throw 'Preimage changed'}
+ $tmp=$target+'.capture-'+[Guid]::NewGuid().ToString('N')
+ [IO.File]::Copy((Resolve-Path $source).Path,$tmp,$false)
+ if((Get-CaptureDigest $tmp) -ne $after -or (Get-CaptureDigest $target) -ne $before){throw 'File moved'}
+ if($before){[IO.File]::Replace($tmp,$target,$tmp+'.backup',$true)}else{[IO.File]::Move($tmp,$target)}
+ if((Get-CaptureDigest $target) -ne $after){throw 'Readback failed'}
+}
+function Start-CaptureOwner([string]$tag){
+ $env:HOUSEBOT_LOCAL_RTSP='1'
+ $env:HOUSEBOT_FFMPEG='__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe'
+ $env:TH_HOUSEBOT_STATE=$state
+ $out=Join-Path $runtime "publisher-capture-$tag-$stamp.stdout.log"
+ $err=Join-Path $runtime "publisher-capture-$tag-$stamp.stderr.log"
+ $job=Start-Process -FilePath $old.ExecutablePath -ArgumentList @($entry,'--approved-housebot-publisher','--approved-housebot-intercom-owner') -WorkingDirectory $runtime -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+ $script:launched=$job
+ for($i=0;$i -lt 32;$i++){
+   Start-Sleep -Milliseconds 750
+   if($job.HasExited){throw 'Publisher failed to start'}
+   $s=$null
+   try{$s=Get-Content $statusPath -Raw|ConvertFrom-Json}catch{}
+   if($s.phase -eq 'connected' -and $s.pid -eq $job.Id -and $s.mediaEnabled -eq $true -and !(Select-String -Path $out -SimpleMatch 'Intercom unavailable' -Quiet)){return $job.Id}
+ }
+ throw 'Owner publisher did not recover'
+}
+$proof=Get-Content $statusPath -Raw|ConvertFrom-Json
+$old=Get-CimInstance Win32_Process -Filter "ProcessId=$($proof.pid)"
+$restore=$Mode -eq 'rollback'
+$expectedPid=if($restore){(Get-Content box-result.json -Raw|ConvertFrom-Json).pid}else{35392}
+if($proof.pid -ne $expectedPid -or !$old -or $proof.phase -ne 'connected' -or !$proof.mediaEnabled -or $old.Name -ne 'node.exe' -or !$old.CommandLine.Contains('publisher-entry.mjs') -or !$old.CommandLine.Contains('--approved-housebot-publisher') -or !$old.CommandLine.Contains('--approved-housebot-intercom-owner')){throw 'Unexpected owner process'}
+if(!(Test-Path '__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe')){throw 'Missing FFmpeg'}
+if((Get-CaptureDigest 'publisher-entry.mjs') -ne $post -or (Get-CaptureDigest 'room-capture-store.mjs') -ne $storeHash){throw 'Candidate changed'}
+if($restore){
+ if((Get-CaptureDigest $entry) -ne $post -or (Get-CaptureDigest $backup) -ne $prior){throw 'Rollback preimage changed'}
+}else{
+ if((Get-CaptureDigest $entry) -ne $prior -or (Get-CaptureDigest $store) -ne $oldStore -or (Get-CaptureDigest $spatial) -notin @('',$sh) -or (Get-CaptureDigest 'room-direct.mjs') -ne $sh){throw 'Release preimage changed'}
+}
+Assert-IdleOwner
+$childPeer=Join-Path $runtime 'room-direct-peer.cjs'
+if((Get-CaptureDigest 'room-direct-peer.cjs') -ne $lock.files.'room-direct-peer.cjs' -or (Get-CaptureDigest $childPeer) -notin @('',$lock.files.'room-direct-peer.cjs')){throw 'Peer changed'}
+foreach($item in $lock.dependencyFiles.PSObject.Properties){
+ if(!$item.Name.StartsWith('node_modules/') -or $item.Name.Contains('..') -or (Get-CaptureDigest $item.Name) -ne $item.Value){throw 'Dependency changed'}
+ $dest=Join-Path $runtime $item.Name
+ if((Get-CaptureDigest $dest) -notin @('',$item.Value)){throw 'Runtime dependency conflict'}
+}
+if($Mode -eq 'check'){Write-Output 'Owner idle and verified';return}
+$stopped=$false;$script:launched=$null
+try{
+ if(!$restore){
+   if(!(Test-Path $backup)){Copy-Item -LiteralPath $entry -Destination $backup}
+   if((Get-CaptureDigest $backup) -ne $prior){throw 'Backup mismatch'}
+   if(!(Test-Path $sb)){Copy-Item -LiteralPath $store -Destination $sb}
+   if((Get-CaptureDigest $sb) -ne $oldStore){throw 'Original capture store mismatch'}
+   foreach($item in $lock.dependencyFiles.PSObject.Properties){
+     $dest=Join-Path $runtime $item.Name
+     if(!(Test-Path $dest)){
+       $null=New-Item -Path (Split-Path -Parent $dest) -ItemType Directory -Force
+       Set-CaptureFile $item.Name $dest '' $item.Value
+     }
+   }
+   if(!(Test-Path $childPeer)){Set-CaptureFile 'room-direct-peer.cjs' $childPeer '' $lock.files.'room-direct-peer.cjs'}
+   if(!(Test-Path $spatial)){Set-CaptureFile 'room-direct.mjs' $spatial '' $sh}
+   Set-CaptureFile 'room-capture-store.mjs' $store $oldStore $storeHash
+   Set-CaptureFile 'publisher-entry.mjs' $entry $prior $post
+ }else{Set-CaptureFile $backup $entry $post $prior;Set-CaptureFile $sb $store $storeHash $oldStore}
+ $a=Get-CimInstance Win32_Process -Filter "ProcessId=$expectedPid"
+ if(!$a -or $a.CreationDate -ne $old.CreationDate){throw 'Publisher changed'}
+ Assert-IdleOwner
+ Stop-Process -Id $expectedPid -ErrorAction Stop
+ $stopped=$true
+ Wait-Process -Id $expectedPid -Timeout 10 -ErrorAction SilentlyContinue
+ $new=Start-CaptureOwner $Mode
+ [pscustomobject]@{at=[DateTimeOffset]::UtcNow;mode=$Mode;pid=$new;previous=$expectedPid;entry=(Get-CaptureDigest $entry);store=(Get-CaptureDigest $store);backup=(Get-CaptureDigest $backup)} |ConvertTo-Json|Tee-Object -FilePath "box-result.json"
+}catch{
+ if(!$restore -and (Get-CaptureDigest $entry) -eq $post){Set-CaptureFile $backup $entry $post $prior}
+ if(!$restore -and (Get-CaptureDigest $store) -eq $storeHash){Set-CaptureFile $sb $store $storeHash $oldStore}
+ if($stopped -and !$restore){
+    if($script:launched -and !$script:launched.HasExited){Stop-Process -Id $script:launched.Id}
+    Start-CaptureOwner 'restore'
+ }
+ throw
+}

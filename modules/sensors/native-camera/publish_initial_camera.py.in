@@ -1,0 +1,42 @@
+"""Initial calibration transaction. Exact enrolled source, real common quality/freshness checks; dry-run default."""
+import argparse,sys,json,time,hashlib,zipfile,uuid,os
+from pathlib import Path
+import numpy as np,cv2
+ROOT=Path("__HB_root_home_slash_7ed55b71a2f211__/state");STAGE=Path(__file__).parent
+sys.path.insert(0,"__HB_root_home_slash_7ed55b71a2f211__/src/housebot/world");sys.path.insert(0,"__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage")
+from camera_registration_runtime import Runtime,good,jsonatom,atom,now
+from local_clip_broker import live_samples
+from browser_sensor_registry import sources
+def sha(b):return hashlib.sha256(b).hexdigest()
+def main():
+ p=argparse.ArgumentParser();p.add_argument("--candidate",required=True);p.add_argument("--bundle",required=True);p.add_argument("--publish",action="store_true");p.add_argument("--replace-generation");a=p.parse_args()
+ cand=json.loads((STAGE/a.candidate).read_text(encoding="utf-8-sig"));source=cand["sourceId"];current=next((s for s in sources(ROOT,"camera") if s["id"]==source),None)
+ assert current and current.get("kind")=="camera"
+ h,t=cand["heldout"],cand["train"];metrics=dict(heldoutBeforePnP=True,registered_points=t["inliers"],heldout=h["inliers"],heldoutMatches=h["total"],trainingCoverageCells=t["cells"],heldoutCoverageCells=h["cells"],trainingMedianReprojectionPx=t["median"],median_reprojection_px=h["median"],p90_reprojection_px=h["p90"])
+ assert good(metrics) and cand["hypothesis"]["independentGeometryVerified"] is True
+ trfile=ROOT/"calibration/reference-display-transform.json";assert sha(trfile.read_bytes())==cand["mapFrameSha256"];tr=json.loads(trfile.read_text())
+ with zipfile.ZipFile(STAGE/"offload-bundles"/a.bundle) as z:
+  m=json.loads(z.read("manifest.json"));q=next(x for x in m["queries"] if x["sourceId"]==source);assert q["sha256"]==cand["frameSha256"] and q["observedAt"]==cand["observedAt"];raw=z.read(q["file"]);assert sha(raw)==q["sha256"]
+ r=Runtime(ROOT);fref=r.feature(raw);clock=time.time();vs=[(t,meta,b) for t,meta,b in live_samples(ROOT,source,clock-4,clock+.25,"video-frame") if meta.get("source")==source and sha(b)==meta.get("sha256") and meta["sha256"]!=q["sha256"]]
+ assert len(vs)>=2
+ p=cand["hypothesis"];w,h=p["width"],p["height"];mt,b=vs[-1][1:];assert mt["width"]*h==mt["height"]*w
+ witness=r.compare(fref,r.feature(b));assert witness["status"]=="stable" and witness["coverageCells"]>=5
+ R=cv2.Rodrigues(np.asarray(p["rvec"]))[0];T=np.asarray(p["tvec"]);B=np.asarray(tr["basis"]);center=np.asarray(tr["center"]);C=(-R.T@T-center)@B
+ oldpath=ROOT/"calibration"/f"{source}-registration.json";prior=None
+ if oldpath.exists():
+  prior=oldpath.read_bytes();old=json.loads(prior);status=json.loads((ROOT/"camera-calibration-status.json").read_text(encoding="utf-8-sig"))["sources"].get(source,{})
+  assert a.replace_generation==old["registeredAt"] and status.get("registrationGeneration")==a.replace_generation and status.get("relocalizeRequested") is True,"replacement requires exact existing common movement request"
+ else:assert a.replace_generation is None
+ ts=now();key=f"{source}-independent-reference-{uuid.uuid4().hex[:12]}.jpg";epoch=sha(json.dumps({"source":source,"kind":"fixed-pinhole-radial-v1","width":w,"height":h,"focalPx":p["focalPx"],"radialK1":p["radialK1"]},sort_keys=True).encode())
+ cal={**metrics,"position_display":C.tolist(),"R_world_to_camera":R.tolist(),"t_world_to_camera":T.tolist(),"f":p["focalPx"]*1920/w,"k":p["radialK1"],"stretch":0,"cx":960,"cy":540,"opticalModel":{"kind":"pinhole-radial-v1","focalPx":p["focalPx"],"width":w,"height":h,"cx":w/2,"cy":h/2,"radialK1":p["radialK1"],"validated":True},"registeredAt":ts,"keyframe":key,"model":"Measured scan-view depth transfer + robust LoFTR PnP, geographically held-out support before fitting; exact common camera-motion current witness","mapFrameSha256":cand["mapFrameSha256"],"lensCalibration":{"validated":True,"epoch":epoch,"mountRevision":ts,"anchorKeyframe":key,"alternateCacheCompatible":False,"activationEvidence":{"source":source,"frameSha256":q["sha256"],"frameObservedAt":q["observedAt"],"independentFreshFrameSha256":mt["sha256"],"independentFreshFrameAt":mt["observedAt"],"sameViewAlignment":witness,"captureClock":q["captureClock"],"witnessCaptureClock":mt["captureClock"],"method":"same common quality and same-view criterion; fixed calibrated pinhole optics, not GoPro mode"}}}
+ if a.publish:
+  assert (oldpath.read_bytes() if oldpath.exists() else None)==prior,"concurrent registration"
+  kp=ROOT/"calibration"/key;assert not kp.exists()
+  atom(kp,raw)
+  assert (oldpath.read_bytes() if oldpath.exists() else None)==prior,"concurrent registration"
+  if prior:atom(ROOT/"calibration"/f"{source}-prior-registration-{uuid.uuid4().hex[:12]}.json",prior)
+  jsonatom(oldpath,cal)
+ result={"state":"published-await-common-runtime-ack" if a.publish else "dry-run-passed","source":source,"candidateFrame":q["sha256"],"currentWitness":mt["sha256"],"witness":witness,"poseEligible":False,"positionDisplay":C.tolist(),"registration":cal}
+ print(json.dumps(result,allow_nan=False))
+if __name__=="__main__":main()
+

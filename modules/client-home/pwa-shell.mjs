@@ -1,0 +1,4 @@
+export const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+export function installShell(){const help=document.getElementById('installHousebot');if(help)help.hidden=installed||!(/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1));if('serviceWorker' in navigator)navigator.serviceWorker.register('/housebot/worker.js',{scope:'/housebot/',updateViaCache:'none'}).catch(()=>{})}
+export function initialView(){const requested=new URLSearchParams(location.search).get('view'),valid=['room','cameras','stats','knowledge','settings','world','hooks','research','ipad'];if(valid.includes(requested))return requested;try{const remembered=localStorage.getItem('housebot:view');if(valid.includes(remembered))return remembered}catch{}return 'room'}
+export function rememberView(view){try{localStorage.setItem('housebot:view',view)}catch{}}

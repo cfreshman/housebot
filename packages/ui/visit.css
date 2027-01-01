@@ -1,0 +1,81 @@
+/* The guest server's stylesheet is also imported into the media shadow root.
+   Keep the page composition scoped to the guest document. */
+html.hb-visit,html.hb-visit body {
+ color:var(--text);background:var(--workspace);font:14px/1.4 var(--mono);
+ --accent:var(--brand-primary);--dim:var(--secondary);--pad:0px
+}
+.hb-visit body {
+ display:flex;flex-direction:column;gap:7px;min-height:0;max-width:1680px;
+ margin:auto;padding:calc(env(safe-area-inset-top,0px) + 7px) max(9px,env(safe-area-inset-right,0px))
+ max(4px,env(safe-area-inset-bottom,0px)) max(9px,env(safe-area-inset-left,0px))
+}
+.hb-visit body.visit-suspended>:not(header){visibility:hidden}
+.hb-visit body>header.housebot-header {
+ display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:2px 5px 2px 4px;
+ height:49px;min-height:49px;border:0;border-radius:var(--card-radius);background:var(--surface)
+}
+.hb-visit .housebot-header .brand {display:inline-flex;align-items:center;gap:2px;color:var(--text);min-width:0;margin:0;padding:0}
+.hb-visit .housebot-header .housebot-mark {height:35px;width:35px}
+.hb-visit .housebot-header .brand span {font:720 18px var(--mono);letter-spacing:-.07em;color:inherit;margin:0;text-transform:none}
+.hb-visit .visit-label {font:500 12px var(--mono);color:var(--secondary);margin-left:1px}
+.hb-visit .header-side {margin-left:auto;display:flex;gap:9px;align-items:center}
+.hb-visit .badge {border:0;padding:0 5px;display:flex;gap:0}
+.hb-visit #subhead {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+.hb-visit .status-dot {width:7px;height:7px;background:var(--muted)}
+.hb-visit .badge.connected .status-dot {background:var(--state)}
+.hb-visit .call-strip {padding:4px 8px;border:0;border-radius:var(--card-radius);background:var(--surface)}
+.hb-visit .guest-meeting-region {padding:0}
+.hb-visit .hb-meeting-tile,.hb-visit .call-self-preview {border:0;border-radius:var(--card-radius);overflow:hidden}
+.hb-visit .hb-meeting-controls button {background:var(--field);border:0;border-radius:var(--control-radius);color:var(--text)}
+.hb-visit .hb-meeting-controls .hb-meeting-end {background:var(--alert);color:var(--action-ink)}
+.hb-visit .call-strip-status.call-connected {color:var(--state)}
+.hb-visit :is(.call-strip-end,.call-strip-button[aria-pressed=true],.hb-meeting-controls button[aria-pressed=true]) {color:var(--alert)}
+.hb-visit button {font:600 13px var(--mono);color:var(--text);border:0;border-radius:var(--control-radius);transition:background .16s ease,transform .14s ease}
+.hb-visit button:active {transform:scale(.975)}
+.hb-visit #callButton,.hb-visit button.primary,.hb-visit .guest-primary-call {
+ background:var(--accent);color:var(--action-ink);border:0;min-height:44px;margin:0
+}
+.hb-visit #callButton {display:grid;place-items:center;width:44px;height:44px;padding:0}
+.hb-visit #callButton svg {color:inherit}
+.hb-visit #app {min-height:0;min-width:0;flex:1;padding:0;overflow:hidden;display:flex;flex-direction:column}
+.hb-visit #app>.shared-room-camera-host {flex:1;min-height:0}
+.hb-visit #actions {
+ display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:3px;align-items:stretch;
+ padding:4px;height:54px;flex:none;border:0;background:var(--surface);border-radius:var(--card-radius)
+}
+.hb-visit #actions button {
+ min-width:0;min-height:44px;height:46px;width:100%;margin:0;padding:2px;display:flex;flex-direction:column;
+ align-items:center;justify-content:center;gap:2px;border:0;background:transparent;color:var(--secondary);font:540 11px var(--mono)
+}
+.hb-visit #actions button[aria-current=page] {background:var(--accent);color:var(--action-ink);font-weight:700}
+.hb-visit #actions button svg {color:inherit;width:20px;height:20px}
+.hb-visit #app>.full-panel,.hb-visit #app>.gate {
+ width:min(100%,540px);margin:auto;flex:none;max-height:100%;overflow:auto;background:var(--surface);
+ border:0;padding:18px;border-radius:var(--card-radius);display:grid;gap:14px;align-content:start;text-align:left
+}
+.hb-visit #app .invitation-body {display:grid;gap:12px}
+.hb-visit #app .access-head {display:flex;align-items:center;justify-content:space-between;padding:0;margin:0;border:0}
+.hb-visit #app :is(h1,h2) {font:700 18px/1.25 var(--mono);letter-spacing:-.045em;margin:0}
+.hb-visit #app .guest-access-summary {display:grid;gap:5px;margin:0;padding:0;border:0}
+.hb-visit #app .guest-access-summary li {
+ display:flex;gap:11px;align-items:center;min-height:44px;border:0;padding:8px 10px;
+ background:var(--field);border-radius:var(--control-radius);font:550 13px/1.35 var(--mono)
+}
+.hb-visit #app .summary-glyphs {display:flex;align-items:center;justify-content:center;width:24px;color:var(--accent);flex:none}
+.hb-visit #app .summary-glyphs svg {color:inherit;width:21px;height:21px}
+.hb-visit #app :is(.visit-date,.notice) {font:450 12px/1.45 var(--mono);color:var(--secondary);margin:0}
+.hb-visit #app .decisions {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0;padding:0;border:0}
+.hb-visit #app .decisions button {min-height:46px;width:100%}
+.hb-visit #app .decisions button:not(.primary) {background:var(--field)}
+.hb-visit #callDialog {background:var(--surface);color:var(--text);padding:10px;width:min(400px,calc(100vw - 24px));border-radius:var(--card-radius);border:0}
+.hb-visit #callDialog::backdrop {background:var(--overlay)}
+.hb-visit #callDialog .detail-head {border:0;height:44px;padding:0 0 0 6px}
+.hb-visit #callDialog .call-options {display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:0;padding:0}
+.hb-visit #callDialog .call-option {display:flex;align-items:center;justify-content:center;gap:6px;min-height:60px;padding:6px;border:0;background:var(--field)}
+.hb-visit #callDialog .call-option svg {color:var(--accent);width:22px;height:22px}
+.hb-visit #callDialog .call-status {grid-column:1/-1;color:var(--state);font:500 13px/1.4 var(--mono)}
+@media(min-width:800px) {
+ .hb-visit #actions {width:min(100%,560px);align-self:center}
+ .hb-visit #actions button {flex-direction:row;gap:8px;font-size:13px}
+ .hb-visit body:not([data-call-context]):has(#app>.full-panel:not([hidden])) #app {justify-content:center}
+}

@@ -1,0 +1,20 @@
+from pathlib import Path
+import numpy as np,json,re,cv2
+base=Path(r'__HB_root_home_windows_23622f586946a3__\state\calibration');data=json.loads((base/'object-grounding-experiment.json').read_text());a=np.load(base/'dense-two-camera.npz');C=[a[f'{i}_camera_poses'][0] for i in range(2)];I=[a[f'{i}_input_pose'] for i in range(2)];scale=float(np.linalg.norm(I[1][:3,3]-I[0][:3,3])/np.linalg.norm(C[1][:3,3]-C[0][:3,3]));out=[];imlist=[]
+for i,src in enumerate(('living','kitchen')):
+ v=data[src]; im=cv2.resize(cv2.imread(str(base/v['keyframe'])),(960,540));text=v['response'];boxes=[]
+ for m in re.finditer(r'\{\s*"label"\s*:\s*"([^"]+)"\s*,\s*"bbox_2d"\s*:\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]\s*\}',text):
+  name=m.group(1);b=np.array([int(x) for x in m.groups()[1:]])/1000
+  if min(b)<0 or max(b)>1 or b[2]<=b[0] or b[3]<=b[1]:continue
+  boxes.append((name,b))
+ def iou(x,y):
+  a=max(0,min(x[2],y[2])-max(x[0],y[0]))*max(0,min(x[3],y[3])-max(x[1],y[1]));return a/max((x[2]-x[0])*(x[3]-x[1])+(y[2]-y[0])*(y[3]-y[1])-a,1e-9)
+ p=a[f'{i}_pts3d_cam'][0];ok=a[f'{i}_mask'][0].squeeze().astype(bool);H,W=ok.shape;world=(p@I[i][:3,:3].T)*scale+I[i][:3,3]
+ for name,b in boxes:
+  # Differently named objects with almost identical bounding boxes are ambiguous, not independently established.
+  conflicts=[q for q,z in boxes if q!=name and iou(b,z)>.8]
+  center=(b[:2]+b[2:])/2;extent=(b[2:]-b[:2])*.28; x0,y0=np.maximum((center-extent)*[W,H],0).astype(int);x1,y1=np.minimum((center+extent)*[W,H],[W,H]).astype(int);q=world[y0:y1,x0:x1][ok[y0:y1,x0:x1]]
+  if len(q)<10:continue
+  anchor=np.median(q,axis=0);spread=np.percentile(q,[10,90],axis=0);out.append({'label':name,'source':src,'bboxNormalized':b.tolist(),'anchor':anchor.tolist(),'depthSamples':len(q),'spread':spread.tolist(),'conflictingLabels':conflicts,'status':'provisional model-grounded anchor; not verified object identity' if not conflicts else 'ambiguous box'});p0=tuple((b[:2]*[960,540]).astype(int));p1=tuple((b[2:]*[960,540]).astype(int));col=(40,120,255) if conflicts else (60,190,255);cv2.rectangle(im,p0,p1,col,2);cv2.putText(im,name+('?' if conflicts else ''),(p0[0],max(18,p0[1]-3)),cv2.FONT_HERSHEY_SIMPLEX,.48,col,1,cv2.LINE_AA)
+ imlist.append(im)
+(base/'object-anchors-experimental.json').write_text(json.dumps({'method':'Qwen3-VL grounded boxes projected through registered MapAnything depth; provisional not ground truth','anchors':out},indent=2));cv2.imwrite(str(base/'object-grounding-experiment.jpg'),np.vstack(imlist),[cv2.IMWRITE_JPEG_QUALITY,92]);print('anchors',len(out),'ambiguous',sum(bool(x['conflictingLabels']) for x in out));print([(x['label'],x['source'],[round(z,1) for z in x['anchor']]) for x in out[:12]])

@@ -1,0 +1,15 @@
+$ErrorActionPreference="Stop"
+$d=$PSScriptRoot
+$cfg=Join-Path $d "__HB_installation_label_081a2c2dde42a4__-camera.json"
+$ff=(Get-Command ffmpeg).Source
+$mm=Start-Process -FilePath '__HB_root_home_slash_7ed55b71a2f211__/research/mediamtx-v1.23.0/mediamtx.exe' -ArgumentList "$d/mediamtx-laptop.yml" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$d/mediamtx-laptop.stdout.log" -RedirectStandardError "$d/mediamtx-laptop.stderr.log"
+try {
+ Start-Sleep 1
+ if($mm.HasExited){exit 1}
+ $rx=Start-Process -FilePath '__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe' -ArgumentList @("-B","$d/live_camera_ingest.py","--config",$cfg,"--status","$d/live-video-stage.json","--ffmpeg",$ff) -PassThru -WindowStyle Hidden -RedirectStandardOutput "$d/live-camera.stdout.log" -RedirectStandardError "$d/live-camera.stderr.log"
+ while(!$mm.HasExited -and !$rx.HasExited){Start-Sleep 2}
+ exit 1
+} finally {
+ if($rx -and !$rx.HasExited){Stop-Process -Id $rx.Id}
+ if($mm -and !$mm.HasExited){Stop-Process -Id $mm.Id}
+}

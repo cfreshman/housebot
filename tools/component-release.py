@@ -1,0 +1,319 @@
+"""Stage, activate and restore Python and CommonJS updates on a private assembly.
+
+Immutable provider directories are inputs only. Khronos Python code lives in
+a sibling directory while its installed configuration and binaries stay put.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from assemble import ROOT,ROOTS,load
+from installed_inputs import original,RAW_BROKER,broker_paths,OFFLOAD,offload_paths
+
+GUEST_CLOCK='H/research/spectate/guest-full-stage/native-clock-source.candidate.mjs'
+VIEWER='H/src/housebot/interfaces/splat-viewer/'
+K='H/research/khronos-native-provider/'
+INDEX='H/research/room-capture-index-20261231/current_mapping_pipeline.py'
+READER='H/research/room-capture-index-20261231/sfm_watch.py'
+MAPPING={'run_job_change.py','prepare_native_job.py','native_change_candidate.py'}
+digest=lambda b:hashlib.sha256(b).hexdigest()
+def encode(x):return (json.dumps(x,indent=2,ensure_ascii=False)+'\n').encode()
+def read(p):return json.loads(p.read_bytes())
+def check(p,expected):
+    if (digest(p.read_bytes()) if p.is_file() else None)!=expected:raise ValueError('Changed since plan: '+p.name)
+def atomic(p,data):
+    p.parent.mkdir(exist_ok=True,parents=True)
+    fd,tmp=tempfile.mkstemp(prefix='.component-',dir=p.parent)
+    with os.fdopen(fd,'wb') as out:
+        out.write(data);out.flush();os.fsync(out.fileno())
+    os.replace(tmp,p)
+def local(root,rel):
+    p=root/rel
+    if not rel or '..' in Path(rel).parts or '\\' in rel or ':' in rel or Path(rel).is_absolute():
+        raise ValueError('Expected a local relative path')
+    for part in [p,*p.parents]:
+        if part==root:break
+        if part.is_symlink() or getattr(part,'is_junction',lambda:False)():raise ValueError('Linked path is read-only: '+part.name)
+    if p.resolve()!=p or not p.is_relative_to(root):raise ValueError('Use ordinary files under the private release')
+    if p.exists() and (not p.is_file() or p.stat().st_nlink!=1):raise ValueError('Shared asset is read-only')
+    return p
+def mapping_adapter(data):
+    s=data.decode('utf8')
+    # Reuse the provider algorithms and original native descriptor. Only the code moves.
+    old="provider=H/'research/khronos-native-provider'"
+    if s.count(old)!=2:raise ValueError('Review Khronos paths in the updated mapping pipeline')
+    s=s.replace(old,"provider=H/'research/khronos-native-code'")
+    s=s.replace("provider/'provider.json'","H/'research/khronos-native-provider/provider.json'")
+    return s.encode()
+def select(key):
+    key=key.replace('\\','/')
+    matches=[k for k,v in layout.items() if k==key or v['file']==key or k.endswith('/'+key)]
+    if key in layout:return key
+    if len(matches)!=1:raise ValueError('Use the exact H/ path for '+key)
+    return matches[0]
+def viewerSyntax(data,key):
+    text=data.decode('utf-8-sig')
+    if key.endswith('.html'):
+        parts=re.findall(r'<script([^>]*)>(.*?)</script>',text,re.I|re.S)
+        if not parts:raise ValueError('No viewer entry script')
+    else:parts=[('type="module"',text)]
+    for options,body in parts:
+        if 'importmap' in options:json.loads(body);continue
+        if not body.strip() or 'application/json' in options:continue
+        subprocess.run(['node','--input-type='+('module' if 'module' in options else 'commonjs'),'--check'],
+                       input=body.encode(),check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+def syntax(data,key):
+    if key==GUEST_CLOCK:
+        subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
+                       creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        return
+    if key.startswith(VIEWER) and key.endswith(('.mjs','.html')):return viewerSyntax(data,key)
+    if key.startswith('H/') and key.endswith('.py'):
+        compile(data,key,'exec')
+    elif key.startswith('T/') and key.endswith('.cjs'):
+        subprocess.run(['node','--input-type=commonjs','--check'],input=data,check=True,
+                       creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    else:raise ValueError('Expected an H/ Python or T/ CommonJS module')
+def destination(k,relative):
+    return local(stage,ROOTS[k[0]]+'/'+relative)
+def render(key):
+    row=layout[key]
+    file=local(ROOT,row['file'])
+    data=file.read_bytes()
+    if row.get('bindings'):
+        _,raw=original({'H':args.home.resolve(),'T':(args.platform or args.home.parent/'turtle-hares').resolve()},key,row)
+        prior=raw.decode('utf-8-sig');source=data.decode('utf8')
+        for b in row['bindings']:
+            start=b['start'];token='__HB_'+b['key']+'__'
+            source=source.replace(token,prior[start:start+b['length']])
+        if '__HB_' in source:raise ValueError('Unknown binding in '+key)
+        data=source.encode()
+    if key==RAW_BROKER:data=broker_paths(data,args.home.resolve())
+    if key==OFFLOAD:data=offload_paths(data,args.home.resolve())
+    if key==INDEX and route_khronos:data=mapping_adapter(data)
+    if key==K+'run-admitted-strict90-composition.py':
+        text=data.decode('utf8')
+        text=text.replace('P=H/"research/khronos-native-provider"',
+          'NATIVE=pathlib.Path(__file__).resolve().parent.parent/"khronos-native-provider"\nP=pathlib.Path(__file__).resolve().parent')
+        text=text.replace('P/"mesh-composition-provider.json"','NATIVE/"mesh-composition-provider.json"')
+        text=text.replace('P/"mesh-deps"','NATIVE/"mesh-deps"')
+        data=text.encode()
+    syntax(data,key)
+    return data,digest(file.read_bytes())
+def resolve_worker(identifier):
+    options=[p for p in routes.glob('*.json') if p.stem.isdecimal() and
+        (p.stem==identifier or read(p)['key']==identifier or Path(read(p)['key']).name==identifier)]
+    if len(options)!=1:raise ValueError('Use an exact route key or original receipt number for '+identifier)
+    row=read(options[0])
+    if row['mode']!='assembled':raise ValueError('Check current worker ownership first')
+    return options[0].stem
+def worker(mode,number):
+    cmd=[sys.executable,'-B',str(ROOT/'tools/worker-route.py'),mode,'--stage',str(stage),'--home',str(args.home.resolve()),'--pid',number,'--wait',str(args.wait)]
+    subprocess.run(cmd,check=True,stdout=sys.stderr,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+def guest(operation,folder=None,expected=None):
+    cmd=['pwsh.exe','-NoProfile','-NonInteractive','-File',str(ROOT/'tools/guest-route.ps1'),
+         '-Installation',str(stage),'-ExistingHome',str(args.home.resolve()),'-Backup',str(folder or stage.parent),'-Mode',operation]
+    if expected:cmd+=['-ExpectedPid',str(expected)]
+    # On Windows a detached long-lived child may inherit the reader of a
+    # pipe opened by PowerShell. Use a private file so success depends only
+    # on the launcher and its explicit ready receipt, never on child exit.
+    with tempfile.TemporaryFile() as out,tempfile.TemporaryFile() as err:
+        run=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=out,stderr=err,
+                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        if run.returncode:
+            err.seek(0)
+            raise RuntimeError(err.read().decode('utf-8-sig',errors='replace')[-520:])
+        out.seek(0)
+        return json.loads(out.read().decode('utf-8-sig'))
+def plan():
+    global route_khronos
+    chosen={select(s) for s in args.modules}
+    if GUEST_CLOCK in chosen and (len(chosen)!=1 or args.owner):raise ValueError('Release the one guest clock module separately')
+    if not chosen:raise ValueError('Choose one or more canonical Python modules')
+    for k in chosen:
+        if not (k==GUEST_CLOCK or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
+            raise ValueError('Use mapped H/ Python, H/ viewer or T/ CommonJS modules')
+    route_khronos=bool(current.get('componentPaths',{}).get(K+'run_job_change.py')) or any(k.startswith(K) and Path(k).name in MAPPING for k in chosen)
+    if route_khronos and (any(k.startswith(K) and Path(k).name in MAPPING for k in chosen) or INDEX in chosen):
+        chosen.update([K+name for name in MAPPING]);chosen.add(INDEX)
+    if K+'run-admitted-strict90-composition.py' in chosen:
+        chosen.update([K+'prepare_mesh_composition.py',K+'run_mesh_composition.py'])
+    result={'id':uuid.uuid4().hex,'baseline':digest(manifest.read_bytes()),'files':{},'workers':[]}
+    jobs={resolve_worker(w) for w in args.owner}
+    for f in routes.glob('*.json'):
+        if f.stem.isdecimal() and read(f).get('key') in chosen:jobs.add(f.stem)
+    data={}
+    for k in sorted(chosen):
+        original_path=k[2:]
+        if k.startswith(K):
+            relative='research/khronos-native-code/'+Path(k).name
+        elif k in current.get('external',{}):
+            raise ValueError('No writable source mount for '+k)
+        else:relative=original_path
+        dst=destination(k,relative)
+        previous=current.get('componentPaths',{}).get(k)
+        expected=previous['sha'] if previous else (None if k.startswith(K) else current['files'].get(k))
+        check(dst,expected)
+        if k in current.get('windowsAdapters',{}) and not previous and k not in (RAW_BROKER,OFFLOAD):
+            raise ValueError('This launcher has a host adapter. Release its provider module or include that adapter in the next assembly.')
+        body,canonical=render(k)
+        if digest(body)==expected:continue
+        before=dst.read_bytes() if expected else None
+        data[k]=(body,before)
+        result['files'][k]=dict(relative=relative,before=expected,after=digest(body),source=layout[k]['file'],sourceSha=canonical,prior=previous)
+    if RAW_BROKER in data and not any(read(routes/f'{w}.json')['key']==RAW_BROKER for w in jobs):
+        raise ValueError('No matching active broker routes. Check the assembly owner records.')
+    if not data:
+        print('All requested components already match the installation. No restart.');return
+    if INDEX in data:jobs.add(resolve_worker(READER))
+    result['workers']=sorted(jobs)
+    if GUEST_CLOCK in data:result['guest']=guest('Inspect')
+    folder=private/result['id']
+    for w in result['workers']:worker('inspect',w)
+    if args.action=='plan':
+        folder.mkdir(parents=True,exist_ok=False)
+        (folder/'assembly.before.json').write_bytes(manifest.read_bytes())
+        for k,(body,before) in data.items():
+            rel=ROOTS[k[0]]+'/'+result['files'][k]['relative']
+            atomic(folder/'next'/rel,body)
+            if before is not None:atomic(folder/'prior'/rel,before)
+        for w in result['workers']:atomic(folder/'routes.before'/f'{w}.json',(routes/f'{w}.json').read_bytes())
+        atomic(folder/'plan.json',encode(result))
+    print(json.dumps(dict(plan=result['id'] if args.action=='plan' else None,files=list(data),workerReceipts=result['workers'],guest=result.get('guest'),writesToOriginal=False),indent=2))
+def apply(rollback):
+    if not re.fullmatch('[0-9a-f]{32}',args.id or ''):raise ValueError('Use the returned plan id')
+    folder=private/args.id
+    spec=read(folder/'plan.json')
+    if spec['id']!=args.id:raise ValueError('Plan mismatch')
+    done='restored' if rollback else 'active'
+    if (folder/(done+'.json')).exists():raise ValueError('Already '+done)
+    if rollback and not (folder/'active.json').exists():raise ValueError('Release is not active')
+    clock=GUEST_CLOCK in spec['files']
+    if clock and (len(spec['files'])!=1 or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest scope')
+    if clock:
+        incumbent=guest('Inspect')
+        prior=read(folder/'active.json')['guest'] if rollback else spec['guest']
+        if any(incumbent[k]!=prior[k] for k in ('pid','started','programHash')):raise ValueError('Guest reader changed since receipt')
+        if incumbent['mediaChildren']:raise ValueError('Guest media is active. Wait for a quiet window before applying.')
+    before=manifest.read_bytes()
+    if not rollback and digest(before)!=spec['baseline']:raise ValueError('Assembly moved. Plan again against the current receipt.')
+    updated=json.loads(before)
+    changes=[]
+    for k,rec in spec['files'].items():
+        rel=rec['relative']
+        if rel!=(('research/khronos-native-code/'+Path(k).name) if k.startswith(K) else k[2:]):raise ValueError('Unexpected destination')
+        if not rollback:check(local(ROOT,rec['source']),rec['sourceSha'])
+        src=folder/('prior' if rollback else 'next')/ROOTS[k[0]]/rel
+        if not src.exists() and k.startswith('H/') and (folder/('prior' if rollback else 'next')/rel).is_file():src=folder/('prior' if rollback else 'next')/rel
+        dest=destination(k,rel)
+        old,new=(rec['after'],rec['before']) if rollback else (rec['before'],rec['after'])
+        check(dest,old)
+        if new is not None:check(src,new)
+        data=src.read_bytes() if new else None
+        if data is not None:syntax(data,k)
+        changes.append((dest,old,data,dest.read_bytes() if old else None))
+        if not k.startswith(K):
+            if new is None:updated['files'].pop(k,None)
+            else:updated['files'][k]=new
+        entries=updated.setdefault('componentPaths',{})
+        if rollback:
+            if entries.get(k,{}).get('plan')!=args.id:raise ValueError('Restore the newer component version first')
+            if rec['prior']:entries[k]=rec['prior']
+            else:entries.pop(k,None)
+        else:entries[k]=dict(relative=rel,sha=new,plan=args.id,sourceSha=rec['sourceSha'])
+    for w in spec['workers']:
+        if not w.isdecimal():raise ValueError('Invalid route')
+        if not rollback:check(routes/f'{w}.json',digest((folder/'routes.before'/f'{w}.json').read_bytes()))
+        worker('inspect',w)
+    log=folder/(done+'-transaction')
+    log.mkdir(exist_ok=False)
+    atomic(log/'assembly.json',before)
+    for w in spec['workers']:atomic(log/f'{w}.json',(routes/f'{w}.json').read_bytes())
+    drained=[];restarted=[];applied=[]
+    drained_guest=False
+    next_guest=None
+    try:
+        if clock:
+            atomic(log/'guest.before.json',encode(incumbent))
+            guest('Drain',log,incumbent['pid'])
+            drained_guest=True
+        for w in spec['workers']:
+            worker('drain',w);drained.append(w)
+        check(manifest,digest(before))
+        for dst,old,data,previous in changes:
+            check(dst,old)
+            if data is None:
+                # Only a rollback may remove a file. It must be recorded as new
+                # in this exact active plan and still match its postimage.
+                if not rollback or old is None:raise ValueError('Not a release-owned new file')
+                check(dst,old);dst.unlink()
+            elif old is None:
+                dst.parent.mkdir(parents=True,exist_ok=True)
+                temporary=log/(uuid.uuid4().hex+'.new')
+                temporary.write_bytes(data)
+                os.link(temporary,dst)
+                temporary.unlink()
+            else:atomic(dst,data)
+            applied.append((dst,previous,digest(data) if data is not None else None))
+        atomic(manifest,encode(updated))
+        for w in drained:
+            worker('resume',w);restarted.append(w)
+        for w in restarted:
+            worker('status',w)
+            atomic(log/f'{w}.after.json',(routes/f'{w}.json').read_bytes())
+        for dst,_,body,_ in changes:check(dst,digest(body) if body is not None else None)
+        if clock:
+            ready=guest('Resume',log,incumbent['pid'])
+            next_guest=guest('Inspect')
+            if next_guest['pid']!=ready['active']:raise ValueError('Guest readiness mismatch')
+            atomic(log/'guest.after.json',encode(next_guest))
+        atomic(folder/(done+'.json'),encode(dict(time=time.time(),receipt=digest(manifest.read_bytes()),workers=restarted,guest=next_guest)))
+    except BaseException:
+        if next_guest:guest('Drain',log,next_guest['pid'])
+        for w in reversed(restarted):worker('drain',w)
+        for dst,previous,postimage in reversed(applied):
+            check(dst,postimage)
+            if previous is None:dst.unlink()
+            else:atomic(dst,previous)
+        if applied:atomic(manifest,before)
+        if drained_guest:
+            restored=guest('Resume',log)
+            atomic(log/'guest.recovered.json',encode(restored))
+        for w in drained:worker('resume',w)
+        raise
+    print(done,spec['id'],len(changes),'modules',len(restarted),'worker routes')
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('action',choices=['preview','plan','apply','rollback'])
+parser.add_argument('modules',nargs='*')
+parser.add_argument('--stage',required=True,type=Path)
+parser.add_argument('--home',required=True,type=Path)
+parser.add_argument('--platform',type=Path,help='Existing platform source when rendering templated CommonJS')
+parser.add_argument('--owner',action='append',default=[],help='Affected worker name or its route receipt number')
+parser.add_argument('--id')
+parser.add_argument('--wait',type=float,default=5)
+args=parser.parse_args()
+stage=args.stage.resolve()
+if stage.is_relative_to(ROOT) or stage.is_relative_to(args.home.resolve()):raise ValueError('Use a private assembled installation')
+home=stage/'housebot';manifest=local(stage,'assembly.json')
+layout=load()
+routes=stage.parent/'routes'
+private=stage.parent/'component-releases'
+current=read(manifest)
+route_khronos=False
+if not current.get('existingPaths'):raise ValueError('Expected a bound existing installation')
+if args.action in ('plan','preview'):plan()
+else:
+    # Take the same cross-process OS lock used by the other home workers.
+    sys.path.insert(0,str(ROOT/'src/housebot/runtime'))
+    from perception_scheduler import exclusive_resource
+    with exclusive_resource(stage.parent/'component-release.lock') as held:
+        if not held:raise RuntimeError('Another release is in progress')
+        current=read(manifest)
+        apply(args.action=='rollback')

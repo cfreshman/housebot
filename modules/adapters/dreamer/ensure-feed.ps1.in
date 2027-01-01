@@ -1,0 +1,7 @@
+$ErrorActionPreference='Stop'
+$root='__HB_root_home_windows_23622f586946a3__\research\dreamer-stage'
+$py='__HB_root_home_windows_23622f586946a3__\.venv\Scripts\python.exe'
+$c=Get-NetTCPConnection -LocalAddress '__HB_host_ip_53ae0a396c43b8__' -LocalPort 18787 -State Listen -ErrorAction SilentlyContinue
+if($c){return}
+$p=Start-Process -FilePath $py -ArgumentList @('-B',"$root\feed.py") -WorkingDirectory $root -RedirectStandardOutput "$root\feed.stdout.log" -RedirectStandardError "$root\feed.stderr.log" -WindowStyle Hidden -PassThru
+try{$p.PriorityClass='BelowNormal'}catch{}

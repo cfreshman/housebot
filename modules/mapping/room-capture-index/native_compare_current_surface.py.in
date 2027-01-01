@@ -1,0 +1,80 @@
+"""Local native current-scan candidate comparison on fixed independent images.
+Official PyCOLMAP camera model + Open3D native CPU raycasts. Compare historical
+reference and current surface on same lens-aware raster and registered points.
+Unscaled relative depth; past visibility is not evidence of current absence.
+"""
+import argparse,hashlib,importlib.util,json,pathlib,sys,collections,time
+import numpy as np,cv2
+H=pathlib.Path('__HB_root_home_slash_7ed55b71a2f211__')
+cv2.setNumThreads(1)
+def sha(p):
+ h=hashlib.sha256()
+ with pathlib.Path(p).open('rb') as f:
+  for b in iter(lambda:f.read(1<<20),b''):h.update(b)
+ return h.hexdigest()
+def read(p):return json.loads(pathlib.Path(p).read_text())
+def load_native(package):
+ import os
+ p=package/'open3d';dlls=[]
+ for d in (p,p/'cpu'):
+  if d.is_dir() and hasattr(os,'add_dll_directory'):dlls.append(os.add_dll_directory(str(d)))
+ files=list(p.rglob('pybind*.pyd'))
+ if len(files)!=1:raise ValueError('Expected exact native Open3D Windows CPU module')
+ spec=importlib.util.spec_from_file_location('pybind',files[0]);o=importlib.util.module_from_spec(spec);spec.loader.exec_module(o);return o,dlls
+def mesh_artifact(o,receipt):
+ r=read(receipt);name='composed-native-candidate.ply' if r.get('kind')=='native-khronos-current-historical-composition-candidate' else 'mesh.ply';a=next(x for x in r['artifacts'] if x['name']==name);p=receipt.parent/a['name'];assert sha(p)==a['sha256'] and p.stat().st_size==a['bytes'];m=o.io.read_triangle_mesh(str(p));assert len(m.triangles)>0;return r,a,m
+def source_frame(r):
+ return r['identity']['candidateFrameSha256'] if r.get('kind')=='native-khronos-current-historical-composition-candidate' else r['evidence']['candidateFrameSha256']
+def current_training_receipt(rc,actual_current):
+ if rc.get('kind')!='native-khronos-current-historical-composition-candidate':return rc
+ if not actual_current:raise ValueError('Exact native current surface receipt required for composed-map heldout comparison')
+ raw=read(actual_current)
+ assert sha(actual_current)==rc['input']['currentNativeSurfaceReceiptSha256'] and source_frame(raw)==source_frame(rc)
+ art=next(x for x in raw['artifacts'] if x['name']=='mesh.ply');assert art['sha256']==rc['input']['currentNativeMeshSha256'] and sha(actual_current.parent/art['name'])==art['sha256']
+ return raw
+def stat(a):
+ a=np.asarray(a);return {'n':int(len(a)),'medianPct':float(np.median(a)*100),'p90Pct':float(np.quantile(a,.9)*100)} if len(a) else {'n':0}
+def psnr(a):
+ a=np.asarray(a);return float(10*np.log10(255**2/np.mean(a))) if len(a) and np.mean(a)>0 else None
+def main():
+ a=argparse.ArgumentParser();a.add_argument('--job',type=pathlib.Path,required=True);a.add_argument('--candidate-receipt',type=pathlib.Path,required=True);a.add_argument('--reference-receipt',type=pathlib.Path,required=True);a.add_argument('--reference-alignment',type=pathlib.Path);a.add_argument('--current-surface-receipt',type=pathlib.Path);a.add_argument('--pycolmap-package',type=pathlib.Path,default=H/'research/standard-core-infrastructure-20261231/native-replay/colmap-wheel');a.add_argument('--open3d-package',type=pathlib.Path,required=True);a.add_argument('--out',type=pathlib.Path,required=True);v=a.parse_args()
+ sys.path.insert(0,str(v.pycolmap_package));import pycolmap
+ start=time.perf_counter();o,dlls=load_native(v.open3d_package)
+ job=v.job.resolve();candidate=job.parents[1];spec=read(job/'job.json');identity=spec['identity'];frame=identity['candidateFrameSha256'];model=candidate/spec['candidateModel'];assert all(sha(model/k)==x for k,x in identity['sparseSha256'].items())
+ rc,ac,mc=mesh_artifact(o,v.candidate_receipt);rr,ar,mr=mesh_artifact(o,v.reference_receipt);assert source_frame(rc)==frame
+ train=current_training_receipt(rc,v.current_surface_receipt)
+ if source_frame(rr)!=frame:
+  if not v.reference_alignment:raise ValueError('Reference frame differs; exact reference alignment required')
+  old=read(v.reference_alignment);new=read(candidate/spec['alignment']);X=np.asarray(mr.vertices);inc=old['scale']*X@np.asarray(old['rotation']).T+np.asarray(old['translation']);Y=(inc-np.asarray(new['translation']))@np.asarray(new['rotation'])/new['scale'];mr.vertices=o.utility.Vector3dVector(Y)
+ rec=pycolmap.Reconstruction(str(model));fixed=set(identity['fixedEvaluationHoldoutImageIds']);assert not fixed&{x['imageId'] for x in train['evidence']['views']}
+ evidence={x['id']:x for x in spec['imageEvidence']};current_prefix=identity['captureSession']+'/'
+ legacy_long=set();legacy_short=set()
+ if not any(q['name'].startswith(current_prefix) for q in evidence.values()):
+  legacy_long=set((candidate/'new-frames.txt').read_text().splitlines());legacy_short=set((candidate/'short-frames.txt').read_text().splitlines())
+ def epoch(q):return 'latest' if q['name'].startswith(current_prefix) or q['name'] in legacy_long-legacy_short else 'historical-diagnostic'
+ def scene(m):
+  sc=o.t.geometry.RaycastingScene(nthreads=1);sc.add_triangles(o.t.geometry.TriangleMesh.from_legacy(m));return sc,np.asarray(m.triangles),np.asarray(m.vertex_colors)
+ refs=scene(mr);cand=scene(mc);rows=[];metrics={}
+ for i in sorted(fixed):
+  q=evidence[i];assert q['role']=='heldout';img=rec.images[i];cam=rec.cameras[img.camera_id];assert img.name==q['name']
+  file=candidate/'images'/q['name'];assert sha(file)==q['sha256'];rgb=cv2.imread(str(file));assert rgb is not None
+  rgb=cv2.cvtColor(rgb,cv2.COLOR_BGR2RGB);h,w=rgb.shape[:2];assert h==cam.height and w==cam.width
+  W,Hh=256,max(1,round(h*256/w));rgb=cv2.resize(rgb,(W,Hh),interpolation=cv2.INTER_AREA).astype(float)
+  X,Y=np.meshgrid((np.arange(W)+.5)*w/W,(np.arange(Hh)+.5)*h/Hh);px=np.c_[X.ravel(),Y.ravel()];xy=cam.cam_from_img(px);valid=np.isfinite(xy).all(1);pose=img.cam_from_world();R=pose.rotation.matrix();t=pose.translation;origin=-R.T@t;dirs=np.c_[xy,np.ones(len(xy))]@R
+  rays=np.c_[np.broadcast_to(origin,dirs.shape),dirs].astype('f4');rays[~valid]=0
+  def cast(data):
+   sc,F,C=data;out=sc.cast_rays(o.core.Tensor(rays),nthreads=1);hit=out['t_hit'].numpy();ok=np.isfinite(hit)&valid;dep=np.full(len(px),np.inf);points=origin+dirs[ok]*hit[ok,None];dep[ok]=(points@R.T+t)[:,2];color=np.zeros((len(px),3));ti=out['primitive_ids'].numpy()[ok].astype(int);uv=out['primitive_uvs'].numpy()[ok];b=np.c_[1-uv.sum(1),uv];color[ok]=np.einsum('ij,ijk->ik',b,C[F[ti]])*255;return dep,color,ok
+  da,ca,ma=cast(refs);db,cb,mb=cast(cand);gt=np.full(len(px),np.inf)
+  for p in img.points2D:
+   if not p.has_point3D():continue
+   xy0=np.asarray(p.xy);x,y=np.floor(xy0*np.array([W/w,Hh/h])).astype(int)
+   if not (0<=x<W and 0<=y<Hh):continue
+   z=(R@rec.points3D[p.point3D_id].xyz+t)[2]
+   if z>0:gt[y*W+x]=min(gt[y*W+x],z)
+  g=np.isfinite(gt)&valid;sp=g&ma&mb;ph=ma&mb;ct={'pixels':int(valid.sum()),'referenceCoverage':int(ma.sum()),'candidateCoverage':int(mb.sum()),'sparseTotal':int(g.sum()),'referenceWithin10Pct':int((g&ma&(np.abs(np.where(g,da,0)-np.where(g,gt,0))<=.1*gt)).sum()),'candidateWithin10Pct':int((g&mb&(np.abs(np.where(g,db,0)-np.where(g,gt,0))<=.1*gt)).sum())}
+  label=epoch(q);z=metrics.setdefault(label,[collections.Counter(),[],[],[],[]]);z[0].update(ct);z[1].append(np.abs(da[sp]/gt[sp]-1));z[2].append(np.abs(db[sp]/gt[sp]-1));z[3].append((ca[ph]-rgb.reshape(-1,3)[ph])**2);z[4].append((cb[ph]-rgb.reshape(-1,3)[ph])**2);rows.append({'imageId':i,'captureGroup':label,'sourceImageSha256':q['sha256'],'counts':ct})
+ groups={k:{'counts':dict(z[0]),'referenceCommonDepthError':stat(np.concatenate(z[1])),'candidateCommonDepthError':stat(np.concatenate(z[2])),'referenceCommonPSNR':psnr(np.concatenate(z[3])),'candidateCommonPSNR':psnr(np.concatenate(z[4]))} for k,z in metrics.items()}
+ result={'schema':1,'scope':'Actual fixed holdout original lens raster, official PyCOLMAP unprojection and native Open3D triangle raycast. Relative error to joint SfM sparse points, not metric truth. Latest partial scan compared separately; historical diagnostics are not current error and unknown never deleted.','candidateMeshSha256':ac['sha256'],'candidateReceiptSha256':sha(v.candidate_receipt),'sourceCurrentSurfaceReceiptSha256':sha(v.current_surface_receipt) if v.current_surface_receipt else sha(v.candidate_receipt),'candidateFrameSha256':frame,'referenceMeshSha256':ar['sha256'],'referenceReceiptSha256':sha(v.reference_receipt),'jobSha256':sha(job/'job.json'),'groups':groups,'views':rows,'elapsedSeconds':time.perf_counter()-start,'mapModified':False}
+ v.out.write_text(json.dumps(result,indent=2,allow_nan=False)+'\n');print(json.dumps(result,indent=2,allow_nan=False))
+if __name__=='__main__':main()
+

@@ -1,0 +1,87 @@
+"""Existing generic knowledge schema plus paired private __HB_installation_label_41f5d0d85d4470__ semantic ranking."""
+import argparse,json,pathlib,ssl,sys,urllib.request,urllib.parse,time
+HERE=pathlib.Path(__file__).resolve().parent;sys.path.insert(0,str(HERE.parent/'knowledge-ledger-stage'))
+import knowledge_query_v2 as original,knowledge_ledger as k
+
+def current_replica():
+    """A rebuilt replica must explicitly publish a receipt for the active generation."""
+    marker=HERE.parents[1]/'state'/'housebot-learning-boundary.json'
+    if not marker.exists():return True
+    try:
+        boundary=json.loads(marker.read_bytes())
+        if boundary.get('schema')!=1 or not boundary.get('resetAt'):return False
+        receipt=json.loads((HERE/'replica-rebuilt.json').read_bytes())
+        # A successful connection to the old index is not a rebuild.
+        return (receipt.get('schema')==1 and receipt.get('completeRebuild') is True
+            and receipt.get('learningBoundarySha256')==hashlib.sha256(marker.read_bytes()).hexdigest()
+            and receipt.get('priorDocumentsRetained')==0 and receipt.get('priorEmbeddingsRetained')==0
+            and receipt.get('endpointConfigSha256')==hashlib.sha256((HERE/'search-config.json').read_bytes()).hexdigest())
+    except (OSError,ValueError,AttributeError,TypeError):return False
+
+def remote(query,limit):
+    if not current_replica():raise RuntimeError('Prior search index retired at the learning boundary')
+    cfg=json.loads((HERE/'search-config.json').read_text(encoding='utf-8-sig'));ctx=ssl.create_default_context(cafile=str(HERE/'tls/__HB_installation_label_081a2c2dde42a4__-search-server-cert.pem'));ctx.minimum_version=ssl.TLSVersion.TLSv1_2;ctx.load_cert_chain(str(HERE/'tls/box-server-cert.pem'),str(HERE/'tls/box-server-key.pem'))
+    url=cfg['url']+'?'+urllib.parse.urlencode({'q':query,'limit':min(50,max(1,limit))})
+    with urllib.request.urlopen(urllib.request.Request(url,headers={'Accept':'application/json'}),context=ctx,timeout=4.5) as f:raw=f.read(1000001)
+    if len(raw)>1000000:raise ValueError('remote response too large')
+    d=json.loads(raw)
+    if d.get('status')!='ok' or not isinstance(d.get('results'),list):raise ValueError('remote unavailable')
+    return d
+
+def materialize(c,ref,category,t):
+    if category=='assertion':
+        s=c.execute('SELECT entity_id FROM assertion WHERE id=? AND valid_from<=?',(ref,t)).fetchone()
+        if not s:return None
+        a=next((v for v in k.current(c,s[0],t) if v['id']==ref),None)
+        if not a:return None
+        f=c.execute('SELECT content FROM kb_fts WHERE category=? AND ref=? LIMIT 1',(category,ref)).fetchone()
+        item={'ref':ref,'category':category,'content':f[0] if f else '', 'assertion':a}
+        if a['semantics']=='named-spatial-pin':
+            from entity_read import project_search
+            project_search(c,[item],t)
+        from scene_modality import project_content
+        return project_content(item)
+    if category=='episode':
+        e=c.execute('SELECT e.source_kind,e.source_id,e.receipt_sha,e.observed_at,e.recorded_at,p.description FROM evidence e JOIN episode p ON p.id=e.id WHERE p.id=? AND p.end<=?',(ref,t)).fetchone()
+        if not e:return None
+        f=c.execute('SELECT content FROM kb_fts WHERE category=? AND ref=? LIMIT 1',(category,ref)).fetchone()
+        return {'ref':ref,'category':category,'content':f[0] if f else e['description'],'evidence':{key:e[key] for key in ('source_kind','source_id','receipt_sha','observed_at','recorded_at')}}
+    return None
+
+def query(path,args):
+    base=original.query(path,args)
+    if base.get('status')!='ok' or args.get('kind','search')!='search':return base
+    if base.get('mode')=='keyword-history':return base
+    if not current_replica():
+        base['secondaryIndex']={'status':'prior-index-retired','semanticUsed':False,
+            'note':'Only the current local knowledge ledger was searched. The prior secondary index cannot be queried.'}
+        return base
+    t=k.stamp(args.get('asof') or k.iso(time.time()));limit=args.get('limit',8);rows=base['result'];by={v['ref']:v for v in rows};rank={v['ref']:1/(61+i) for i,v in enumerate(rows)};started=time.perf_counter();added=0;semantic_hits=0
+    try:
+        d=remote(args['query'],min(50,limit*3));available=d.get('semanticUsed') is True
+        if available:
+            c=k.ro(path)
+            try:
+                for i,x in enumerate(d['results'][:50]):
+                    ref=x.get('id');category=x.get('kind')
+                    if not isinstance(ref,str) or len(ref)>500 or category not in ('assertion','episode'):continue
+                    v=by.get(ref) or materialize(c,ref,category,t)
+                    if v is None:continue
+                    if ref not in by:added+=1
+                    by[ref]=v;rank[ref]=rank.get(ref,0)+1/(61+i);v['retrievalChannels']=sorted(set(v.get('retrievalChannels',[])+['__HB_installation_label_081a2c2dde42a4__-semantic']));semantic_hits+=1
+                for v in rows:v['retrievalChannels']=sorted(set(v.get('retrievalChannels',[])+['canonical-fts']))
+                base['result']=[by[r] for r in sorted(rank,key=rank.get,reverse=True)[:limit]]
+            finally:c.close()
+        base['secondaryIndex']={'status':'ok' if available else 'lexical-fallback','semanticUsed':available,'indexedRecords':d.get('indexedRecords'),'totalRecords':d.get('totalRecords'),'note':'Derived ranking only; all content re-resolved from canonical Box evidence. Fallback retains original lexical results.'}
+    except Exception as e:base['secondaryIndex']={'status':'unavailable','reason':type(e).__name__,'note':'Canonical FTS remains available; not a negative observation.'}
+    try:
+        with (HERE/'search-forward-status.jsonl').open('a',encoding='utf8') as f:f.write(json.dumps({'at':time.time(),'elapsedMs':round((time.perf_counter()-started)*1000,1),'status':base['secondaryIndex']['status'],'semanticUsed':base['secondaryIndex'].get('semanticUsed',False),'semanticCandidatesMaterialized':semantic_hits,'newCandidates':added,'returned':len(base['result']),'returnedSemantic':sum('__HB_installation_label_081a2c2dde42a4__-semantic' in r.get('retrievalChannels',[]) for r in base['result'])},separators=(',',':'))+'\n')
+    except OSError:pass
+    return base
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--db',type=pathlib.Path,required=True);p.add_argument('--args',required=True);a=p.parse_args()
+    sys.stdout.reconfigure(encoding='utf-8')
+    try:print(k.enc(query(a.db,json.loads(a.args))))
+    except Exception as e:print(k.enc({'status':'error','error':type(e).__name__}));sys.exit(1)
+if __name__=='__main__':main()

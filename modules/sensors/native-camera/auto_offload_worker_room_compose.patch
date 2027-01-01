@@ -1,0 +1,10 @@
+--- auto_offload_worker.py (existing enrolled M1 worker)
++++ auto_offload_worker.py (proposed scoped room-compose branch)
+@@
+- o=json.loads(ready);job=o["jobId"];assert re.fullmatch("[0-9a-f]{32}",job);assert o["phase"] in ("retrieve","pair")
++ o=json.loads(ready);job=o["jobId"];assert re.fullmatch("[0-9a-f]{32}",job)
++ if o["phase"]=="native-room-compose":
++  from native_room_compose_worker import handle_ready
++  local_provider=json.loads((ROOT/"native-room-compose-provider.json").read_text())
++  print(json.dumps(handle_ready(conn,o,ROOT/"native-room-compose",local_provider)),flush=True);return
++ assert o["phase"] in ("retrieve","pair")

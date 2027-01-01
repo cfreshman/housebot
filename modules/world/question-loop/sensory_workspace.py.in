@@ -1,0 +1,907 @@
+"""Immutable sensory observations. Associations are separate assertions in the KB."""
+import argparse,datetime,hashlib,json,os,re,sqlite3,sys,time
+from pathlib import Path
+from contextlib import closing,contextmanager
+from question_evidence import canonical,digest,now,stamp
+HERE=Path(__file__).resolve().parent
+KB=HERE.parent/'knowledge-ledger-stage'
+if str(KB) not in sys.path:sys.path.append(str(KB))
+import knowledge_ledger as ledger
+CONFIG=Path('__HB_root_platform_slash_79f01eb0b9ccb8__/work/housebot-sensing/neutrino-decision-config.json')
+def config():return json.loads(CONFIG.read_bytes())
+def _id(x):
+    if not isinstance(x,str) or not re.fullmatch('[a-f0-9]{64}',x):raise ValueError('invalid reference')
+    return x
+def _sha(x):return digest(canonical(x).encode())
+def _folder(state):return Path(state)/'sensory-workspace'
+def _at(v):return time.time() if v is None else ledger.stamp(v)
+def _scope(sources,allowed):
+    if not isinstance(allowed,(list,set,tuple)) or any(s not in allowed for s in sources):
+        raise ValueError('source outside authorized scope')
+
+@contextmanager
+def connection(state,write=False):
+    root=_folder(state);path=root/'references.sqlite'
+    if write:root.mkdir(parents=True,exist_ok=True)
+    if not path.exists() and not write:raise ValueError('unknown sensory reference')
+    with closing(sqlite3.connect(path.resolve().as_uri()+('?mode=rwc' if write else '?mode=ro'),uri=True,timeout=5)) as c:
+        c.row_factory=sqlite3.Row
+        if write:
+            c.executescript("""
+              CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, doc TEXT NOT NULL, sha TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, doc TEXT NOT NULL, sha TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS aliases(alias TEXT PRIMARY KEY, artifact TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS transient(digest TEXT PRIMARY KEY, expires REAL NOT NULL, raw BLOB NOT NULL);
+            """)
+            c.execute('pragma secure_delete=on')
+            c.execute('begin immediate')
+            c.execute('delete from transient where expires<=?',(time.time(),))
+        else:c.execute('pragma query_only=on')
+        with c:yield c
+
+def _put(c,table,identity,document):
+    text=canonical(document)
+    c.execute('insert or ignore into '+table+' values(?,?,?)',(identity,text,digest(text.encode())))
+    return _get(c,table,identity)
+def _get(c,table,identity):
+    row=c.execute('select * from '+table+' where id=?',(_id(identity),)).fetchone()
+    if not row or digest(row['doc'].encode())!=row['sha']:raise ValueError('unknown or damaged sensory reference')
+    doc=json.loads(row['doc'])
+    if table=='artifacts' and doc.get('kind')=='sensor-status':
+        body=(doc.get('payload')or{}).get('measurements')
+        if isinstance(body,dict) and ('objectRegistry' in body or
+                isinstance(body.get('objects'),dict) and 'mappedCandidates' in body['objects']):
+            # All lookup paths, including aliases and decision references,
+            # recheck the immutable observation against its own state root.
+            main=next((r[2] for r in c.execute('PRAGMA database_list') if r[1]=='main'),None)
+            if not main:raise ValueError('world observation source unavailable')
+            library=str(HERE.parents[1]/'src'/'housebot'/'world')
+            if library not in sys.path:sys.path.append(library)
+            from object_epoch import check_world_reference
+            check_world_reference(Path(main).resolve().parent.parent,body)
+    return doc
+def alias(c,key,target):
+    c.execute('insert or ignore into aliases values(?,?)',(_id(key),_id(target)))
+def _allowed(doc,allowed_sources,asof=None,known_at=None):
+    from sensor_sources import acquisition
+    declared=acquisition(doc)
+    _scope(doc['sources'] if declared is None else declared,allowed_sources)
+    end=(doc.get('interval')or{}).get('endAt')or doc['observedAt']
+    if _at(end)>_at(asof) or _at(doc['recordedAt'])>_at(known_at):
+        raise ValueError('reference outside requested time bounds')
+
+def raw_asset(c,view):
+    if view.get('legacyArchiveInput'):return None
+    h=view.get('sha256')
+    row=c.execute('select raw from transient where digest=? and expires>?',(h,time.time())).fetchone()
+    if row:
+        b=row[0]
+        if digest(b)!=h:raise ValueError('retained media digest mismatch')
+        return b
+
+def keep(c,view,raw):
+    if view.get('legacyArchiveInput') or view.get('fromSampleArchive'):return
+    # Explicit on-demand image selections only. Never extend life on reuse.
+    if digest(raw)!=view['sha256']:raise ValueError('submitted image digest mismatch')
+    expires=stamp(view['observedAt'])+3600.
+    if expires>time.time():
+        c.execute('insert into transient values(?,?,?) on conflict(digest) do update set expires=max(expires,excluded.expires)',(view['sha256'],expires,raw))
+
+def descriptor(item):
+    from sensor_sources import acquisition,correct
+    return correct({k:v for k,v in item.items() if k!='payload'},acquisition(item))
+
+def _artifact(c,identity,allowed_sources,asof=None,known_at=None):
+    mapped=c.execute('select artifact from aliases where alias=?',(_id(identity),)).fetchone()
+    item=_get(c,'artifacts',mapped[0] if mapped else identity)
+    _allowed(item,allowed_sources,asof,known_at)
+    from image_evidence import project
+    return project(c,item)
+
+def add(c,request,kind,slot,payload,*,source=None,sources=None,observed_at=None,interval=None,parents=(),evidence=None,**fields):
+    ids=list(dict.fromkeys(sources if sources is not None else ([source] if source else request['sources'])))
+    desc=dict(schema=1,senseRequestId=request['senseRequestId'],kind=kind,source=source if source else (ids[0] if len(ids)==1 else None),
+        sources=ids,observedAt=observed_at or request['observedAt'],recordedAt=request['recordedAt'],
+        derivedFrom=list(dict.fromkeys(parents)),slot=slot,payload=payload,**fields)
+    if interval:desc['interval']=interval
+    aid=_sha({k:v for k,v in desc.items() if k!='recordedAt'})
+    desc['artifactId']=aid
+    if desc.get('geometryType'):desc['geometryId']=aid
+    if evidence:desc['evidenceIds']=list(dict.fromkeys(evidence))
+    else:desc['evidenceIds']=[ledger.digest(['sensory-artifact',aid,ledger.digest(desc)])]
+    item=_put(c,'artifacts',aid,desc)
+    request['artifactIds'].append(aid)
+    return item
+
+def envelope(tool,rid,sources,observed,recorded=None,interval=None):
+    return dict(schema=1,kind=tool,capability=tool,senseRequestId=_id(rid),status='ok',observedAt=observed,
+        recordedAt=recorded or now(),interval=interval,sources=list(dict.fromkeys(sources)),
+        observations=[],artifactIds=[],evidenceIds=[])
+
+def compact(item):
+    keys=('kind','artifactId','source','observedAt','geometryId','geometryType','label','basis','confidence',
+          'center','radius','bounds','coordinateFrame','parentSize','area','evidenceIds','status','slot','timelineSummary','camera')
+    current=descriptor(item)
+    return {'type':item['kind'],**{k:current[k]for k in keys if current.get(k)!=None}}
+
+def finish(c,request,summary):
+    request['summary']=summary
+    request['evidenceIds']=list(dict.fromkeys(request['evidenceIds']))
+    return _put(c,'requests',request['senseRequestId'],request)
+
+def read_item(state,artifact_id,*,allowed_sources,asof=None,known_at=None):
+    from legacy_reference import prior
+    old=prior(state,None,artifact_id,allowed_sources,asof,known_at)
+    if old:return old[1][0]
+    with connection(state) as c:return _artifact(c,artifact_id,allowed_sources,asof,known_at)
+
+def resolve_artifact(state,artifact_id,*,allowed_sources,asof=None,known_at=None):
+    item=read_item(state,artifact_id,allowed_sources=allowed_sources,asof=asof,known_at=known_at)
+    out=descriptor(item)
+    view=item['payload'].get('view')
+    raw=False
+    if view and item['payload'].get('legacyProjection'):
+        from legacy_reference import media
+        raw=media(item,allowed_sources) is not None
+        out.update(available=True,mediaAvailable=raw,availability='verified-archived-image' if raw else 'descriptor-only')
+        return out
+    if view and not view.get('legacyArchiveInput'):
+        with connection(state) as c:
+            raw=c.execute('select 1 from transient where digest=? and expires>?',(view['sha256'],time.time())).fetchone() is not None
+    restored=False
+    if item['kind']=='time-union':
+        from sensor_archive import retention
+        if time.time()>=stamp(item['interval']['startAt'])+retention(state,30.):
+            out.update(available=True,mediaAvailable=False,availability='descriptor-only')
+            return out
+    if view and not raw and not view.get('legacyArchiveInput'):
+        from verified_still import recover
+        with connection(state) as c:
+            restored=recover(state,c,item,allowed_sources) is not None
+    out.update(available=True,mediaAvailable=bool(raw or restored),availability='verified-archived-image' if restored else 'retained-image' if raw else 'descriptor-only')
+    if item['kind'] in ('video','audio'):
+        from media_reference import bind
+        try:
+            media=bind(state,[dict(artifactId=item['artifactId'],format='original')],allowed_sources=allowed_sources,asof=asof,known_at=known_at)
+            if media:
+                out['availability']=media[0].descriptor()['mediaEligibility']
+                if out['availability']!='expired':out['mediaAvailable']=None
+        except (ValueError,KeyError,TypeError,IndexError,OSError,sqlite3.Error):
+            out['availability']='descriptor-only'
+    return out
+
+def ensure_evidence(c,state,artifact_id,*,allowed_sources,asof=None,known_at=None):
+    item=read_item(state,artifact_id,allowed_sources=allowed_sources,asof=asof,known_at=known_at)
+    for eid in item['evidenceIds']:
+        existed=c.execute('select observed_at,recorded_at from evidence where id=?',(eid,)).fetchone()
+        if existed:
+            if existed[0]>_at(asof) or existed[1]>_at(known_at):raise ValueError('evidence outside requested time bounds')
+            return eid
+    original={k:v for k,v in item.items() if k!='evidenceIds'}
+    target=ledger.digest(['sensory-artifact',item['artifactId'],ledger.digest(original)])
+    if target not in item['evidenceIds']:raise ValueError('backing ledger evidence unavailable')
+    return ledger.evidence(c,'sensory-artifact',item['artifactId'],original,item['observedAt'],descriptor(item),item['recordedAt'])
+
+def sensor_view(view):
+    region=view.get('region')or{}
+    size=region.get('parentSize')or[view['width'],view['height']]
+    bounds=region.get('pixelBounds')or[0,0,*size]
+    return dict(parentSize=size,bounds=bounds,coordinateFrame='parent image pixels XYXY, right and bottom exclusive')
+
+def _request(c,rid,allowed_sources,asof=None,known_at=None):
+    result=_get(c,'requests',rid)
+    if result.get('kind') in ('sense_poses','sense_camera','sense_snapshot','sense_world'):
+        from sensor_sources import acquisition,correct
+        groups=[]
+        for key in result['artifactIds']:
+            item=_get(c,'artifacts',key)
+            names=acquisition(item)
+            if names is not None:groups.extend(names)
+        result=correct(result,list(dict.fromkeys(groups)))
+    _allowed(result,allowed_sources,asof,known_at)
+    return result
+
+def _new_evidence(db,state,items,allowed):
+    # All acquisitions and associations are separate. Never define an entity here.
+    with closing(sqlite3.connect(Path(db).resolve().as_uri()+'?mode=rw',uri=True,timeout=5)) as c:
+        c.row_factory=sqlite3.Row
+        with c:
+            for a in items:
+                eid=ensure_evidence(c,state,a['artifactId'],allowed_sources=allowed)
+                if eid not in a['evidenceIds']:raise ValueError('artifact evidence mismatch')
+
+def _selected(state,reference,allowed):
+    if not isinstance(reference,dict):raise ValueError('reference must be an object')
+    keys=[k for k in ('artifactId','geometryId','senseRequestId')if reference.get(k)]
+    if len(keys)!=1:raise ValueError('choose one sensory reference')
+    from legacy_reference import prior
+    old=prior(state,None,reference[keys[0]],allowed,group=keys[0]=='senseRequestId',required=keys[0]=='geometryId')
+    if old:
+        if keys[0]=='geometryId' and not old[1][0].get('geometryId'):raise ValueError('geometry required')
+        return old
+    with connection(state) as c:
+        if keys[0]=='senseRequestId':
+            req=_request(c,reference['senseRequestId'],allowed)
+            items=[_artifact(c,x,allowed)for x in req['artifactIds']]
+            return req,items
+        item=_artifact(c,reference[keys[0]],allowed)
+        if keys[0]=='geometryId' and not item.get('geometryId'):raise ValueError('geometry required')
+        return None,[item]
+
+def _load(c,item,allowed_sources=(),*,state=None):
+    view=item['payload'].get('view')
+    if not view:raise ValueError('reference has no still image')
+    if item['kind']=='time-union':
+        from sensor_archive import retention
+        _scope(item['sources'],allowed_sources)
+        if state is None or time.time()>=stamp(item['interval']['startAt'])+retention(state,30.):
+            raise ValueError('exact image unavailable or expired')
+    if item['payload'].get('legacyProjection'):
+        from legacy_reference import media
+        raw=media(item,allowed_sources)
+        view={**view,'legacyArchiveInput':item['artifactId']}
+    else:
+        raw=raw_asset(c,view)
+        if raw is None and state is not None:
+            from verified_still import recover
+            raw=recover(state,c,item,allowed_sources)
+            if raw is not None:view={**view,'fromSampleArchive':True}
+    if raw is None:raise ValueError('exact image unavailable or expired')
+    return view,raw
+
+def _derived(view,image,kind,parent_bounds=None,ids=None):
+    import io
+    size=sensor_view(view)['parentSize'];w,h=size
+    bb=parent_bounds or sensor_view(view)['bounds']
+    raw=io.BytesIO();image.convert('RGB').save(raw,format='JPEG',quality=95,subsampling=0)
+    data=raw.getvalue()
+    if image.size!=(bb[2]-bb[0],bb[3]-bb[1]):raise ValueError('derived raster mismatch')
+    region=dict(space='normalized-parent-image',parentSize=size,pixelBounds=bb,
+                normalized=[p/size[i%2]for i,p in enumerate(bb)],worldProjectionVerified=False)
+    out={k:v for k,v in view.items() if k not in ('archiveCallId','cropAppearance','frameSketch')}
+    out.update(sha256=digest(data),width=image.width,height=image.height,
+         parentSha256=view.get('parentSha256')or view['sha256'],region=region,
+         frameVersion=view['frameVersion']+':'+kind+':'+digest(data),
+         derivation={'format':kind,'fromImageSha256':view['sha256'],'artifactIds':ids or []})
+    return out,data
+
+def _render(c,items,style,allowed_sources=(),*,state=None):
+    import io
+    from PIL import Image,ImageDraw
+    view,raw=_load(c,items[0],allowed_sources,state=state)
+    if style=='original':return view,raw
+    size=sensor_view(view)['parentSize'];window=sensor_view(view)['bounds']
+    l,t,r,b=window
+    image=Image.open(io.BytesIO(raw)).convert('RGB')
+    if image.size!=(r-l,b-t):raise ValueError('retained dimensions mismatch')
+    ids=[x['artifactId']for x in items]
+    if style=='crop':
+        bb=items[0]['bounds']
+        if not (l<=bb[0]<bb[2]<=r and t<=bb[1]<bb[3]<=b):raise ValueError('crop outside retained input')
+        if bb==window:return view,raw
+        image=image.crop((bb[0]-l,bb[1]-t,bb[2]-l,bb[3]-t))
+        return _derived(view,image,'crop',bb,ids)
+    if style!='overlay':raise ValueError('unsupported image reference format')
+    from mask_geometry import overlay_mask,decode_mask
+    count=0
+    for a in items:
+        payload=a['payload']
+        if payload.get('view',{}).get('sha256')!=view['sha256']:raise ValueError('different source rasters')
+        if 'mask' in payload:
+            bitmap=decode_mask(payload['mask'])
+            if payload['measurement']['maskSha256']!=payload['mask']['sha256']:raise ValueError('mask mismatch')
+            image=overlay_mask(image,bitmap,parent_size=size,crop_bounds=window)
+        elif a.get('geometryType')=='box2d':
+            x,y,u,v=a['bounds']
+            ImageDraw.Draw(image).rectangle((x-l,y-t,u-l-1,v-t-1),outline=(0,210,230),width=2)
+        else:continue
+        count+=1
+        x,y=a['center']
+        draw=ImageDraw.Draw(image)
+        draw.text((min(max(x-l,0),max(0,image.width-12)),min(max(y-t,0),max(0,image.height-13))),str(count),fill='white',stroke_width=2,stroke_fill='black')
+    if not count:raise ValueError('no image geometry for overlay')
+    return _derived(view,image,'overlay',ids=ids)
+
+def _presentation(request,items):
+    # Default to the type the user actually selected. A timing, text or audio
+    # result is not a photograph even when connected to a visual observation.
+    kinds={i['kind'] for i in items}
+    if kinds.intersection(('audio','video')):return 'structured'
+    if 'mask' in kinds:return 'overlay'
+    if request is None and kinds=={'box'}:return 'overlay'
+    if kinds.intersection(('image','graph','time-union')):return 'original'
+    if any(i.get('geometryType') in ('point3d','bounds3d','sphere3d','camera3d','ray3d','cone3d','polygon3d','mesh3d') for i in items):
+        return 'map'
+    return 'structured'
+
+
+def resolve_inputs(state,references,*,allowed_sources):
+    if not isinstance(references,list)or not references:raise ValueError('references required')
+    views=[];sources=[];ids=[];notes=[];changed=False
+    resolved=[]
+    for ref in references:
+        req,items=_selected(state,ref,allowed_sources)
+        if not items:raise ValueError('empty sensory request')
+        style=ref.get('format')
+        region=ref.get('region')
+        if 'region' in ref:
+            if (region is None or not ref.get('artifactId') or req is not None or len(items)!=1
+                or items[0]['kind']!='image' or style not in (None,'crop')):
+                raise ValueError('reference region needs one original image artifact')
+            style='crop'
+        if style is None:style=_presentation(req,items)
+        resolved.append((req,items,style,region))
+    together=all(style=='map' for _,_,style,_ in resolved)
+    combined=[]
+    for req,items,style,region in resolved:
+        if style not in ('original','overlay','crop','structured','map'):raise ValueError('invalid reference format')
+        for obj in items:
+            sources.extend(descriptor(obj)['sources']);ids.append(obj['artifactId'])
+        if region is not None:
+            item=items[0]
+            with connection(state) as c:
+                original,raw=_load(c,item,allowed_sources,state=state)
+            if original.get('derivation',{}).get('format') in ('overlay','map') or original.get('annotated'):
+                raise ValueError('original source image required')
+            view,data=_nested_crop(original,raw,region)
+            view['derivation']['artifactIds']=[item['artifactId']]
+            views.append((view,data));changed=True
+            notes.append(dict(format=style,imageIndex=len(views)-1,source=view['source'],observedAt=view['observedAt'],
+                              pixelBounds=sensor_view(view)['bounds'],regions=[dict(index=1,**compact(item))],graphs=[]))
+            continue
+        if style=='map' and together:
+            combined.extend(items)
+            continue
+        if style=='structured':
+            notes.append({'format':style,'observations':[structured_item(a)for a in items
+                          if a['kind']!='image' or not any(v['kind']=='video' for v in items)]})
+            continue
+        if style=='map':
+            from sensory_map import map_view
+            v,b,summary=map_view(state,items)
+            views.append((v,b));notes.append(summary);changed=True
+            continue
+        groups={}
+        for item in items:
+            one=item['payload'].get('view')
+            if not one:continue
+            if style=='overlay' and item.get('geometryType') not in ('mask2d','box2d'):continue
+            if style=='crop' and req and item['kind']=='image' and any(a.get('geometryType') in ('mask2d','box2d')for a in items):continue
+            key=(one['source'],one['observedAt'],one['sha256'],item['artifactId'] if style=='crop' else None)
+            groups.setdefault(key,[]).append(item)
+        if not groups:raise ValueError('requested image not available for this artifact')
+        with connection(state) as c:
+            for series in groups.values():
+                v,b=_render(c,series,style,allowed_sources,state=state)
+                views.append((v,b));changed|=style!='original' or bool(v.get('derived'))
+                notes.append(dict(format=style,imageIndex=len(views)-1,source=v['source'],observedAt=v['observedAt'],
+                    pixelBounds=sensor_view(v)['bounds'],regions=[dict(index=i+1,**compact(a))for i,a in enumerate(series)],graphs=[a['payload']['graph'] for a in series if a['kind']=='graph']))
+    if combined:
+        from sensory_map import map_view
+        v,b,summary=map_view(state,combined)
+        views.append((v,b));notes.append(summary);changed=True
+    summary='Recorded inputs. Labels are proposals. Overlay outlines, tints and numbers are annotations. '+canonical(notes)
+    return dict(views=views,summary=summary,sources=list(dict.fromkeys(sources)),
+                artifactIds=list(dict.fromkeys(ids)),derived=changed)
+
+def image_artifact(c,req,view,slot,*,evidence=None,parents=()):
+    attrs=sensor_view(view)
+    return add(c,req,'image',slot,dict(view=view),observed_at=view['observedAt'],source=view['source'],
+        sampleSha256=view['sha256'],parentSha256=view.get('parentSha256') or view['sha256'],
+        parents=parents,evidence=evidence,**attrs)
+
+def segment_request(state,db,args,allowed):
+    from question_evidence import read_frame
+    from ask_decision_adapter import image_region
+    from mask_geometry import measure_mask,encode_mask
+    from segment_inference import segment,MODEL_SHA256,MODEL_ID,MODEL_REVISION
+    if set(args)-{'operation','source','region','senseRequestId','artifactId','geometryId','method'}:raise ValueError('invalid segmentation request')
+    method=args.get('method','instances')
+    if method=='box-regions':
+        from box_regions import measured
+        return measured(state,db,args,allowed)
+    if method not in ('instances','libreyolo-instances'):raise ValueError('invalid segmentation method')
+    parents=[]
+    if args.get('source'):
+        if any(args.get(f)for f in ('artifactId','geometryId','senseRequestId')):raise ValueError('choose one image')
+        _scope([args['source']],allowed)
+        original,data=read_frame(args['source'],state)
+        from spatial_ray_search import retain_exact_frame_witness
+        bound=retain_exact_frame_witness(state,original,data)
+        view,raw=image_region(bound,data,args.get('region'),measure=False)
+    else:
+        req,items=_selected(state,args,allowed)
+        if req:items=[a for a in items if a['kind']=='image']
+        if len(items)!=1:raise ValueError('select one exact image artifact')
+        parent=items[0];parents=[parent['artifactId']]
+        with connection(state) as c:view,raw=_load(c,parent,allowed,state=state)
+        if view.get('derivation',{}).get('format') in ('overlay','map'):raise ValueError('original source image required')
+        if args.get('region') is not None:
+            view,raw=_nested_crop(view,raw,args['region'])
+    if method=='libreyolo-instances':
+        from segment_inference_libre import request,instances,MODEL_ID as libre_id,MODEL_SHA256 as libre_sha
+        response=request(view,raw,state=state)
+        result=store_segments(state,db,view,raw,instances(response),dict(model=libre_id,revision='libreyolo-1.10.0',sha256=libre_sha,backend=response['backend']),allowed,parents)
+        result['inferenceMs']=response['elapsedMs'];result['roundtripMs']=response['roundtripMs']
+        return result
+    return store_segments(state,db,view,raw,segment(raw,state=state),dict(model=MODEL_ID,revision=MODEL_REVISION,sha256=MODEL_SHA256),allowed,parents)
+
+def _nested_crop(view,raw,region):
+    import io,math
+    from PIL import Image
+    if not isinstance(region,list) or len(region)!=4 or not all(type(x) in (int,float) and 0<=x<=1 for x in region):
+        raise ValueError('normalized crop required')
+    size=sensor_view(view)['parentSize']
+    x,y,u,v=[op(size[i%2]*value)for i,(op,value)in enumerate(zip([math.floor]*2+[math.ceil]*2,region))]
+    l,t,r,b=sensor_view(view)['bounds']
+    if not(l<=x<u<=r and t<=y<v<=b) or region[0]>=region[2] or region[1]>=region[3]:
+        raise ValueError('crop outside retained raster')
+    return _derived(view,Image.open(io.BytesIO(raw)).crop((x-l,y-t,u-l,v-t)),'crop',[x,y,u,v])
+
+def store_segments(state,db,view,raw,instances,model,allowed,parents=()):
+    from mask_geometry import measure_mask,encode_mask
+    _scope([view['source']],allowed)
+    info=sensor_view(view)
+    if digest(raw)!=view['sha256']:raise ValueError('image digest mismatch')
+    segments=[]
+    for row in instances:
+        bitmap=row['mask']
+        measure=measure_mask(bitmap,parent_size=info['parentSize'],crop_bounds=info['bounds'])
+        encoded=encode_mask(bitmap)
+        if encoded['sha256']!=measure['maskSha256']:raise ValueError('invalid mask')
+        segments.append((row.get('label') or 'unknown',row.get('confidence'),measure,encoded))
+    rid=_sha(['segmentation-v1',model,view['source'],view['observedAt'],view['sha256'],info,parents,
+              [[label,score,m['maskSha256']]for label,score,m,_ in segments]])
+    req=envelope('sense_segment',rid,[view['source']],view['observedAt'])
+    req['model']=model
+    req['coordinateFrame']='parent image pixels from top left, exclusive right and bottom bounds'
+    req['parentSize']=info['parentSize'];req['cropBounds']=info['bounds']
+    req['radiusBasis']='Mean distance from area centroid to boundary, weighted by edge length. Center is an interior pixel.'
+    req['imageSha256']=view['sha256']
+    req['parentSha256']=view.get('parentSha256')or view['sha256']
+    req['mediaExpiresAt']=ledger.iso(stamp(view['observedAt'])+3600)
+    with connection(state,True) as c:
+        keep(c,view,raw)
+        image=image_artifact(c,req,view,0,parents=parents)
+        req['imageArtifactId']=image['artifactId']
+        items=[image]
+        for n,(label,score,m,encoded) in enumerate(segments):
+            attrs={k:m[k]for k in ('center','centroid','radius','bounds','area','coordinateFrame','parentSize')}
+            obj=add(c,req,'mask',n+1,dict(view=view,measurement=m,mask=encoded,model=model),
+                 parents=[image['artifactId']],source=view['source'],label=label,confidence=score,
+                 basis=('Unlabeled color grouping inside the selected Box. May include background.' if model.get('method')=='box-color-regions-v1' else 'proposed instance label'),geometryType='mask2d',maskSha256=m['maskSha256'],**attrs)
+            items.append(obj);req['observations'].append(compact(obj))
+        req['evidenceIds']=[obj['evidenceIds'][0]for obj in items]
+        result=finish(c,req,str(len(segments))+' proposed regions on one source image. No entity or depth assigned.')
+    _new_evidence(db,state,items,allowed)
+    # Same-raster comparisons are a read-time view. Keep the original mask,
+    # confidence, IDs and authoring evidence unchanged.
+    try:
+        from region_agreement import present
+        view=present(result,items)
+        from earlier_regions import add as compare_previous
+        return compare_previous(state,view,items,allowed)
+    except ImportError:return result
+
+def register_tool(state,db_path,tool,result,*,allowed_sources,inputs=None):
+    """Index only signed-off results of actual tools. Never assign identity or sound origin."""
+    from localization_quality import prediction
+    from decision_views import selected_view
+    inputs=inputs or {}
+    parents=inputs.get('artifactIds',[])
+    frame=result.get('frame')or{}
+    ids=result.get('evidenceIds')or{}
+    eid=result.get('evidenceId')
+    docs=[];kbids=[];anchors=[]
+    if tool=='ask_decision' and ids and db_path and result.get('persisted'):
+        with closing(ledger.ro(Path(db_path))) as db:
+            for name,key in ids.items():
+                rec=db.execute('select receipt from decision_evidence where id=?',(_id(key),)).fetchone()
+                if not rec:raise ValueError('native receipt missing')
+                r=json.loads(rec[0]);ledger.verify_native(r,key)
+                if r['question']['id']!=name:raise ValueError('question ID mismatch')
+                link=ledger.digest(['decision_evidence',key,ledger.digest(r)])
+                docs.append((key,r,link));kbids.append(link);anchors.append(r['receivedAt'])
+        rid=docs[0][0] if len(docs)==1 else _sha(['decision-batch',list(ids.values())])
+    elif eid:
+        rid=_id(eid);kbids=[eid]
+        with closing(ledger.ro(Path(db_path))) as db:
+            row=db.execute('select recorded_at from evidence where id=?',(eid,)).fetchone()
+            if row:anchors.append(ledger.iso(row[0]))
+    else:
+        rid=_sha([tool,frame.get('sha256'),parents,result.get('answers'),frame.get('observedAt')])
+    visual=frame.get('views') or ([frame] if frame.get('width') and frame.get('height') else [])
+    audio=frame.get('audioCoverage') or {}
+    sources=list(dict.fromkeys([v['source']for v in visual if v.get('source')!='station-map' and (v.get('derivation') or {}).get('format')!='graph']+
+         ([audio['source']]if audio.get('sampleCount') else [])+list(inputs.get('sources')or [])))
+    _scope(sources,allowed_sources)
+    times=[v['observedAt'] for v in visual]
+    if audio.get('sampleCount'):times.extend([audio['actualStartAt'],audio['actualEndAt']])
+    obs=max(times,key=stamp) if times else frame.get('observedAt') or now()
+    interval=dict(startAt=min(times,key=stamp),endAt=obs) if len(times)>1 else None
+    req=envelope(tool,rid,sources,obs,max(anchors,key=stamp) if anchors else None,interval)
+    req['evidenceIds']=kbids
+    if inputs.get('kind')=='historical-clip' and inputs.get('retainMedia') is False:
+        # A reinterpretation refers to the source clip, without a new retention window.
+        visual=[];audio={};inputs={}
+    provided={v['sha256']:b for v,b in inputs.get('views',[]) if isinstance(b,bytes)}
+    if inputs.get('references') and visual:
+        try:
+            for v,b in resolve_inputs(state,inputs['references'],allowed_sources=allowed_sources)['views']:
+                provided[v['sha256']]=b
+        except (ValueError,OSError):pass
+    with connection(state,True) as c:
+        from image_evidence import target_links
+        image_edges=target_links(visual,docs) if docs else [kbids]*len(visual)
+        lookup={};all_views=[]
+        for i,v in enumerate(visual):
+            if not v.get('width') or not v.get('height'):continue
+            if v['source']=='station-map' or (v.get('derivation') or {}).get('format')in ('graph','time-union'):continue
+            if v.get('sha256')in provided:keep(c,v,provided[v['sha256']])
+            item=image_artifact(c,req,v,i,evidence=image_edges[i],parents=parents)
+            lookup[(v['source'],v['observedAt'],v['sha256'])]=item['artifactId']
+            all_views.append(item['artifactId'])
+            if len(visual)<=1 or not frame.get('requestedRange'):req['observations'].append(compact(item))
+        if frame.get('requestedRange'):
+            for name in dict.fromkeys(v['source']for v in visual):
+                chosen=[v for v in visual if v['source']==name]
+                t=sorted([v['observedAt'] for v in chosen],key=stamp)
+                video=add(c,req,'video','video:'+name,dict(samples=[v['observedAt'] for v in chosen]),
+                        source=name,parents=[lookup[(v['source'],v['observedAt'],v['sha256'])]for v in chosen],
+                        observed_at=t[-1],interval=dict(startAt=t[0],endAt=t[-1]),evidence=kbids,label='Sampled camera sequence',frameCount=len(chosen))
+                req['observations'].append(compact(video))
+        if audio.get('sampleCount'):
+            pcm=add(c,req,'audio','audio',dict(coverage=audio),parents=parents,source=audio['source'],
+                     observed_at=audio['actualEndAt'],interval=dict(startAt=audio['actualStartAt'],endAt=audio['actualEndAt']),
+                     evidence=kbids,sampleRate=audio['sampleRate'],sampleCount=audio['sampleCount'],
+                     sampleSha256=audio['sha256'],basis='Microphone capture only. Physical sound origin unknown.')
+            req['observations'].append(compact(pcm))
+
+        for key,r,link in docs:
+            a=r['answer'];f=r['frame'];kind=a['type']
+            payload={'decisionEvidenceId':key,'answer':a}
+            fields=dict(label=r['question']['subject'],basis='Model hypothesis',observed_at=r['observedAt'])
+            listed=f.get('views') or [f]
+            related=[lookup[(x['source'],x['observedAt'],x['sha256'])]for x in listed
+                if (x.get('source'),x.get('observedAt'),x.get('sha256'))in lookup]
+            if kind=='box':
+                v=selected_view(r,None);info=prediction(r)
+                if v and info:
+                    payload['view']=v
+                    fields.update(geometryType='box2d',source=v['source'],confidence=a.get('confidence'),
+                                   center=info['predictedCenterXYpx'],bounds=info['parentPixelBounds'],
+                                   coordinateFrame='parent image pixels XYXY, exclusive right and bottom',
+                                   parentSize=sensor_view(v)['parentSize'])
+            elif kind=='temporal_grounding':
+                fields.update(geometryType='time-range',interval={'startAt':a['estimatedReceiverRange'][0],'endAt':a['estimatedReceiverRange'][1]} if a.get('estimatedReceiverRange') else interval)
+            item=add(c,req,kind,r['question']['id'],payload,parents=related or parents,evidence=[link],**fields)
+            req['observations'].append(compact(item))
+            for ref in (key,link):alias(c,ref,item['artifactId'])
+        if not docs:
+            text=result.get('description')
+            answer=result.get('answers')
+            if text or answer:
+                item=add(c,req,'description' if text else 'judgment','answer',dict(text=text,answers=answer),
+                    evidence=kbids,parents=req['artifactIds'][:] or parents,interval=interval,basis='Model hypothesis')
+                req['observations'].append(compact(item));alias(c,rid,item['artifactId'])
+        grouped=finish(c,req,'Original sensor evidence grouped by request. Identity and any physical origin inferred later are separate assertions.')
+        answer={**grouped,'observations':req['observations']}
+        if docs:
+            # Derived follow-ups belong to the answer. The original request
+            # stays immutable and no segmenter is called by this suggestion.
+            try:
+                import instance_options as options
+                multi=[(key,r)for key,r,_ in docs if options.is_multiple(r)]
+                if multi:
+                    rows=[_artifact(c,key,allowed_sources)for key in req['artifactIds']]
+                    choices={v['payload'].get('decisionEvidenceId'):v for v in rows if v['kind']=='choice'}
+                    checks=options.group(options.match(key,record,choices[key],rows) for key,record in multi if key in choices)
+                    if checks:answer['instanceOptions']=checks
+            except (OSError,ValueError,ImportError,KeyError,TypeError,IndexError,sqlite3.Error):
+                pass
+        return answer
+
+def structured_item(a):
+    out=compact(a)
+    for k in ('origin','direction','interval','frameCount','sampleRate','sampleCount','mapTransformSha256','units','centroid'):
+        if k in a:out[k]=a[k]
+    payload=a['payload']
+    if a['kind']=='appearance-followup':out['revisit']=a['revisit']
+    if a['kind']=='appearance-match':out['visualMatch']=a['visualMatch']
+    if a['kind']=='regional-appearance':out['regionalChange']=a['regionalChange']
+    if a['kind']=='frame-step':out['frameTiming']=a['frameTiming']
+    if a['kind']=='marker-pictures':out['markerPictures']=a['markerPictures']
+    if a['kind']=='region-pose-support':out['bodyOverlap']=a['bodyOverlap']
+    if a['kind']=='visual-transition':out['visualTransition']=a['visualTransition']
+    if a['kind']=='later-appearance':out['laterAppearance']=a['laterAppearance']
+    if a['kind']=='sound-change':out['acousticChange']=a['acousticChange']
+    if a['kind']=='appearance-change':out['appearance']=a['appearance']
+    if a['kind']=='timeline':
+        # Full per-frame receipts remain pageable through sense_reference.
+        data=payload['timeline']['data']
+        out.update(pairs=data['pairs'],breaks=data['summary'])
+        if payload['timeline']['mode']=='cross-view-geometry':
+            if data.get('displacements'):out['displacements']=data['displacements']
+            out['pairedFrames']=[{k:x[k]for k in ('source','observedAt','imageIds','units','mapTransformSha256')}for x in data['frames']]
+        if 'microphone' in data:out['microphone']=data['microphone']
+    if a['kind']=='time-union':out['timeUnion']=a['timeUnion']
+    if a['kind']=='graph':out['graph']=payload.get('graph')
+    if a['kind']=='description' and payload.get('text'):out['description']=payload['text']
+    if a['kind']=='mask':
+        shape=payload['measurement']['shape']
+        out.update(radiusBasis=shape['radiusBasis'],touchesCrop=shape['touchesCrop'])
+    if a['kind']=='audio':
+        out['basis']='Physical microphone samples only. The emitter is unknown.'
+    if a['kind']=='video':
+        out['sampleTimes']=payload.get('samples')
+        if payload.get('phases'):out.update(phases=payload['phases'],changeArtifactId=payload['changeArtifactId'])
+    if a['kind']=='comparison' and payload.get('predictedBoxes'):out['comparison']=payload['predictedBoxes']
+    if 'answer'in payload:out['answer']=payload['answer']
+    if 'answers'in payload and payload['answers']:out['answers']=payload['answers']
+    if 'measurements'in payload:
+        value=payload['measurements']
+        for field in ('asOf','observations','source','position','status','registrationStatus','motion','currentPose','note','countNote','currentObservedTrackCount'):
+            if field in value:out[field]=value[field]
+    return out
+
+
+def recorded_answer(item):
+    """Return a typed, already-authorized judgment beside its exact artifact.
+
+    The original choice vocabulary, Box coordinates, correlation ID and model
+    scores are preserved. No state, media payload or provider text is copied.
+    """
+    view=compact(item)
+    payload=item.get('payload') or {}
+    if item.get('kind')not in ('choice','box','noul','score','temporal_grounding'):return view
+    answer=payload.get('answer');decision=payload.get('decisionEvidenceId')
+    if not isinstance(answer,dict) or answer.get('type')!=item['kind']:return view
+    if not isinstance(decision,str)or not re.fullmatch('[0-9a-f]{64}',decision):return view
+    return {**view,'decisionEvidenceId':decision,'answer':answer}
+
+
+def judgment_preview(request,records,offset,limit,explicit_limit):
+    """Show what the request answered even when frame children fill its first page.
+
+    Keep the public artifact order, interval, and pagination stable. The caller
+    already resolved every record with this request's grant and time scope.
+    """
+    if request.get('kind')!='ask_decision' or offset!=0 or len(records)<=limit:return None
+    typed=[]
+    for slot,item in enumerate(records):
+        if item.get('senseRequestId')!=request['senseRequestId']:return None
+        entry=recorded_answer(item)
+        if 'answer' not in entry:continue
+        typed.append((slot,entry))
+    other=[(slot,entry) for slot,entry in typed if slot>=limit]
+    if not other:return None
+    summary=dict(measurementCount=len(typed),onLaterPages=len(other),
+        firstLaterIndex=other[0][0],sources=request['sources'],
+        lookup=dict(tool='get_knowledge',args=dict(kind='decision',senseRequestId=request['senseRequestId'])),
+        reading=dict(tool='sense_reference',args=dict(senseRequestId=request['senseRequestId'],offset=other[0][0],limit=limit)),
+        note='Answers and frame records share a request. A predicted interval does not establish occurrence. A rectangle does not establish presence. The same samples do not provide independent confirmation.')
+    if not explicit_limit:
+        summary['laterJudgments']=[dict(artifactIndex=index,artifactId=obj['artifactId'],
+          decisionEvidenceId=obj['decisionEvidenceId'],questionId=obj.get('slot'),subject=obj.get('label'),
+          observedAt=obj.get('observedAt'),answer=obj['answer']) for index,obj in other]
+    return summary
+
+def reference(state,db,args,allowed):
+    """Resolve a request versus an artifact by exact identity, without changing acquisition.
+
+    The named namespace wins if it exists (even if access is now unavailable).
+    A geometry request remains strict. Never infer a member of a multi-item
+    request or fall back to an unrelated view.
+    """
+    requested=[k for k in ('entityId','artifactId','geometryId','senseRequestId') if args.get(k)]
+    if len(requested)==1 and requested[0] in ('senseRequestId','artifactId'):
+        name=requested[0]
+        key=_id(args[name])
+        path=Path(state)/'sensory-workspace'/'references.sqlite'
+        if path.exists():
+            with connection(state) as c:
+                c.execute('begin')
+                group=c.execute('SELECT 1 FROM requests WHERE id=?',(key,)).fetchone()
+                member=c.execute('SELECT 1 FROM artifacts WHERE id=? UNION ALL SELECT 1 FROM aliases WHERE alias=? LIMIT 1',(key,key)).fetchone()
+            actual='senseRequestId' if group and not member else 'artifactId' if member and not group else name
+            if actual!=name:
+                corrected=dict(args)
+                corrected[actual]=corrected.pop(name)
+                result=_reference(state,db,corrected,allowed)
+                return {**result,'resolvedSelector':{actual:key},'selectorNote':'The exact ID was issued as '+actual+'. The complete matching record is read under the original scope and time bounds.'}
+    return _reference(state,db,args,allowed)
+
+def _reference(state,db,args,allowed):
+    at=args.get('asof');known=args.get('knownAt')
+    offset=args.get('offset',0);limit=args.get('limit',20)
+    if type(limit)is not int or limit<=0 or type(offset)is not int or offset<0:raise ValueError('invalid page')
+    if sum(bool(args.get(k))for k in ('entityId','artifactId','geometryId','senseRequestId'))!=1:
+        raise ValueError('select one reference')
+    if args.get('entityId'):
+        from claim_artifacts import page
+        with closing(ledger.ro(Path(db))) as c:
+            c.execute('begin')
+            from companion_measurement import extend_links
+            result=page(c,dict(entityId=args['entityId'],knownAt=known or now(),offset=offset),at or now(),limit)
+            from cited_regions import enrich
+            # Keep the time cutoffs. Release the read transaction before
+            # resolving native decisions on the separate measurement store.
+            c.rollback()
+            view=enrich(extend_links(result,c,state,allowed),c,state,args['entityId'],allowed,limit)
+            try:
+                from cited_inputs import enrich as attach_inputs
+                return attach_inputs(view,c,state,args['entityId'],allowed,limit)
+            except (ImportError,ValueError,TypeError,KeyError,IndexError,AttributeError,OSError,sqlite3.Error):
+                return {**view,'citedInputsStatus':'unavailable'}
+    if args.get('senseRequestId'):
+        from legacy_reference import prior
+        old=prior(state,db,args['senseRequestId'],allowed,at,known,group=True)
+        if old:
+            req,records=old
+            if req is None:
+                args={**args,'artifactId':records[0]['artifactId']}
+        else:
+            with connection(state) as c:
+                req=_request(c,args['senseRequestId'],allowed,at,known)
+                records=[_artifact(c,key,allowed,at,known)for key in req['artifactIds']]
+        if req is not None:
+            project=recorded_answer if req.get('kind')=='ask_decision' else compact
+            result={**req,'observations':[project(a) for a in records[offset:offset+limit]],'totalArtifacts':len(records)}
+            if req.get('kind') in ('ask_decision','sense_segment') and not at and not known:
+                try:
+                    from recorded_bearing import group
+                    optical=group(state,records[offset:offset+limit],allowed)
+                    if optical:result['objectBearings']=optical
+                except (OSError,ValueError,ImportError,KeyError,TypeError,IndexError,sqlite3.Error):
+                    pass
+            if req.get('kind')=='ask_decision' and not at and not known:
+                try:
+                    from instance_options import from_group
+                    inputs=[i for i in records if i['kind']=='image']
+                    on_page=[i for i in records[offset:offset+limit] if i['kind']=='choice']
+                    options=from_group(inputs+on_page,config)
+                    if options:result['instanceOptions']=options
+                except (OSError,ValueError,ImportError,KeyError,TypeError,IndexError,sqlite3.Error):
+                    pass
+            if any('answer'in x for x in result['observations']):
+                result['answerScope']='Original model judgments on this request. Use decisionEvidenceId for spatial operations. Use a full decision lookup for instructions or criteria when needed. This lookup adds no new observation.'
+            if offset+limit<len(records):
+                result['nextOffset']=offset+limit
+                preview=judgment_preview(req,records,offset,limit,'limit'in args)
+                if preview:result={'judgmentSummary':preview,**result}
+            if req.get('kind')=='sense_segment':
+                from region_agreement import present
+                selected={v['artifactId']for v in records[offset:offset+limit]}
+                view=present(result,records,selected)
+                from earlier_regions import add as compare_previous
+                return compare_previous(state,view,records,allowed,at,known,selected)
+            if req.get('kind')=='sense_timeline':
+                from timeline_access import present
+                return present(result,records[offset:offset+limit])
+            return result
+    target=args.get('artifactId') or args.get('geometryId')
+    info=resolve_artifact(state,target,allowed_sources=allowed,asof=at,known_at=known)
+    if args.get('geometryId') and not info.get('geometryId'):raise ValueError('geometry required')
+    if info['kind']in ('choice','box'):
+        from companion_measurement import lookup
+        measured=lookup(state,info['artifactId'],allowed,at,known)
+        if measured:info['pairedMeasurement']=measured
+    if info['kind']=='appearance-match':
+        item=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        raw=item['payload']['profile']
+        info['comparison']={k:v for k,v in raw.items() if k!='targetPoints'}
+        points=raw['targetPoints']
+        info['comparison'].update(matchedPoints=points[offset:offset+limit],total=len(points))
+        if offset+limit<len(points):info['comparison']['nextOffset']=offset+limit
+    if info['kind']=='time-union':
+        import time_union
+        item=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        info['members']=time_union.member_page(state,item,offset,limit,allowed,at,known)
+    if info['kind']=='frame-step':
+        item=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        rows=item['payload']['records']
+        info['frames']={'samples':rows[offset:offset+limit],'total':len(rows)}
+        if offset+limit<len(rows):info['frames']['nextOffset']=offset+limit
+    if info['kind']=='regional-appearance':
+        item=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        data=item['payload']['details'];vals=data['observations']
+        info['regionalEvidence']={'area':item['payload']['area'],'observations':vals[offset:offset+limit],'total':len(vals)}
+        if offset+limit<len(vals):info['regionalEvidence']['nextOffset']=offset+limit
+    if info['kind']=='region-pose-support':
+        item=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        corr=item['payload']['correspondence']
+        rows=corr['records'];jumps=corr['endpointDifferences']
+        info['poseEvidence']={'phaseSupport':corr['phaseSupport'],'comparisonBasis':corr['basis'],
+            'records':rows[offset:offset+limit],'endpointDifferences':jumps[offset:offset+limit],
+            'totalRecords':len(rows),'totalDifferences':len(jumps)}
+        if offset+limit<max(len(rows),len(jumps)):info['poseEvidence']['nextOffset']=offset+limit
+    if info['kind']=='visual-transition':
+        item=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        raw=item['payload']['observation']
+        info['sampleEvidence']={'grid':raw['gridSize'],'samplesByPeriod':raw['samplesByPeriod'],
+                                'measurements':raw['samples'][offset:offset+limit],'total':len(raw['samples'])}
+        if offset+limit<len(raw['samples']):info['sampleEvidence']['nextOffset']=offset+limit
+    if info['kind']=='appearance-change':
+        obj=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        evidence=obj['payload']['change']
+        info['change']={k:v for k,v in evidence.items() if k!='regions'}
+        info['change']['regions']=[dict(regionIndex=i,**v)for i,v in enumerate(evidence['regions'][offset:offset+limit],offset)]
+        if offset+limit<len(evidence['regions']):info['change']['nextOffset']=offset+limit
+    if info['kind']=='timeline':
+        item=read_item(state,info['artifactId'],allowed_sources=allowed,asof=at,known_at=known)
+        data=item['payload']['timeline']['data']
+        rows=data.get('frames',data.get('measurements',[]))
+        info['timeline']={'counts':data['summary'],'microphone':data.get('microphone'),
+                          'observations':rows[offset:offset+limit],'totalObservations':len(rows),
+                          'pairs':data['pairs'][offset:offset+limit],'totalPairs':len(data['pairs'])}
+        if 'displacements'in data:
+            info['timeline'].update(displacements=data['displacements'][offset:offset+limit],totalDisplacements=len(data['displacements']))
+        if 'deliverySteps'in data:
+            info['timeline'].update(deliverySteps=data['deliverySteps'][offset:offset+limit],totalSteps=len(data['deliverySteps']))
+        if offset+limit<max(len(rows),len(data['pairs'])):info['timeline']['nextOffset']=offset+limit
+    try:
+        from claim_artifacts import page
+        with closing(ledger.ro(Path(db))) as c:
+            c.execute('begin')
+            links=page(c,dict(artifactId=info['artifactId'],knownAt=known or now(),offset=offset),at or now(),limit)
+    except ImportError:links=None
+    answer=dict(status='ok',artifact=info,associations=links,senseRequestId=info['senseRequestId'],sources=info['sources'],
+                artifactIds=[info['artifactId']],observations=[compact(info)],evidenceIds=info['evidenceIds'])
+    if info['kind']=='mask':
+        answer['otherRegions']={'tool':'sense_reference','args':{'senseRequestId':info['senseRequestId']},
+            'meaning':'Review the other proposed regions and shared pixels on this exact exposure before counting instances.'}
+    if info['kind']=='timeline':
+        from timeline_access import present
+        return present(answer,[item],offset,limit)
+    return answer
+
+def main():
+    sys.stdout.reconfigure(encoding='utf8')
+    p=argparse.ArgumentParser()
+    p.add_argument('--state',type=Path,required=True);p.add_argument('--db',type=Path,required=True)
+    p.add_argument('--args',required=True);p.add_argument('--allowed-sources',required=True)
+    a=p.parse_args();args=json.load(sys.stdin) if a.args=='-' else json.loads(a.args);allowed=json.loads(a.allowed_sources)
+    if not isinstance(allowed,list) or not all(isinstance(x,str)for x in allowed):raise ValueError('source scope required')
+    os.environ['HOUSEBOT_STATE']=str(a.state.resolve())
+    os.environ['HOUSEBOT_ALLOWED_SOURCES']=json.dumps(allowed)
+    op=args.get('operation')
+    if op=='register_sense' and a.args=='-' and args.get('tool') in ('get_scene','sense_camera','sense_poses','sense_snapshot','sense_world'):
+        from sensory_spatial import spatial_receipt
+        result={'status':'ok','sensoryReceipt':spatial_receipt(a.state,args['tool'],args['result'],allowed)}
+    elif op=='sense_segment':
+        result=segment_request(a.state,a.db,args,allowed)
+        try:
+            from placement_options import candidates
+            choices=candidates(a.state,result,allowed,config(),masks=True)
+            canonical(choices)
+            result.update(choices)
+        except Exception as err:
+            result['catalog']={'status':'unavailable','code':type(err).__name__}
+    elif op=='sense_reference':result=reference(a.state,a.db,args,allowed)
+    elif op=='sense_change':
+        from appearance_memory import run
+        result=run(a.state,a.db,args,allowed)
+    elif op=='sense_history':
+        from history_sensor import execute
+        result=execute(a.state,a.db,args,allowed)
+    elif op=='sense_timeline':
+        from frame_timeline import run
+        result=run(a.state,a.db,args,allowed)
+    elif op=='sense_graph':
+        from sense_graph import run
+        result=run(a.state,a.db,args,allowed)
+    else:raise ValueError('unknown operation')
+    # This is only the outward tool envelope, after any immutable records
+    # have been committed. The revision reader never opens media.
+    try:
+        from role_revision import with_revision
+        result=with_revision(a.state,op,result)
+    except ImportError:pass
+    print(canonical(result))
+
+if __name__=='__main__':
+    try:main()
+    except Exception as e:
+        public={'exact image unavailable or expired','source outside authorized scope','unknown or damaged sensory reference','reference outside requested time bounds','geometry required','invalid reference','unknown sensory reference','crop outside retained raster','original source image required','select one exact image artifact','choose one image','fresh exact frame unavailable','select one original Box artifact for color grouping'}
+        msg=str(e) if str(e)in public else 'sensory reference unavailable'
+        print(canonical(dict(status='unavailable',reason=msg,code=type(e).__name__,newObservation=False)))

@@ -1,0 +1,20 @@
+# housebot
+
+> A local-first home robotics system with an optional agent workspace. Start with the setup guide even if the user has only given you a repository link.
+
+## Installation
+
+- [Setup guide](SETUP.md): One installer path for humans and agents including the initial conversation, prerequisites, consent, bootstrap, pairing and recovery.
+- [Capabilities](docs/PLATFORMS.md): Choose browser and native endpoints from the hardware already available.
+- [Pairing](docs/PAIRING.md): Understand enrollment and existing installations.
+- [Providers](docs/PROVIDERS.md): Attach authorized existing local services and check the tested boundaries.
+
+- [Media and mapping](docs/MEDIA.md): The normal profile runs capture and mapping independently. Keep registration separate from verified physical measurements.
+
+## Optional
+
+- [housebot harness](docs/HARNESS.md): Local projects, scheduling, task board, conversation and settings. Check what is connected before promising execution.
+
+- [Verification](docs/VERIFICATION.md): Tested combinations and remaining work.
+- [Migration](docs/MIGRATION.md): Existing component map and contracts.
+- [Assembly and rollback](docs/CUTOVER.md): Compare an existing installation without launching a second copy.

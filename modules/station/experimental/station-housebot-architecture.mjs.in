@@ -1,0 +1,66 @@
+import {readFile,stat} from 'node:fs/promises'
+import {join} from 'node:path'
+const finite=v=>typeof v==='number'&&Number.isFinite(v)
+const vec=v=>Array.isArray(v)&&v.length===3&&v.every(finite)
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0)
+const pathFor=d=>join(d,'calibration','normal-light-20261227-2212','scan','architectural-wireframe.json')
+const cache=new Map()
+export function projectWorldDisplay(point,tr,cal){
+ if(!vec(point)||!Array.isArray(tr.basis)||!vec(tr.center))return null
+ // Registration R,t live in the original sparse map. Display p=(W-center)@B,
+ // so W_i=center_i+sum_j p_j B_ij. This is the exact calibrated frame inverse.
+ const world=tr.basis.map((row,i)=>dot(row,point)+tr.center[i])
+ const q=cal.R_world_to_camera.map((row,i)=>dot(row,world)+cal.t_world_to_camera[i])
+ if(q[2]<=1e-5)return null
+ const rho=Math.hypot(q[0],q[1]),theta=Math.atan2(rho,q[2])
+ if(theta>1.52)return null
+ const rad=theta+cal.k*theta**3,nx=rho?q[0]/rho*rad:0,ny=rho?q[1]/rho*rad:0
+ // Invert register_cameras.py's lateral SuperView warp on its valid monotonic
+ // branch. In the near edge non-monotonic region, two x solutions are possible;
+ // suppress ambiguous line sections instead of guessing which applies.
+ const f=cal.f,stretch=cal.stretch||0,cx=cal.cx??960,cy=cal.cy??540
+ if(!finite(f)||f<=0||stretch<0||stretch>.5)return null
+ const target=Math.abs(nx*f/960),g=x=>x*(1-stretch*x*x)
+ if(target>g(1)+1e-8)return null
+ let lo=0,hi=stretch>1/3?Math.sqrt(1/(3*stretch)):1
+ for(let i=0;i<30;i++){const mid=(lo+hi)/2;if(g(mid)<target)lo=mid;else hi=mid}
+ const rawX=Math.sign(nx)*(lo+hi)/2*960
+ const u=(cx+rawX)/1920,v=(cy+ny*f)/1080
+ if(u<0||u>1||v<0||v>1)return null
+ return [u,v]
+}
+export function projectSegments(a,tr,cal){
+ if(a.coordinateFrame!=='station-display')throw Error('Unexpected architecture frame')
+ const lines=[]
+ for(const s of a.segments||[]){
+  if(!vec(s.a)||!vec(s.b)||!finite(s.confidence)||!['supported','provisional'].includes(s.status))continue
+  let p=[]
+  // Sample curved SuperView projection rather than straight pinhole chords.
+  for(let i=0;i<=64;i++){
+   const t=i/64,w=s.a.map((x,j)=>(1-t)*x+t*s.b[j]),q=projectWorldDisplay(w,tr,cal)
+   if(q)p.push(q.map(x=>Math.round(x*1e5)/1e5))
+   else if(p.length){if(p.length>1)lines.push({id:s.id,kind:s.kind,status:s.status,confidence:s.confidence,points:p});p=[]}
+  }
+  if(p.length>1)lines.push({id:s.id,kind:s.kind,status:s.status,confidence:s.confidence,points:p})
+ }
+ return lines
+}
+async function json(p){return JSON.parse(await readFile(p,'utf8'))}
+export async function readArchitectureProjection(source,dir=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',now=Date.now()){
+ if(!['kitchen','living'].includes(source))return null
+ const key=dir+':'+source,prev=cache.get(key)
+ if(prev&&now-prev.checkedAt<300)return prev.value
+ const base=join(dir,'calibration')
+ let value=null,signature=null
+ try{
+  const [m,c,st]=await Promise.all([json(join(base,source+'-motion-state.json')),json(join(base,source+'-registration.json')),stat(pathFor(dir))])
+  const observed=Date.parse(m.observedAt)
+  if(!Number.isFinite(observed)||now-observed>2500||now-observed< -1000||m.status!=='stable'||m.needsRelocalization===true||m.registrationGeneration!==c.registeredAt||c.registered_points<15||c.heldout<3||c.median_reprojection_px>=6||c.p90_reprojection_px>=15)throw Error('No current valid calibration')
+  signature=c.registeredAt+':'+st.mtimeMs
+  let lines=prev?.signature===signature&&prev?.value?prev.value.lines:null
+  if(!lines){const [a,tr]=await Promise.all([json(pathFor(dir)),json(join(base,'reference-display-transform.json'))]);lines=projectSegments(a,tr,c)}
+  value={version:signature,registeredAt:c.registeredAt,observedAt:m.observedAt,medianReprojectionPx:c.median_reprojection_px,p90ReprojectionPx:c.p90_reprojection_px,lines}
+ }catch{}
+ cache.set(key,{checkedAt:now,signature,value})
+ return value
+}

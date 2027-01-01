@@ -1,0 +1,65 @@
+from pathlib import Path
+p=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/app.mjs');s=p.read_text(encoding='utf-8-sig')
+s=s.replace("import {realtimeClient} from '/socket-client.mjs'","import {scopedConnection} from './housebot-connect.mjs'")
+s=s.replace("let client,newClient,syncOptics,syncRelay,mediaViews=[],view='room'","let client,newClient,syncOptics,syncClient,mediaViews=[],view='room',roomTick=null,roomBusy=false")
+s=s.replace("const titles={room:['Room','LIVE WORLD'],cameras:['Cameras','CURRENT OBSERVATIONS'],world:['World','WHAT HOUSEBOT KNOWS'],stats:['Living Stats','OBSERVED OVER TIME'],hooks:['Hooks','EVENT ACTIONS'],research:['Research','SYSTEM EVIDENCE']}","const titles={room:['Room'],cameras:['Cameras'],world:['World'],stats:['Living Stats'],hooks:['Hooks'],research:['Research'],settings:['Settings']}")
+# neutral not custom coloured geometry; same physical data.
+s=s.replace("'#0b151b'","'#141414'").replace("'#1b323b'","'#252525'").replace("'#597d87'","'#747474'").replace("'#55bdb7'","'#bdbdbd'").replace("'#ffd48a'","'#e2e2e2'").replace("'#5ee9d5'","'#ffffff'")
+a=s.index('function renderRoom(');b=s.index('\nasync function room()',a)
+s=s[:a]+'''function renderRoom(root,r){
+ const summary=node('div',null,'room-summary');summary.id='roomSummary'
+ const map=node('section',null,'room-map'),plot=node('div');plot.id='roomPlot';plot.append(roomPlot(r));map.append(plot)
+ const controls=node('div',null,'controls'),b=node('button','3D room'),m=node('p','Measured reconstruction loads on request.','muted'),box=node('div',null,'splat-room');box.hidden=true;b.onclick=()=>{b.disabled=true;box.hidden=false;mediaViews.push(attachMeasuredRoom(box,newClient(),x=>m.textContent=x))};controls.append(b);map.append(summary,controls,m,box);root.append(map)
+ updateRoomUI(r)
+}
+function updateRoomUI(r){
+ const summary=$('roomSummary'),plot=$('roomPlot');if(!summary||!plot)return
+ summary.replaceChildren(node('span','People: '+(r.occupancy?.confirmedPeople??'Unknown')),node('span','Cameras: '+(r.cameras?.length??0)),node('span',r.calibration?.state??'Unregistered'))
+ plot.replaceChildren(roomPlot(r))
+}
+async function refreshRoom(){
+ if(view!=='room'||document.hidden||busy||roomBusy||!projection)return;roomBusy=true
+ try{const live=await client.request('room.live');if(view!=='room')return;projection={...projection,...live};updateRoomUI(projection);$('notice').textContent=live.available?'Live · '+new Date(live.at??Date.now()).toLocaleTimeString():'Room observations unavailable'}
+ catch{if(view==='room')$('notice').textContent='Update unavailable'}finally{roomBusy=false}
+}'''+s[b:]
+s=s.replace("if(busy)return;cleanupMedia();busy=true;","if(busy||roomBusy)return;cleanupMedia();busy=true;")
+s=s.replace("root.append(metric('Confirmed observations',covered?total:'Unmeasured'))","root.append(metric('Confirmed observations',covered?total:'Unmeasured'))")
+s=s.replace("  else if(selected==='research')","  else if(selected==='settings'){for(const [id,label] of [['world','World'],['hooks','Hooks'],['research','Research']]){const b=node('button',label,'settings-row');b.onclick=()=>select(id);root.append(b)}}\n  else if(selected==='research')")
+s=s.replace("node('p','Housebot uses the existing Turtle Hares agent-provider boundary. No additional agent fleet.','muted')","node('p','Shared Turtle Hares tools.','muted')")
+s=s.replace("if(run===version)$('notice').textContent='Private · '+new Date().toLocaleTimeString()","if(run===version)$('notice').textContent=selected==='room'?'Live':'Updated '+new Date().toLocaleTimeString()")
+a=s.index('function select(viewName)');b=s.index('\nfor(const b of document.querySelectorAll',a)
+s=s[:a]+'''function select(viewName){
+ view=viewName;$('openCameraSync').hidden=view!=='cameras';if(view!=='cameras'){syncOptics?.stop();syncClient?.close();syncClient=null}
+ for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-current',b.dataset.view===view||b.dataset.view==='settings'&&['world','hooks','research'].includes(view)?'page':'false');$('title').textContent=titles[view][0];load()
+}
+async function boot(){
+ try{
+ const grant=new URLSearchParams(location.hash.slice(1)).get('pair')
+ let credentials=null
+ const self=await get('device')
+ if(self?.paired&&self.token&&self.desk){
+  const keys=await channel(self,self.desk,'phone',self.code),ticket=async()=>{const r=await fetch('/v1/socket-ticket',{method:'POST',headers:{'content-type':'application/json','x-th-key':self.token},body:JSON.stringify({device:self.code}),cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('Pairing unavailable');return r.json()}
+  try{await ticket();credentials={keys,ticket}}catch{}
+ }
+ if(!credentials)credentials=await scopedConnection(grant)
+ if(!credentials)throw Error('Scan Station pairing QR')
+ if(grant)history.replaceState(null,'',location.pathname)
+ newClient=()=>createClient({...credentials,url:location.origin.replace(/^http/,'ws')+'/realtime/v1?lane=housebot',onState:s=>$('state').textContent=s==='connected'?'Online':'Offline'})
+ client=newClient();await client.connect()
+ syncOptics=cameraSync({keys:()=>credentials.keys,send:async box=>{syncClient??=newClient();const v=await syncClient.request('camera.sync',{box});if(v.result)syncOptics.receive(v.result)}})
+ document.getElementById('opticalClock')?.addEventListener('close',()=>{syncClient?.close();syncClient=null})
+ $('gate').hidden=true;$('views').hidden=false;select(view)
+ clearInterval(roomTick);roomTick=setInterval(refreshRoom,1200)
+ }catch(e){$('gate').hidden=false;$('views').hidden=true;$('state').textContent='Not paired';if(location.hash.includes('pair='))$('gate').querySelector('p').textContent=e.message+'. Request a new QR from Station Settings.'}
+}'''+s[b:]
+s=s.replace("syncRelay?.stop();","syncClient?.close();").replace("document.addEventListener('visibilitychange',()=>{if(document.hidden)cleanupMedia()})","document.addEventListener('visibilitychange',()=>{if(document.hidden)cleanupMedia();else refreshRoom()})")
+p.write_text(s,encoding='utf-8')
+p=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/housebot-provider.mjs');s=p.read_text(encoding='utf-8')
+s=s.replace("if(op==='room')return get('/api/housebot')","if(op==='room')return get('/api/housebot')\n  if(op==='room.live'){const r=await get('/api/housebot');return {at:r.at,available:r.available,cameras:r.cameras,occupancy:r.occupancy,trackedPositions:r.trackedPositions,calibration:r.calibration}}")
+p.write_text(s,encoding='utf-8')
+# Use actual Phosphor symbol from existing asset instead of custom drawing.
+import re
+src=Path('__HB_root_platform_slash_79f01eb0b9ccb8__/work/fork-optical-sync/served-base/icons.svg').read_text(encoding='utf-8')
+m=re.search(r'<symbol[^>]*id="cube"[^>]*>(.*?)</symbol>',src,re.S);assert m
+d=p.parent
+(d/'icon.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#fff" style="background:#101010">'+m.group(1)+'</svg>',encoding='utf-8')

@@ -1,0 +1,674 @@
+[
+  {
+    "origin": "housebot",
+    "source": "src/housebot/runtime/observation.py",
+    "target": "src/housebot/runtime/observation.py",
+    "mode": "exact",
+    "sha256": "30a32f29558af2a310367fdd8d00ad90efebca60bfd58cc10eac9199d2fec03e"
+  },
+  {
+    "origin": "housebot",
+    "source": "src/housebot/runtime/perception_scheduler.py",
+    "target": "src/housebot/runtime/perception_scheduler.py",
+    "mode": "exact",
+    "sha256": "67ea85cbc08a5a1212e575d687fe06d51c44d45ae0afa900f235b0eeb503b19a"
+  },
+  {
+    "origin": "housebot",
+    "source": "src/housebot/perception/capture_pts_pipe.py",
+    "target": "src/housebot/perception/capture_pts_pipe.py",
+    "mode": "exact",
+    "sha256": "d32371bcd43f746a18ab6829ce063cd072246e3a7dcb3d11b86e4478f01461b4"
+  },
+  {
+    "origin": "housebot",
+    "source": "src/housebot/perception/sample_freshness.py",
+    "target": "src/housebot/perception/sample_freshness.py",
+    "mode": "exact",
+    "sha256": "d0ecfd6116b9301507cde0ee1f60ef5868cb9ff2addd8fc0eadaf066e3033529"
+  },
+  {
+    "origin": "housebot",
+    "source": "src/housebot/perception/ts_clock_probe.py",
+    "target": "src/housebot/perception/ts_clock_probe.py",
+    "mode": "exact",
+    "sha256": "88ca6a6ff02e00168475fef8043a65927750aab8d17eb8d84faeeb9d97b60728"
+  },
+  {
+    "origin": "housebot",
+    "source": "src/housebot/world/registration_guard.py",
+    "target": "src/housebot/world/registration_guard.py",
+    "mode": "exact",
+    "sha256": "bd1b00146c5f23e9e52c669fdf8e8284dc9bbe6e61142e356976aabf2e6a9525"
+  },
+  {
+    "origin": "housebot",
+    "source": "src/housebot/world/object_epoch.py",
+    "target": "src/housebot/world/object_epoch.py",
+    "mode": "exact",
+    "sha256": "68fff1d50365f1704b2137c1a353d2025f0562730590150632f84d778c56b213"
+  },
+  {
+    "origin": "housebot",
+    "source": "src/housebot/world/object_appearance.py",
+    "target": "src/housebot/world/object_appearance.py",
+    "mode": "exact",
+    "sha256": "f992c4069d40e1c80027cdeb3865810739c777d9d53e0dc472543829a4eedfe8"
+  },
+  {
+    "origin": "housebot",
+    "source": "examples/camera.json",
+    "target": "examples/capabilities/camera.json",
+    "mode": "exact",
+    "sha256": "e6158b73704aa25e28ecb804faf939c574300bb64a15854cedd62eff05f18730"
+  },
+  {
+    "origin": "housebot",
+    "source": "examples/display.json",
+    "target": "examples/capabilities/display.json",
+    "mode": "exact",
+    "sha256": "4a01ea25dedf7b27b33298d0d3a36d15fed0c8428610294ca99cd086f44580a1"
+  },
+  {
+    "origin": "housebot",
+    "source": "examples/text.json",
+    "target": "examples/capabilities/text.json",
+    "mode": "exact",
+    "sha256": "c19de45f7045a8aea335aeeceb482c96fc1dd8fce10f47a49178f8c2f0b18ec4"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/intercom/packet_provenance.py",
+    "target": "src/housebot/intercom/packet_provenance.py",
+    "mode": "exact",
+    "sha256": "8c2a916551edc603133a9010fe199d62c63c88928bfb45ed4ed639f4e0ad94fc"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/intercom/owner_epoch_receipt.py",
+    "target": "src/housebot/intercom/owner_epoch_receipt.py",
+    "mode": "exact",
+    "sha256": "d55b52406162dc54469980fbf7190e03b649f081dedb21db7ac79c0c86619a1b"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/standard-core-infrastructure-20261231/observation_dds_bridge.py",
+    "target": "integrations/ros2/observation_dds_bridge.py",
+    "mode": "exact",
+    "sha256": "2f535a0282ad182ec07cd37c9fd05396cd61b0d6ac6ef827c5a80fd030516594"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "control/action-result.mjs",
+    "target": "packages/control/action-result.mjs",
+    "mode": "exact",
+    "sha256": "e22f16cf118ea2b204661825b00aabc60e5165b8d079bc0784d561225244f065"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/sensor-control/capture-pause.mjs",
+    "target": "packages/devices/browser/capture-pause.mjs",
+    "mode": "exact",
+    "sha256": "c620a9902d8a3c8ff45a1798ea6a96095742ede39dfaec430e3cd81813b35441"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/sensor-control/test-capture-pause.mjs",
+    "target": "packages/devices/browser/test-capture-pause.mjs",
+    "mode": "exact",
+    "sha256": "8a9966b4de7388a9b93a6e3e0d8cb82232ba278dab15fe7b25c0a6bc96e33d3c"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/camera-clock-basis.mjs",
+    "target": "packages/wire/camera-clock-basis.mjs",
+    "mode": "exact",
+    "sha256": "83b055f7bacf8a59f31fa853e40e16cddbdab8bf755c8ca6cdc65397abee46bf"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/housebot-rpc.mjs",
+    "target": "packages/wire/housebot-rpc.mjs",
+    "mode": "exact",
+    "sha256": "5f876ba351b192e591e9b8984a232f9b5d9554a2b6db5c0d4e90489e6ba3a183"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "HousebotConversation/graph-first.cjs",
+    "target": "harness/tools/graph-first.cjs",
+    "mode": "exact",
+    "sha256": "661da2e9d4d9236b29accf3fc0719b08fcae89d38bf52cc11bf6fffe6d7985ff"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "HousebotConversation/evidence-json.cjs",
+    "target": "harness/tools/evidence-json.cjs",
+    "mode": "exact",
+    "sha256": "0f0afa765c59a5d129cdcb9cd850fddbf8f8d23e63da16ad38f9fe935158fa1b"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/guest/legacy-owner-enrollment/migrate-legacy-owner-scopes.mjs",
+    "target": "tools/legacy/migrate-legacy-owner-scopes.mjs",
+    "mode": "exact",
+    "sha256": "966a5251128a03d9cdc6df29595da69697114a6821d723dadbb4ae09c7831aac"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/guest/legacy-owner-enrollment/test.mjs",
+    "target": "tools/legacy/test.mjs",
+    "mode": "exact",
+    "sha256": "fd3770b6c81ec27624af8d34cfa29daa0ed69d96fcd604a605c34e2da2153a3c"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/jsQR.js",
+    "target": "packages/enrollment/vendor/jsQR.js",
+    "mode": "exact",
+    "sha256": "aec81b459d4e3856885fca04b497474227396ab793daedf402fd80f7b9fcc337"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/jsQR-LICENSE.txt",
+    "target": "packages/enrollment/vendor/jsQR-LICENSE.txt",
+    "mode": "exact",
+    "sha256": "2e54cd84a645bea25943c75dd8ae67cb291e66a47a11578333c9b4b3b6b86c85"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/sensor-qr-core/display/public/sensor/pair-code.mjs",
+    "target": "packages/enrollment/vendor/pair-code.mjs",
+    "mode": "exact",
+    "sha256": "606094dc898255a0e70decf6cf05253a03f16cf6bbcf3871848d3a335bbdd7c3"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/keys.mjs",
+    "target": "packages/wire/identity.mjs",
+    "mode": "adapted",
+    "sha256": "fc5ca64413e4b57cd6c1f6d06ce5958a3db71cb092b420fe621fd07b45a1a86e"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/board-data.mjs",
+    "target": "harness/enrollment/invite.mjs",
+    "mode": "adapted",
+    "sha256": "d65a32e7c01e0fea28077a98c4e00a9d1804881c2825fb03a5fa9efbdda03f6c"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/worker/board.js",
+    "target": "harness/enrollment/routes.mjs",
+    "mode": "adapted",
+    "sha256": "c2fa836baf6a059f6fff56a5465b2d9308a14b4760bc4129072d7faae632253e"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0004_clumsy_shatterstar.sql",
+    "target": "tests/fixtures/board-grants.sql",
+    "mode": "adapted",
+    "sha256": "5cf57d483c77699cc56727c6810973d82cf820894645fe3e630c52c72c9b2e00"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/ipad-sensor-stage/browser_sensor_ingest.py",
+    "target": "src/housebot/adapters/browser.py",
+    "mode": "adapted",
+    "sha256": "7cbd7bab19ec610b8501b722201fe1d5961306a1880690e6676f39887ca48db8"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/sensor-names.mjs",
+    "target": "services/enrollment/profile.mjs",
+    "mode": "adapted",
+    "sha256": "fc929ff1a18d8aeb5b86ca8008d06d5948b3485c5f28570e5f6dea159e15b8bd"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/housebot-pairing.mjs",
+    "target": "services/enrollment/housebot-pairing.mjs",
+    "mode": "adapted",
+    "sha256": "c941f9318988790f486f33a14ee6387fd68b82c50f7a136c1ebe00369d0f69e8"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/sensor-enrollment.mjs",
+    "target": "services/enrollment/sensor-enrollment.mjs",
+    "mode": "adapted",
+    "sha256": "eca739a9828df14195903dbd5856b59e99eb5db452af27ec166c5c1316bbb99c"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/sensor-qr-core/display/public/sensor/display-pair.mjs",
+    "target": "packages/enrollment/display.mjs",
+    "mode": "adapted",
+    "sha256": "3d905ed50fad92ee91cd762bc42dbbd4eb636b134c2f70b1b84f3177efccbb5b"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/sensor-qr-core/display/public/sensor-approval.mjs",
+    "target": "packages/enrollment/scanner.mjs",
+    "mode": "adapted",
+    "sha256": "7450fe7986594ea7cc1c63124855a05645b59644d851e19c41e028b5a8fb2503"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/sensor-qr-core/display/tests/authority.mjs",
+    "target": "tests/legacy-authority.mjs",
+    "mode": "adapted",
+    "sha256": "16fa63fd45634779aaaac6f056da170f0347e353bfe35ceb6ebe7c1a74d2ece5"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/standard-core-infrastructure-20261231/clock-witness/windows_clock_witness.py",
+    "target": "native/windows/windows_clock_witness.py",
+    "mode": "exact",
+    "sha256": "fc5957648ab896ec3809f1a210fcee86dbdf4aeb613fe31e5eb2a8264b5a45a0"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/standard-core-infrastructure-20261231/clock-witness/observation_candidate.py",
+    "target": "src/housebot/runtime/observation.py",
+    "mode": "exact",
+    "sha256": "30a32f29558af2a310367fdd8d00ad90efebca60bfd58cc10eac9199d2fec03e"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/standard-core-infrastructure-20261231/clock-witness/capture_pts_pipe_candidate.py",
+    "target": "src/housebot/perception/capture_pts_pipe.py",
+    "mode": "exact",
+    "sha256": "d32371bcd43f746a18ab6829ce063cd072246e3a7dcb3d11b86e4478f01461b4"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/intercom/intercom-playback-graph.mjs",
+    "target": "packages/media/intercom/intercom-playback-graph.mjs",
+    "mode": "exact",
+    "sha256": "3f213deb0a8780df665d2895a5a133a7ed6ed1459c12c1866c75779340c66c08"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/intercom/intercom-stem.worklet.js",
+    "target": "packages/media/intercom/intercom-stem.worklet.js",
+    "mode": "exact",
+    "sha256": "c48146f9e952792dd9c9bd2f982aeb8df2d2560ee8e701dbb8d1974acb67e005"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/intercom/host-meeting-presentation.mjs",
+    "target": "packages/media/intercom/host-meeting-presentation.mjs",
+    "mode": "exact",
+    "sha256": "93b5cf78e8e1e9973c18134c5728df73860b748fc8c7c32fb2ce5ef34acdfb0b"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Housebot/intercom/group-meeting-view.mjs",
+    "target": "packages/media/intercom/group-meeting-view.mjs",
+    "mode": "exact",
+    "sha256": "04a26086ea5b83bf07811d8579c8c53763a3673a29549304366aa465a98bdb3d"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/housebot-media.mjs",
+    "target": "packages/media/housebot-media.mjs",
+    "mode": "exact",
+    "sha256": "ca1213a5519aa327e31173fc30a85c0695f1588bc3acd3d1d56f27bcd49b286c"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/room-viewer.mjs",
+    "target": "packages/media/room-viewer.mjs",
+    "mode": "adapted",
+    "sha256": "f3d352cff9d622e3e6888bd340e30b0b94b6987a3b142fbc0528e72a8a856c69"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/housebot-publisher.intercom-integrated.candidate.mjs",
+    "target": "services/providers/owner-publisher.mjs",
+    "mode": "adapted",
+    "sha256": "2b82ba36d9f3ecbdd9662101febf0720408296e1f2193e9105a74d5d2ac25483"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/owner-shared-reader.mjs",
+    "target": "services/providers/owner-shared-reader.mjs",
+    "mode": "exact",
+    "sha256": "b354646ba623624cec97b97636e0bcb4707d024b5905db7bf504685b92661844"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/station-intercom-owner-bridge.mjs",
+    "target": "packages/providers/intercom.mjs",
+    "mode": "exact",
+    "sha256": "e2eb806f76fb68cd5c24110146d85482ad93d51ec6cc75265d3443e3c109894a"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/guest-progressive-map-stage/real-reader.progressive-candidate.mjs",
+    "target": "services/providers/map-projection.mjs",
+    "mode": "adapted",
+    "sha256": "4f5bac00c98a2e46075d98a9e4ae9a3f50f79f5eef1d723484610c246c9a5765"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "hub/housebot-lane.mjs",
+    "target": "services/providers/housebot-lane.mjs",
+    "mode": "exact",
+    "sha256": "e5837c458291099ccff6bd95cc6edfd40a492fd093cfe8a5120892b6ac74fa7d"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "Station/experimental/station-housebot.mjs",
+    "target": "packages/providers/station-geometry.mjs",
+    "mode": "adapted",
+    "sha256": "1c4de28dc9dd5e4df160715f0b8e2e2e860a3271d317934961d615b75f6264c3"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/housebot-provider.mjs",
+    "target": "services/providers/local-owner.mjs",
+    "mode": "adapted",
+    "sha256": "5b35e2eb47b363215dfb0e217b44870c9d48cf2495608fba1348614fc85a4822"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/camera-stream-provider.mjs",
+    "target": "services/providers/camera-stream.mjs",
+    "mode": "adapted",
+    "sha256": "462f224a2b3bccd7bac3fc9fcf2c82a547f4a3afad17321a144e6b8b15509cca"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "LICENSE",
+    "target": "notices/turtle-hares-LICENSE.txt",
+    "mode": "exact",
+    "sha256": "a1b3e7299bfa2b08d08ea811f274cc4739b8dad9c7df42bd55d52d589ecc1103"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "vendor/Kulo-NOTICE.md",
+    "target": "notices/Kulo-NOTICE.md",
+    "mode": "exact",
+    "sha256": "8cab3ada5aecf233b1b4c2f2fc8ba68212c4a481a660722a9528db5ff3edec2f"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "vendor/Kulo-AGPL-3.0.txt",
+    "target": "notices/Kulo-AGPL-3.0.txt",
+    "mode": "exact",
+    "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "hub/sqlite-d1.mjs",
+    "target": "harness/store/sqlite-d1.mjs",
+    "mode": "exact",
+    "sha256": "89410104abcce134ce30285366b4e09270aaecaea22b0843ad738029a73a536d"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "hub/scheduler.mjs",
+    "target": "harness/store/scheduler.mjs",
+    "mode": "exact",
+    "sha256": "5dcb92577903f1e352ce528f280f820a23d655cf2e2ebbda84f80191d2fdd412"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "project-files.mjs",
+    "target": "harness/store/project-files.mjs",
+    "mode": "exact",
+    "sha256": "b7fa373644a16977b8a8a86f4df7328588572e33da8f817573fb99b468a0a0f0"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/automations.mjs",
+    "target": "apps/harness/schedule.mjs",
+    "mode": "adapted",
+    "sha256": "64ca4fe593b7696b40340659d38daef2f74b2c4f27532e09cc3620d57044a97d"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/table-wire.mjs",
+    "target": "harness/store/table-wire.mjs",
+    "mode": "adapted",
+    "sha256": "54eb3b6ef58bd1fe1c59babd0600fc86599c3e5fea72e2d2c0677ab11a5ab868"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/table-data.mjs",
+    "target": "harness/store/table-data.mjs",
+    "mode": "adapted",
+    "sha256": "0b2fa24e3ae829095594b8d77396369969036df47fb5b95f63ab36166583e176"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/worker/table-records.js",
+    "target": "harness/store/table-records.mjs",
+    "mode": "exact",
+    "sha256": "554fd6fbd4ae9960d4d528405707b911e1adc712b65cc80c3f770d9aba38d673"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/board-data.mjs",
+    "target": "harness/store/board-data.mjs",
+    "mode": "adapted",
+    "sha256": "d65a32e7c01e0fea28077a98c4e00a9d1804881c2825fb03a5fa9efbdda03f6c"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/worker/board.js",
+    "target": "harness/store/board-endpoint.mjs",
+    "mode": "adapted",
+    "sha256": "c2fa836baf6a059f6fff56a5465b2d9308a14b4760bc4129072d7faae632253e"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0004_clumsy_shatterstar.sql",
+    "target": "harness/schema/0004_clumsy_shatterstar.sql",
+    "mode": "adapted",
+    "sha256": "5cf57d483c77699cc56727c6810973d82cf820894645fe3e630c52c72c9b2e00"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0005_thin_sphinx.sql",
+    "target": "harness/schema/0005_thin_sphinx.sql",
+    "mode": "exact",
+    "sha256": "6a83c22c28beb15b60e958840a7a9ec9c96bbdb141c399608ede17fa200bfe1a"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0006_rich_cyclops.sql",
+    "target": "harness/schema/0006_rich_cyclops.sql",
+    "mode": "exact",
+    "sha256": "eadd3f3e6e7bb1c9a7fe35c332fdd5aa9fcf7223cb3777b19e8403db865babba"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0007_red_boomerang.sql",
+    "target": "harness/schema/0007_red_boomerang.sql",
+    "mode": "adapted",
+    "sha256": "d189e515fb494fcac9e95793a34b251fbdab3374ea44bf8fa716851d1639e3db"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0016_task_notes.sql",
+    "target": "harness/schema/0016_task_notes.sql",
+    "mode": "exact",
+    "sha256": "4e563d59341aa01b5d15b22b1f3516284fd43d776f84bb900eb1505ff7d145b9"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0017_table_items.sql",
+    "target": "harness/schema/0017_table_items.sql",
+    "mode": "exact",
+    "sha256": "fb0e5bd7c1ae5f0ca96168abcd619ce14b79c6159cbf97e16f7525194e414893"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0018_table_metadata.sql",
+    "target": "harness/schema/0018_table_metadata.sql",
+    "mode": "exact",
+    "sha256": "b41d0c72eb2e118a18b319a8959fcbb5ca887bbc323073c2edec2313e28654b7"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0020_goal_metadata.sql",
+    "target": "harness/schema/0020_goal_metadata.sql",
+    "mode": "exact",
+    "sha256": "167fbab0bc34e522da978b657327923a7d97d84cff7ff946377affe0c9b07bdc"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "project-store.mjs",
+    "target": "harness/store/projects.mjs",
+    "mode": "adapted",
+    "sha256": "ccb9910a36b2e04c05844b39053612cf76e8d4cf342d23fcb37f4f4d2e4094c9"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/worker/board.js",
+    "target": "harness/store/track-endpoint.mjs",
+    "mode": "adapted",
+    "sha256": "c2fa836baf6a059f6fff56a5465b2d9308a14b4760bc4129072d7faae632253e"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/drizzle/0021_agent_tracks.sql",
+    "target": "harness/schema/0021_agent_tracks.sql",
+    "mode": "exact",
+    "sha256": "487e8b64324235dc3a47a7789b6ae812f152486cbf648a030591fb8216a60d6e"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/noto-sans-mono.ttf",
+    "target": "packages/ui/fonts/noto-sans-mono.ttf",
+    "mode": "exact",
+    "sha256": "2cb2adb378a8f574213e23df697050b83c54c27df465a2015552740b2769a081"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/noto-OFL.txt",
+    "target": "notices/noto-OFL.txt",
+    "mode": "exact",
+    "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/style.css",
+    "target": "packages/ui/typography.css",
+    "mode": "adapted",
+    "sha256": "af61e38468358094da581f77a5b170a64cb05ab194e09b17b28acb703683f93c"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/housebot-app-stage/room-capture-store.mjs",
+    "target": "services/scan/room-capture-store.mjs",
+    "mode": "adapted",
+    "sha256": "401ecef340f24dd5d13d671039a6bd723fb8ddf20674c28ebd9364c58f349c07"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-direct-20261231/room-capture.mjs",
+    "target": "apps/housebot/room-capture.mjs",
+    "mode": "adapted",
+    "sha256": "a1c7818bd25d9168b5a9231490c9a9ebf9174fffcd5d2b322ee3b4ef6cf65fcd"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-direct-20261231/room-capture-transfer.mjs",
+    "target": "apps/housebot/room-capture-transfer.mjs",
+    "mode": "adapted",
+    "sha256": "eda6ff1625d5608ee89547e8c2220123eb90bb3ff200380141a2d02804cef667"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-direct-20261231/capture-quality.mjs",
+    "target": "apps/housebot/capture-quality.mjs",
+    "mode": "exact",
+    "sha256": "4e6b7e4ac527346e8b88af279f6e0f0ed2181eeb182747a21c6fb47bcdec47e3"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-direct-20261231/capture-signals.mjs",
+    "target": "apps/housebot/capture-signals.mjs",
+    "mode": "adapted",
+    "sha256": "8be7681b035ba43a5835ec9ec8b74a7df282b896491be4b75c8e9c0b6cca23d7"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/camera-sync.mjs",
+    "target": "apps/housebot/marker.mjs",
+    "mode": "adapted",
+    "sha256": "0131497b38cb59429cc7ecaf5e5ff83d3b74fb69ff3326f1d8735a654dbd03e2"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/sensor/sensor-producers.mjs",
+    "target": "packages/devices/browser/producers.mjs",
+    "mode": "adapted",
+    "sha256": "20365a88c9c4c4c81b21de3ae6368a117ccb9c3e47ff5b49c44cdbbd8289b5ae"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/sensor/pcm-tap-worklet.js",
+    "target": "packages/devices/browser/pcm-tap-worklet.js",
+    "mode": "exact",
+    "sha256": "f1ae856440ec8d9b05179f70a3348aa351f07aef79809c655d8a52b95d871323"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-index-20261231/scan_index.py",
+    "target": "services/scan/scan_index.py",
+    "mode": "adapted",
+    "sha256": "01af714e861056117a47fe4ea5446525bab59aed611b01faa484021b0cf02d45"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-index-20261231/inertial_scan.py",
+    "target": "services/scan/inertial_scan.py",
+    "mode": "adapted",
+    "sha256": "23cbcd0521c424b25099841ca77bd7a91db66d4b445f58cf14114ce55b773b4f"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-index-20261231/sfm_candidate.py",
+    "target": "services/scan/prepare.py",
+    "mode": "adapted",
+    "sha256": "b1a9c8a7ba996e382245ad624f4c9f721c048d89d5e0926c27c531f24356bf38"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-index-20261231/localize.py",
+    "target": "services/scan/localize.py",
+    "mode": "adapted",
+    "sha256": "d0d5d920007645be5aed0b2da922c5296e670cf32e36c73f0a9ab5a0ea7d9c7a"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-index-20261231/localize_scan.py",
+    "target": "services/scan/localize_scan.py",
+    "mode": "adapted",
+    "sha256": "791d4af77e15708b07151275ab211efd41b7d551ba0c529a07af47d411396d4d"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/ipad-sensor-stage/browser_sensor_ingest.py",
+    "target": "src/housebot/adapters/sample.py",
+    "mode": "adapted",
+    "sha256": "7cbd7bab19ec610b8501b722201fe1d5961306a1880690e6676f39887ca48db8"
+  },
+  {
+    "origin": "turtle-hares",
+    "source": "messages/site/public/housebot/sensor/sensor-protocol.mjs",
+    "target": "packages/devices/browser/sensor-protocol.mjs",
+    "mode": "exact",
+    "sha256": "0729c7bedc9edfa0baba090e489a2a2c4ed2af968b33a801acd64bec564f5588"
+  },
+  {
+    "origin": "housebot",
+    "source": "research/room-capture-index-20261231/native_absolute_pose.py",
+    "target": "services/scan/native_absolute_pose.py",
+    "mode": "exact",
+    "sha256": "78f765bdd76a171796358f324954f1fd3afe5a12621850810f0218b838d10b37"
+  }
+]

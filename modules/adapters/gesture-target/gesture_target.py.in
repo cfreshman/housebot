@@ -1,0 +1,200 @@
+"""Read-only pointing evidence from calibrated stereo arm rays and observed object contours.
+No identity claim, object action, synthetic pose, or raw footage transfer."""
+import datetime as dt, json, math, sqlite3, bisect, sys, pathlib
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+ROOT=pathlib.Path('__HB_root_home_slash_7ed55b71a2f211__');sys.path.insert(0,str(ROOT/'src/housebot/world'));sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
+from stereo_pose import stereo,bearing,residual
+from motion_prior import camera_pixel
+UTC=dt.timezone.utc
+
+def stamp(x):return dt.datetime.fromisoformat(x).timestamp()
+def iso(x):return dt.datetime.fromtimestamp(x,UTC).isoformat()
+def normalized(v):
+ q=np.array(v,float);l=float(np.linalg.norm(q));return q/l if l>1e-8 else None
+
+def angle(a,b):
+ a,b=normalized(a),normalized(b);return math.degrees(math.acos(float(np.clip(a@b,-1,1)))) if a is not None and b is not None else 180.
+
+def inside(point,poly):
+ x,y=point;odd=False
+ for a,b in zip(poly,np.roll(poly,-1,axis=0)):
+  if (a[1]>y)!=(b[1]>y) and x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]:odd=not odd
+ return odd
+
+def edge_distance(point,poly):
+ ds=[]
+ for a,b in zip(poly,np.roll(poly,-1,axis=0)):
+  v=b-a;t=np.clip((point-a)@v/max(v@v,1e-12),0,1);ds.append(float(np.linalg.norm(point-a-t*v)))
+ return min(ds) if ds else float('inf')
+
+def plane_hit(origin,direction,outline):
+ pts=np.array(outline,float)
+ if len(pts)<3 or pts.shape[1:]!=(3,) or not np.isfinite(pts).all():return None
+ c=pts.mean(0);_,s,v=np.linalg.svd(pts-c,full_matrices=False);n=v[-1];basis=v[:2];den=float(n@direction)
+ if abs(den)<.045:return None
+ t=float(n@(c-origin)/den)
+ if not .05<t<20:return None
+ p=origin+t*direction;poly=(pts-c)@basis.T;q=(p-c)@basis.T;miss=0. if inside(q,poly) else edge_distance(q,poly)
+ return {'distanceRoomUnits':t,'rayIntersection':p.tolist(),'insideContour':miss==0.,'missRoomUnits':miss,'missAngleDegrees':math.degrees(math.atan2(miss,t))}
+
+def arm_from_rig(rig,side,n):
+ j=rig.get('joints') or {};keys=[side+'_'+str(i) for i in range(3)]
+ if not all(k in j for k in keys) or not all(k in j for k in ('pelvis','neck')):return None
+ S,E,W=[np.array(j[k],float) for k in keys];P,N=[np.array(j[k],float) for k in ('pelvis','neck')];upper=E-S;fore=W-E;L1,L2,torso=[np.linalg.norm(q) for q in (upper,fore,N-P)];direction=normalized(fore)
+ if direction is None or not .15*torso<L1<1.4*torso or not .15*torso<L2<1.4*torso:return None
+ bend=angle(upper,fore);extension=np.linalg.norm(W-S)/(L1+L2);out=W-S;horizontal=np.linalg.norm(out-n*(n@out));hipdist=np.linalg.norm((W-P)-n*(n@(W-P)))
+ if bend>38 or extension<.91 or horizontal<.43*torso or (n@direction<-.70 and hipdist<.75*torso):return None
+ return {'side':side,'origin':W.tolist(),'direction':direction.tolist(),'elbowTurnDegrees':round(bend,1),'extensionRatio':round(float(extension),3),'armLengthRoomUnits':round(float(L1+L2),3),'method':'observed stereo shoulder-elbow-wrist forearm; not precise finger gaze','coneDegrees':12.}
+
+def triangulate_joint(k,a,b,B):
+ cams=[a['_camera'],b['_camera']];R=[np.array(c['R_world_to_camera']) for c in cams];C=[np.array(c['position_display']) for c in cams];arms=[a['_pose'],b['_pose']];confidence=min(min(p[k].get('presence') or 0,p[k].get('visibility') or 0) for p in arms)
+ if confidence<.55:return None
+ rays=[bearing(p[k],c,B,r) for p,c,r in zip(arms,cams,R)]
+ if any(x is None for x in rays) or abs(rays[0]@rays[1])>.985:return None
+ u,v=rays;z=np.linalg.lstsq(np.array([u,-v]).T,C[1]-C[0],rcond=None)[0]
+ if min(z)<=0:return None
+ x=C[0]+z[0]*u;y=C[1]+z[1]*v;pt=(x+y)*.5;gap=float(np.linalg.norm(x-y));err=max(residual(pt,r,c,B,Ri) for r,c,Ri in zip(rays,cams,R))
+ return (pt,confidence,err) if gap<=.32 and err<=18 else None
+
+def qualify_arm(rig,side,n,a,b,B):
+ arm=arm_from_rig(rig,side,n)
+ if not arm:return None
+ ids=(11,13,15) if side=='left' else (12,14,16);evidence=[triangulate_joint(k,a,b,B) for k in ids]
+ if any(x is None for x in evidence):return None
+ arm['minimumLandmarkConfidence']=round(min(x[1] for x in evidence),3);arm['maximumReprojectionPx']=round(max(x[2] for x in evidence),2)
+ # Optional coarse hand-index landmark is independently triangulated. It is not a detailed hand model.
+ finger=triangulate_joint(19 if side=='left' else 20,a,b,B)
+ if finger:
+  delta=finger[0]-np.array(arm['origin']);length=np.linalg.norm(delta);turn=angle(delta,arm['direction']);
+  if .045<length<.36 and turn<32:
+   arm['handIndexCorroborated']=True;arm['direction']=normalized(.68*np.array(arm['direction'])+.32*normalized(delta)).tolist();arm['coneDegrees']=10.
+ return arm
+
+def mapped_candidates(arm,objects):
+ o=np.array(arm['origin']);v=np.array(arm['direction']);results=[]
+ for item in objects:
+  if item.get('coordinateFrame')!='station-display' or not item.get('status','').startswith('verified') or not item.get('outline'):continue
+  hit=plane_hit(o,v,item['outline'])
+  if not hit or hit['missAngleDegrees']>arm['coneDegrees']:continue
+  results.append({'label':item['label'],'support':'mapped 3D contour','status':item['status'],'insideContour':hit['insideContour'],'intersectionRoomUnits':[round(q,3) for q in hit['rayIntersection']],'distanceRoomUnits':round(hit['distanceRoomUnits'],3),'missAngleDegrees':round(hit['missAngleDegrees'],2),'holdoutIoU':max((q.get('iou',0) for q in item.get('reprojection',[]) if q.get('holdout')),default=None)})
+ return sorted(results,key=lambda x:(not x['insideContour'],x['missAngleDegrees'],x['distanceRoomUnits']))
+
+def mask_candidates(arm,source,cam,mask,at,B,rows,max_distance=12.):
+ if not mask or not mask.get('cameraStable') or mask.get('registrationGeneration')!=cam.get('registeredAt'):return []
+ mt=stamp(mask['frameTimestamp']);rt=stamp(rows[source]['observedAt'])
+ if abs(mt-rt)>.35:return []
+ origin=np.array(arm['origin']);direction=np.array(arm['direction']);ref=rows[source]['_pose'][15 if arm['side']=='left' else 16]['x'];samples=[]
+ for length in np.linspace(.12,max_distance,65):
+  q=camera_pixel(origin+length*direction,cam,B,ref)
+  if q is not None and 0<=q[0]<=1 and 0<=q[1]<=1:samples.append(q)
+ if not samples:return []
+ result=[]
+ for item in mask.get('instances',[]):
+  if item.get('provenance')!='model-observed' or item.get('confidence',0)<.40 or item.get('observedLabel')!=item.get('label') or not item.get('contoursNormalized'):continue
+  polygons=[np.array(x,float) for x in item['contoursNormalized'] if len(x)>=3];hits=sum(any(inside(q,p) for p in polygons) for q in samples)
+  if hits>=2:result.append({'label':item['label'],'support':'2D mask directional overlap only; depth unknown','source':source,'sourceInstanceId':item.get('instanceTrackId'),'frameTimestamp':mask['frameTimestamp'],'maskConfidence':item['confidence'],'sampleHits':hits})
+ return result
+
+def read_json(path):
+ for _ in range(3):
+  try:return json.loads(path.read_text(encoding='utf8'))
+  except (OSError,ValueError):continue
+ return None
+
+def current_registration_valid(state,cams,now):
+ guard=read_json(state/'camera-registration-validity.json') or {};sources=guard.get('sources',{});
+ try:return 0<=now-stamp(guard['updatedAt'])<=2.5 and all(sources[s]['validForWorldGeometry'] and sources[s]['registrationGeneration']==c.get('registeredAt') for s,c in cams.items())
+ except (KeyError,TypeError,ValueError):return False
+
+def load_rows(db,src,cam,start,now):
+ results=[]
+ for ident,when,p in db.execute("SELECT id,observed_at,payload FROM observations WHERE source=? AND kind='pose' AND observed_at BETWEEN ? AND ? ORDER BY observed_at,id",(src,iso(start),iso(now+.05))):
+  p=json.loads(p);gen=p.get('camera_motion',{}).get('registrationGeneration')
+  if gen!=cam.get('registeredAt') or p.get('camera_motion',{}).get('needsRelocalization') or p.get('camera_motion',{}).get('status')=='moved':continue
+  poses=[]
+  for idx,lm in enumerate(p.get('poses',[])[:6]):
+   if len(lm)!=33:continue
+   poses.append({'observationId':ident,'observedAt':when,'source':src,'_registrationMatched':True,'_camera':cam,'_pose':lm,'personIndex':idx,'sensorTrackId':p.get('pose_track_ids',[])[idx] if idx<len(p.get('pose_track_ids',[])) else None})
+  if poses:results.append((stamp(when),poses))
+ return results
+
+def pair_frame(A,Brows,B,n,d,lo,hi):
+ costs=np.full((len(A),len(Brows)),1e3);fits={}
+ for i,a in enumerate(A):
+  for j,b in enumerate(Brows):
+   z=stereo(a,b,B,n,d,lo,hi)
+   if z:
+    rp=z['rigPose'];costs[i,j]=rp['medianReprojectionPx']+.25*(15-rp['matchedJoints']);fits[i,j]=z
+ if not costs.size:return []
+ rr,cc=linear_sum_assignment(costs);matches=[]
+ for i,j in zip(rr,cc):
+  if costs[i,j]>=1e3:continue
+  others=[costs[i,k] for k in range(len(Brows)) if k!=j]+[costs[k,j] for k in range(len(A)) if k!=i]
+  if others and min(others)-costs[i,j]<2.0:continue
+  matches.append((A[i],Brows[j],fits[i,j]))
+ return matches
+
+def summarize(candidates,now,side,observed_pairs,mask_notes):
+ direct=[x for x in candidates if x['mapped'] and x['mapped'][0]['insideContour']];best=None
+ for c in reversed(direct):
+  if candidates and candidates[-1]['timestamp']-c['timestamp']>.25:continue
+  name=c['mapped'][0]['label'];same=[x for x in direct if x['arm']['side']==c['arm']['side'] and x['mapped'][0]['label']==name and abs(x['timestamp']-c['timestamp'])<=.8 and x['personKey']==c['personKey']]
+  distinct={tuple(x['sourceObservationIds']) for x in same};span=max(x['timestamp'] for x in same)-min(x['timestamp'] for x in same)
+  competing=[x for x in c['mapped'][1:] if x['insideContour'] or x['missAngleDegrees']<6]
+  other_arm=[x for x in direct if abs(x['timestamp']-c['timestamp'])<.25 and x['mapped'][0]['label']!=name]
+  # Unknown-depth 2D candidates only make interpretation less certain; never promote them to a 3D target.
+  mask_ambiguity=[x for x in c.get('maskCandidates',[]) if x['label'].lower() not in ('tv','television','tv screen')]
+  if len(distinct)>=2 and span>=.13 and not competing and not other_arm:
+   best=(c,len(distinct),span,mask_ambiguity);break
+ if best:
+  c,count,span,ambiguity=best;age=now-c['timestamp'];target=c['mapped'][0];return {'status':'likely_mapped_target' if age<=.8 and not ambiguity else 'recent_mapped_candidate' if age>.8 and not ambiguity else 'ambiguous_target','target':target,'observedAt':iso(c['timestamp']),'evidenceAgeMs':round(age*1000),'current':age<=.8,'arm':c['arm'],'sourceObservationIds':c['sourceObservationIds'],'receiverArrivalSkewMs':c['skew'],'consistentSamples':count,'spanMs':round(span*1000),'competing2DMaskCandidates':ambiguity,'maskCorroboration':[x for x in c.get('maskCandidates',[]) if x['label'].lower() in ('tv','television','tv screen')],'limitations':'Approximate stereo arrival alignment, arm/hand-index direction not exact finger intent. Mapped object may be incomplete; 2D masks have unknown depth.'}
+ if candidates:
+  c=candidates[-1];return {'status':'ambiguous_target' if c['mapped'] or c.get('maskCandidates') else 'gesture_no_mapped_target','current':now-c['timestamp']<=.8,'observedAt':iso(c['timestamp']),'evidenceAgeMs':round((now-c['timestamp'])*1000),'arm':c['arm'],'mappedCandidates':c['mapped'],'cameraMaskCandidates':c.get('maskCandidates',[]),'sourceObservationIds':c['sourceObservationIds'],'receiverArrivalSkewMs':c['skew'],'limitations':'A single arm-direction sample or near-cone overlap is not sufficient to infer a target; ungrounded masks have unknown depth.'}
+ return {'status':'no_reliable_pointing_evidence','current':False,'observedStereoPairsConsidered':observed_pairs,'requestedArm':side,'limitations':'No sufficiently extended, well-observed stereo arm in the short current/recent window. An object cannot be inferred.'}
+
+def _sense_pointing_mp(args=None,state=ROOT/'state',now=None):
+ args=args or {};current_query=now is None;side=args.get('side','either');recent=float(args.get('recentSeconds',6));recent=min(6.,max(.5,recent));now=dt.datetime.now(UTC).timestamp() if now is None else now
+ if side not in ('either','left','right'):raise ValueError('side must be left, right or either')
+ state=pathlib.Path(state);cal=state/'calibration';room=read_json(state/'station-room.json');arch=read_json(cal/'normal-light-20261227-2212/scan/architectural-wireframe.json');transform=read_json(cal/'reference-display-transform.json')
+ if not room or not arch or not transform:return {'status':'sensing_unavailable','reason':'Room calibration or object geometry unavailable.'}
+ floor=room.get('room',{}).get('floor',{});plane=floor.get('plane',{});n=np.array(plane.get('normal',[]));d=plane.get('offset');bounds=np.array([p for ring in floor.get('outlines',[]) for p in ring],float)
+ if n.shape!=(3,) or d is None or not len(bounds):return {'status':'sensing_unavailable','reason':'Measured floor frame absent.'}
+ B=np.array(transform['basis']);lo,hi=bounds[:,[0,2]].min(0),bounds[:,[0,2]].max(0);cams={s:read_json(cal/f'{s}-registration.json') for s in ('living','kitchen')};motion={s:read_json(cal/f'{s}-motion-state.json') for s in cams}
+ if any(not c or not c.get('registeredAt') or not motion[s] or motion[s].get('needsRelocalization') or motion[s].get('registrationGeneration')!=c.get('registeredAt') for s,c in cams.items()):return {'status':'sensing_unavailable','reason':'Both current camera registrations are required for stereo pointing.'}
+ if current_query and not current_registration_valid(state,cams,now):return {'status':'sensing_unavailable','reason':'Calibrated current camera registration is unverified or moving.'}
+ masks={s:read_json(state/'segmentation'/f'{s}.json') for s in cams};db=sqlite3.connect((state/'observations.sqlite').as_uri()+'?mode=ro',uri=True,timeout=.5)
+ try:rows={s:load_rows(db,s,c,now-recent,now) for s,c in cams.items()}
+ finally:db.close()
+ a,b=rows['living'][::2],rows['kitchen'];bt=[v[0] for v in b];candidates=[];observed_pairs=0
+ for t,aa in a:
+  k=bisect.bisect_left(bt,t);opts=[b[x] for x in (k-1,k) if 0<=x<len(b)]
+  if not opts:continue
+  tt,bb=min(opts,key=lambda v:abs(v[0]-t))
+  if abs(tt-t)>.18:continue
+  for x,y,z in pair_frame(aa,bb,B,n,d,lo,hi):
+   observed_pairs+=1;rig=z['rigPose'];personKey=tuple(p.get('sensorTrackId') if p.get('sensorTrackId') is not None else ('unidentified',p['observationId'],p['personIndex']) for p in (x,y))
+   for s in ('left','right') if side=='either' else (side,):
+    arm=qualify_arm(rig,s,n,x,y,B)
+    if not arm:continue
+    mapped=mapped_candidates(arm,arch.get('objects',[]));sr={'living':x,'kitchen':y};maskHits=[]
+    limit=mapped[0]['distanceRoomUnits'] if mapped and mapped[0]['insideContour'] else 12.
+    for src,cam in cams.items():maskHits.extend(mask_candidates(arm,src,cam,masks[src],min(t,tt),B,sr,max_distance=limit))
+    candidates.append({'timestamp':min(t,tt),'arm':arm,'mapped':mapped,'maskCandidates':maskHits,'sourceObservationIds':[x['observationId'],y['observationId']],'skew':round(abs(tt-t)*1000,1),'personKey':personKey})
+ return summarize(candidates,now,side,observed_pairs,None)
+
+def sense_pointing(args=None,state=ROOT/'state',now=None):
+ result=_sense_pointing_mp(args,state,now)
+ # Historical queries never read current snapshots. Current pointing only invokes this
+ # bounded secondary model when the actual MP stereo result is not already decisive.
+ if now is None and result.get('status') not in ('likely_mapped_target','sensing_unavailable'):
+  try:
+   from dwpose_pointing import supplemental
+   evidence=supplemental(state,(args or {}).get('side','either'),(read_json,pair_frame,arm_from_rig,mapped_candidates,mask_candidates,triangulate_joint,iso));result['supplementaryDWPose']=evidence
+   if result.get('status')=='no_reliable_pointing_evidence' and evidence.get('status')=='ambiguous_target':result['status']='ambiguous_target';result['limitations']='No independently reliable measured target. Supplemental DWPose offers a model-supported directional candidate only.'
+  except (OSError,ValueError,RuntimeError,sqlite3.Error,ImportError) as e:result['supplementaryDWPose']={'status':'supplementary_unavailable','reason':type(e).__name__}
+ return result
+
+if __name__=='__main__':
+ try:print(json.dumps(sense_pointing(json.loads(sys.argv[1]) if len(sys.argv)>1 else {}),separators=(',',':')))
+ except Exception as e:print(json.dumps({'status':'sensing_unavailable','reason':type(e).__name__}))

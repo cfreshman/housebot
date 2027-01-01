@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "example-microphone",
+  "modality": "audio",
+  "direction": "input",
+  "interface": {
+    "events": [
+      {"name":"pcm","payload":{"type":"object","required":["sampleStart","sampleEnd","sampleRate","evidenceId"]}}
+    ]
+  },
+  "spatial": {"coordinateFrame":null,"pose":null}
+}

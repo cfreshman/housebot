@@ -1,0 +1,10 @@
+param([Parameter(Mandatory=$true)][string]$Source)
+$ErrorActionPreference="Stop"
+$dir=$PSScriptRoot
+$py='__HB_root_home_slash_7ed55b71a2f211__/.venv-map/Scripts/python.exe'
+$log=Join-Path $dir 'offline-camera-calibration.receipts.jsonl'
+# One exact scheduled job, bounded guard checks and one phase at most. Result receipts only.
+& $py "$dir/guarded_offline_camera_step.py" --source $Source 2>&1 | ForEach-Object {$_ | Add-Content -LiteralPath $log -Encoding utf8}
+# A terminal queue row means no further autonomous attempts; root reviews before any map write.
+$done=& '__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe' -c "import sqlite3,pathlib,sys; p=pathlib.Path('__HB_root_home_slash_7ed55b71a2f211__/state/initial-camera-calibration-candidates.sqlite'); print('yes' if p.exists() and sqlite3.connect(p.resolve().as_uri()+'?mode=ro',uri=True).execute('select 1 from attempts where source=? and stage=? limit 1',(sys.argv[1],'terminal')).fetchone() else 'no')" $Source
+if($done -eq 'yes'){Disable-ScheduledTask -TaskName 'Housebot.OfflineInitialCalibration.Laptop' -ErrorAction SilentlyContinue | Out-Null}

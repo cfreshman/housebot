@@ -1,0 +1,18 @@
+"""Re-localize moved cameras using actual background matches to the shared map."""
+from pathlib import Path
+import datetime as dt,json,subprocess,sys,time
+import numpy as np
+base=Path(r'__HB_root_home_windows_23622f586946a3__\state\calibration');script=Path(__file__).with_name('register_cameras.py');seen=set()
+while True:
+ for src in ('living','kitchen'):
+  try:
+   motion=json.loads((base/f'{src}-motion-state.json').read_text()); key=motion.get('moveKeyframe'); livepath=base/f'{src}-registration.json';old=json.loads(livepath.read_text()) if livepath.exists() else {}
+   if not motion.get('needsRelocalization') or not key or key in seen or key==old.get('keyframe') or not (base/key).is_file():continue
+   seen.add(key); print(src,'registering',key,flush=True);result=subprocess.run([sys.executable,str(script),str(base/key)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=90)
+   candidate=base/f'{Path(key).stem}-registration.json'
+   if result.returncode or not candidate.exists():print(src,'registration unavailable',flush=True);continue
+   cal=json.loads(candidate.read_text());quality=cal.get('registered_points',0)>=15 and cal.get('heldout',0)>=3 and cal.get('median_reprojection_px',999)<6 and cal.get('p90_reprojection_px',999)<15
+   if not quality:print(src,'insufficient registration quality',cal.get('registered_points'),flush=True);continue
+   cal.update({'keyframe':key,'registeredAt':dt.datetime.now(dt.timezone.utc).isoformat()});temp=livepath.with_suffix('.tmp');temp.write_text(json.dumps(cal,indent=2));temp.replace(livepath);print(src,'registered',cal['registered_points'],'landmarks; median px',cal['median_reprojection_px'],flush=True)
+  except (OSError,ValueError,KeyError,subprocess.TimeoutExpired) as e:print(src,type(e).__name__,flush=True)
+ time.sleep(2)

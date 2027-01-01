@@ -1,0 +1,15 @@
+/* One scene, adjacent camera rail, a dedicated space below for live audio
+   when the local Station supplies it. No transformation of the media. */
+:where(.hb-media-deck,.station-housebot-view:not([hidden])) {
+ --scene-gap:8px;
+ display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+ gap:var(--scene-gap);min-height:0;min-width:0;flex:1
+}
+:where(.hb-media-deck,.station-housebot-view) :where(.hb-map,.hb-main,.hb-feeds,.hb-side) {min-width:0;min-height:0}
+@media (min-width:800px) and (min-height:480px){
+ :where(.hb-media-deck,.station-housebot-view:not([hidden])):not(.camera-only) {
+  grid-template-columns:minmax(0,2.25fr) minmax(240px,1fr);
+  grid-template-rows:minmax(0,1fr)
+ }
+ :where(.hb-media-deck,.station-housebot-view) :where(.hb-feeds,.hb-side) {grid-column:2}
+}

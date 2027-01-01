@@ -1,0 +1,64 @@
+import {randomBytes,randomUUID,createHash,scrypt,timingSafeEqual} from 'node:crypto'
+import {sensorEnrollment} from './sensor-enrollment.mjs'
+import {promisify} from 'node:util'
+import {readFile,writeFile,rename} from 'node:fs/promises'
+import {createServer} from 'node:http'
+const derive=promisify(scrypt),hash=x=>createHash('sha256').update(x).digest('hex'),secret=()=>randomBytes(32).toString('base64url'),valid=/^[A-Za-z0-9_-]{43}$/
+const eq=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b))
+export function createPairAuthority({file,origin,owner=()=>null,now=Date.now}){
+ let qr=null,serial=Promise.resolve()
+ const locked=f=>{const p=serial.then(f);serial=p.catch(()=>{});return p}
+ async function read(){try{return JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code==='ENOENT')return {password:null,grants:[]};throw e}}
+ async function save(x){const tmp=file+'.'+randomUUID()+'.tmp';await writeFile(tmp,JSON.stringify(x),{flag:'wx',mode:0o600});await rename(tmp,file)}
+ async function status(){return {configured:!!(await read()).password}}
+ function issue(action,password){return locked(async()=>{
+   if(!owner())throw Object.assign(Error('Turtle Hares owner unavailable'),{status:503})
+   if(typeof password!=='string'||!password.length||password.length>256)throw Object.assign(Error('Password required'),{status:400})
+   const db=await read()
+   if(action==='create'&&!db.password){const salt=randomBytes(16).toString('hex');const key=await derive(password,salt,32);db.password={salt,hash:key.toString('hex')};await save(db)}
+   else if(action==='unlock'&&db.password){const key=await derive(password,db.password.salt,32);if(!eq(key.toString('hex'),db.password.hash))throw Object.assign(Error('Incorrect password'),{status:401})}
+   else throw Object.assign(Error('Password state changed'),{status:409})
+   const token=secret(),expiresAt=now()+120000;qr={hash:hash(token),expiresAt,owner:owner()};return {url:origin+'/housebot/#pair='+token,expiresAt}
+ })}
+ const enrollment=sensorEnrollment({owner,lookup,now,grantSensor:({pk,desk,current,valid})=>locked(async()=>{
+  const db=await read()
+  if(!valid()||!current||owner()!==current)return null
+  const viewerId=randomUUID(),credential=secret()
+  db.grants.push({viewerId,hash:hash(credential),pk,owner:current,scope:'housebot-sensor'})
+  await save(db);return {viewerId,credential,desk,pk}
+ })})
+ function admit(input,deskPk){
+  if(input?.flow==='display-v1')return enrollment.start(input,deskPk)
+  return locked(async()=>{
+   const db=await read(),current=owner();if(!current)return null
+   if(input.type==='pair'){
+    if(input.scope!==undefined&&input.scope!=='housebot-sensor')return null;
+    if(!qr||qr.owner!==current||qr.expiresAt<=now()||!valid.test(input.grant||'')||!eq(hash(input.grant),qr.hash)||typeof input.pk!=='string'||!/^B[\w-]{86}$/.test(input.pk))return null
+    // Consume once before issuing a scoped credential. Existing TH peer never changes.
+    qr=null;const viewerId=randomUUID(),credential=secret();db.grants.push({viewerId,hash:hash(credential),pk:input.pk,owner:current,scope:input.scope??"housebot-app"});await save(db)
+    return {viewerId,credential,desk:deskPk,pk:input.pk}
+   }
+   if(input.type==='resume'&&valid.test(input.credential||'')){
+     const g=db.grants.find(x=>x.viewerId===input.viewerId&&x.owner===current&&eq(x.hash,hash(input.credential)))
+     if(g)return {viewerId:g.viewerId,desk:deskPk,pk:g.pk}
+   }
+   return null
+ })}
+ async function lookup(id){const db=await read();return db.grants.find(x=>x.viewerId===id&&x.owner===owner())||null}
+ return {status,issue,admit,lookup,manageSensor:enrollment.manage}
+}
+export function startPairingLoopback(authority,{port=18784,stationIntercom=null}={}){
+ const server=createServer(async(req,res)=>{
+  const reply=(status,data)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'private, no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))}
+  if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!=='127.0.0.1:'+port)return reply(404,{error:'Unavailable'})
+  if(req.url==='/intercom'&&stationIntercom){try{if(req.method!=='POST'||!String(req.headers['content-type']).startsWith('application/json'))return reply(405,{error:'Unavailable'});let raw='';for await(const b of req){raw+=b;if(raw.length>2048)return reply(413,{error:'Request too large'})}return reply(200,await stationIntercom(JSON.parse(raw)))}catch{return reply(503,{error:'Intercom unavailable'})}}
+  if(req.url!=='/pairing')return reply(404,{error:'Unavailable'})
+  try{if(req.method==='GET')return reply(200,await authority.status())
+   if(req.method!=='POST'||!String(req.headers['content-type']).startsWith('application/json'))return reply(405,{error:'Unavailable'})
+   let raw='';for await(const b of req){raw+=b;if(raw.length>2048)return reply(413,{error:'Request too large'})}
+   const input=JSON.parse(raw);return reply(200,await authority.issue(input.action,input.password))
+  }catch(e){reply(e.status||503,{error:e.status===401?'Incorrect password':e.status===409?'Password state changed':'Pairing unavailable'})}
+ })
+ server.listen(port,'127.0.0.1');return server
+}
+

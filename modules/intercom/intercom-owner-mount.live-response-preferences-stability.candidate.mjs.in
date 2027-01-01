@@ -1,0 +1,42 @@
+import {createPocketStreamSpeaker} from './pocket-tts-stage/pocket-speaker.mjs';
+import {createIntercomDucking} from './intercom-program-duck.playback-ready.candidate.mjs';
+import {existsSync,writeFileSync} from 'node:fs';
+import {createSpokenIntercom} from './intercom-spoken-response.live-candidate.mjs';
+import {createRainConversationSpeaker} from '../../messages/housebot-adapters.mjs';
+import {rainTimers,timerAction} from '../../control/rain-timers.mjs';
+
+import {captureSharedIntercom} from './shared-asr-ipc.live-response.candidate.mjs';
+
+// Mount within the existing local paired publisher, not a new public service.
+// Inject the current paired PC credential and owner authority at runtime.
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {createIntercomHostBridge} from './intercom-host-bridge.integrated-candidate.mjs';
+import {createKioskHostSession} from './intercom-kiosk-host-session.stability.candidate.mjs';
+import {createOwnerIntercomProvider} from './intercom-owner-provider.candidate.mjs';
+import {createOwnerIntercomAudioPreferences,createAcceptedAudioPolicies} from './intercom-owner-audio-preferences.mjs';
+export async function mountOwnerIntercom({instanceRoot,origin,peer,desk,authority,config,fetchImpl=fetch,onIncoming,activeOwner=()=>peer.code}){
+ const ic=config??JSON.parse(readFileSync(join(instanceRoot,'intercom-host.json'),'utf8'));
+ if(ic.enabled!==true||typeof ic.tokenFile!=='string'||typeof ic.endpoint!=='string'||!peer?.paired||!peer.code||!desk?.token)throw Error('Explicit paired resident intercom activation required');
+ const duck=createIntercomDucking({path:join(instanceRoot,"intercom-program-duck.json"),ownerActive:()=>activeOwner()===peer.code});
+ const ownerRpc=async(path,data)=>{let r;try{r=await fetchImpl(origin+'/v1/housebot-guest/'+path,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin,'x-th-key':desk.token},body:JSON.stringify({...data,device:peer.code}),signal:AbortSignal.timeout(path==='owner-real-intercom-list'?1800:7000),redirect:'error'})}catch{throw Object.assign(Error('Intercom owner transport unavailable'),{transient:true})}if(!r.ok)throw Object.assign(Error('Intercom owner RPC unavailable'),{transient:r.status>=500||r.status===429});const x=await r.json();if(!x.ok)throw Error('Intercom owner request rejected');if(path==="owner-real-intercom-list")duck.observe(x.result);else if(path==="owner-real-intercom-decision")duck.decision(x.result);return x.result};
+ const selectMic=async id=>{const m=JSON.parse(readFileSync(join(instanceRoot,'intercom-host-mic-status.json'),'utf8'));if(!m.ready||Date.now()-m.at>2500||id!==null&&id!==m.id||!Number.isSafeInteger(m.generation))throw Error('Current room microphone unavailable');return {id:m.id,generation:m.generation,label:m.label}};
+ const authorizeViewer=async ctx=>{if(ctx?.active?.()!==true||activeOwner()!==peer.code)return null;if(ctx.viewerId!==undefined&&ctx.viewerId!==null){const grant=await authority.lookup(ctx.viewerId);if(!grant||grant.owner!==peer.code||grant.scope!=='housebot-app')return null}return peer.code};
+ const bridge=createIntercomHostBridge({endpoint:ic.endpoint,token:readFileSync(ic.tokenFile,'utf8').trim(),authorizeOwner:async id=>id===peer.code,verifyAdmission:async(id,a)=>(await ownerRpc('owner-real-intercom-list',{})).some(x=>x.state==='accepted'&&x.sessionId===a.sessionId&&x.epoch===a.epoch)});
+ await bridge.listen();const audioPreferences=createOwnerIntercomAudioPreferences({instanceRoot}),acceptedAudioPolicies=createAcceptedAudioPolicies();const hostReceipts=[];const output=ic.kioskOutput;let kiosk=null;if(output?.destinationId&&output?.referenceSourceId){kiosk=createKioskHostSession({endpoint:ic.kioskPipe,token:readFileSync(ic.kioskTokenFile,'utf8').trim(),destinationId:output.destinationId,referenceSourceId:output.referenceSourceId,owner:peer.code,ownerRpc,selectMic,bridge,policyFor:s=>acceptedAudioPolicies.get(s),onReceipt:event=>{try{hostReceipts.push(event);if(hostReceipts.length>24)hostReceipts.shift();writeFileSync(join(instanceRoot,"intercom-host-lifecycle.json"),JSON.stringify({at:Date.now(),events:hostReceipts}))}catch{}}});await kiosk.listen()}
+ const provider=createOwnerIntercomProvider({bridge,ownerRpc,selectMic,authorizeViewer,audioPreferences,acceptedAudioPolicies,consoleOutput:ctx=>kiosk?{...output,controlOnly:true}:ic.consoleOutputs?.[ctx.viewerId??'original-owner']??null,onIncoming,onDecision:(r,c)=>{if(r.state==='accepted'&&r.sessionId)acceptedAudioPolicies.remember(r.sessionId,c);void kiosk?.refresh()},hostStatus:()=>kiosk?.status()??null});
+  const settings=JSON.parse(readFileSync(new URL('../../work/housebot-wake/conversation-active.json',import.meta.url),'utf8'));
+ const macSelected=readFileSync(join(instanceRoot,'phone-decoder.txt'),'utf8').trim()==='__HB_installation_label_081a2c2dde42a4__'; const decoder=macSelected?{token:readFileSync(ic.tokenFile,'utf8').trim()}:null;
+ const speaker=createRainConversationSpeaker({streamSpeak:createPocketStreamSpeaker({route:'housebot-intercom'}),timerAction:(op,args,ctx)=>timerAction(op,args,{...ctx,call:(req,opts)=>rainTimers(req.op==='speak'&&req.route==='housebot-voice'?{...req,route:'housebot-intercom'}:req,opts)}),rainTimers,managedVoice:()=>!existsSync(new URL('../../work/housebot-wake/managed-voice.disabled',import.meta.url))});
+ const spokenReceipts=[]; const voice=decoder?createSpokenIntercom({list:()=>ownerRpc('owner-real-intercom-list',{}),
+  decide:async m=>{const selected=audioPreferences.get();const r=await ownerRpc('owner-real-intercom-decision',m);if(r.state==='accepted'&&r.sessionId)acceptedAudioPolicies.remember(r.sessionId,selected);void kiosk?.refresh();return r},
+  speak:duck.wrapSpeak(speaker),
+  listenResponse:opt=>captureSharedIntercom(decoder,opt),
+  ready:()=>bridge.connected()&&!!kiosk?.ready(),
+  onContextStart:({id})=>duck.beginPending(id),onContextEnd:({id})=>duck.endPending(id),
+  onReceipt:event=>{try{spokenReceipts.push({...event,at:event.at??Date.now()});if(spokenReceipts.length>16)spokenReceipts.shift();writeFileSync(join(instanceRoot,'intercom-spoken-status.json'),JSON.stringify({at:Date.now(),events:spokenReceipts}))}catch{}}}):null;
+ const voiceTimer=setInterval(()=>void voice?.step(),1000);voiceTimer.unref?.();
+ let closed=false,checking=false;const heartbeat=async()=>{if(closed||checking)return;checking=true;try{await ownerRpc("owner-real-intercom-list",{});await provider.reconcile();let ready=false;try{ready=bridge.connected()&&(kiosk?kiosk.ready():provider.consoleReady())&&!!await selectMic(null)}catch{};await ownerRpc('owner-real-intercom-readiness',{ready})}catch{}finally{checking=false}};const monitor=setInterval(()=>void heartbeat(),1500);monitor.unref?.();
+ return {provide:provider.provide,async close(){if(closed)return;closed=true;duck.close();clearInterval(monitor);clearInterval(voiceTimer);voice?.close();provider.close();await kiosk?.close();await bridge.close();try{await ownerRpc('owner-real-intercom-readiness',{ready:false})}catch{}}};
+}
+

@@ -1,0 +1,26 @@
+import sys, time, pathlib, subprocess, ast
+root=pathlib.Path("__HB_root_home_slash_7ed55b71a2f211__")
+sys.path.insert(0,str(root/"src/housebot/perception"))
+from direct_gopro import DirectGoPro
+from local_udp_fanout import LocalUdpFanout
+camera=DirectGoPro(root/"state/gopro-cohn/kitchen.json")
+fanout=LocalUdpFanout(camera.ip,8554,clock_source="kitchen",clock_path=root/"state/camera-clock-kitchen.json")
+relay=None
+try:
+    # Reuse exact existing relay arguments, without its recovery/adaptive launch hooks.
+    tree=ast.parse((root/"research/native-qa-stage/supervise_clean_nvenc.py").read_text())
+    assignment=next(n for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="args" for t in n.targets))
+    args=eval(compile(ast.Expression(assignment.value),"<existing-relay-args>","eval"),{"ff":r"__HB_home_directory_8cf76a5b97a79d__\dev\ffmpeg\bin\ffmpeg.exe","port":19554})
+    time.sleep(2)
+    status=fanout.clock_probe.decoder_status()
+    print("initial packet age",status.get("packetAge"),flush=True)
+    if status.get("packetAge",999)>2:
+        camera.start(8554)
+        print("restarted original SuperView transport",flush=True)
+    while True:
+        relay=subprocess.Popen(args,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        relay.wait()
+        time.sleep(1)
+finally:
+    if relay and relay.poll() is None:relay.terminate()
+    fanout.close()

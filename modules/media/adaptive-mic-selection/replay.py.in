@@ -1,0 +1,54 @@
+import json,pathlib,time,math,sys
+import numpy as np
+from collections import deque,Counter
+from selector import Selector,Evidence
+sys.path.insert(0,r'__HB_root_platform_slash_79f01eb0b9ccb8__/Housebot/intercom/speech-level-stage')
+from speech_conditioned_agc import DetectorNormalizer
+from openwakeword.vad import VAD
+P=pathlib.Path(r'__HB_root_home_slash_7ed55b71a2f211__/research/microphone-comparison-stage/mic-ab-20261230-121340-121457')
+N=1280;R=16000;DT=N/R
+names=['PC','MacBook','__HB_installation_label_f6f98ef7494c23__','iPad'];offsets={'PC':.15,'__HB_installation_label_f6f98ef7494c23__':.05,'iPad':-.10,'MacBook':0}
+x={k:np.load(P/(k+'.npy'),mmap_mode='r') for k in names}
+q=json.loads((P/'speech-level-full-numeric.json').read_text(encoding='utf-8-sig'))
+# Receiver time only, no future samples or alignment alteration in selection.
+# Use independent consensus only to evaluate later.
+labels=q['vadConsensusIntervals']
+f=np.fft.rfftfreq(N,1/R);band=(f>=300)&(f<3400);win=np.hanning(N)
+def energy(a):
+    b=(a-a.mean())*win
+    return max(1e-9,float(np.sum(np.abs(np.fft.rfft(b))[band]**2)))
+def in_voice(t):return any(a<=t<b for a,b in labels)
+vads={k:VAD(n_threads=1) for k in names};norm={k:DetectorNormalizer() for k in names}
+noise={k:deque(maxlen=100) for k in names};gaps={k:False for k in names};seq={k:0 for k in names}
+sel=Selector('PC');results=[];events=[];st=time.perf_counter();cost=0.
+for i in range(len(x['PC'])//N):
+    t=(i+.5)*DT;rows=[];quality={}
+    for k in names:
+        a=x[k][i*N:(i+1)*N]
+        if not np.isfinite(a).all():
+            if not gaps[k]:vads[k].reset_states();norm[k]=DetectorNormalizer();noise[k].clear();seq[k]+=1
+            gaps[k]=True;rows.append(Evidence(k,str(seq[k]),False,True,0,None));continue
+        gaps[k]=False
+        z=np.rint(a).astype(np.int16);p=float(vads[k].predict(norm[k].apply(z),frame_size=640))
+        en=energy(a);floor=float(np.median(noise[k])) if len(noise[k])>=6 else None
+        snr=None if floor is None else 10*math.log10(max(en-floor,1e-9)/floor)
+        if p<.2:noise[k].append(en)
+        rows.append(Evidence(k,str(seq[k]),True,True,p,snr,float(np.mean(abs(a)>=32760)),0,None))
+        quality[k]={'vad':p,'snr':snr}
+    ts=time.perf_counter();choice=sel.update(rows);cost+=time.perf_counter()-ts
+    if choice.source!=choice.previous:events.append({'t':round(t,2),'from':choice.previous,'to':choice.source,'reason':choice.reason,'transition':choice.transition,'locked':choice.utterance_locked})
+    results.append((t,choice.source,quality))
+def summarize(fixed=None):
+    selected=[(t,fixed or k,q) for t,k,q in results if in_voice(t)]
+    valid=[(t,k,q[k]) for t,k,q in selected if k in q]
+    snr=[r['snr'] for t,k,r in valid if r['snr'] is not None]
+    return {'voiceConsensusFrames':len(selected),'availableFrames':len(valid),
+      'estimatedCausalSnrMedianDb':round(float(np.median(snr)),2) if snr else None,
+      'normalizedVadPositivePct':round(100*sum(r['vad']>=.5 for t,k,r in valid)/max(1,len(selected)),2),
+      'sourceCounts':dict(Counter(k for t,k,r in valid))}
+out={'scope':'authorized 77s raw mic recording; selection simulation only, no source AEC reference equivalence or true alignment claimed',
+'elapsedSec':round(time.perf_counter()-st,3),'selectorCpuWallMs':round(cost*1000,2),
+'frames':len(results),'switches':events,'consensusMetrics':{'adaptive':summarize(),**{k:summarize(k) for k in names}},
+'limits':'consensus derived from installed VAD across mics, not human annotation; causal noise estimate only; no PCM stitched or emitted; reference_complete=true simulated raw-only offline, production must require verified source-specific AEC; offsets not used to align playback'}
+print(json.dumps(out,indent=2))
+

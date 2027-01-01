@@ -1,0 +1,15 @@
+[Unit]
+Description=housebot enrollment
+After=network.target
+
+[Service]
+Type=simple
+User=housebot
+WorkingDirectory=/opt/housebot
+StateDirectory=housebot
+Environment=PYTHON=/usr/bin/python3
+ExecStart=/usr/bin/node tools/service.mjs --data /var/lib/housebot
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

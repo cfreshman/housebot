@@ -1,0 +1,31 @@
+import {chromium,webkit} from 'file:///__HB_root_home_slash_7ed55b71a2f211__/src/housebot/interfaces/splat-viewer/node_modules/playwright-core/index.mjs';
+import {qrcode} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/KioskArchive/LoadingSite/qrcode-generator.mjs';
+import {readFileSync,writeFileSync,existsSync,unlinkSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {randomBytes} from 'node:crypto';
+const token=randomBytes(32).toString('base64url'),url='https://__HB_host_1c2e468f1c64dd__/housebot/sensor/',src='https://__HB_host_1c2e468f1c64dd__/housebot/#pair='+token,qr=qrcode(0,'M');qr.addData(src,'Byte');qr.make();
+const name=process.argv[2]||'before',mobile=process.argv.includes('phone'),motion=process.argv.includes('reduce'),mode=process.argv.includes('webkit')?'webkit':'chromium',slug=name+'-'+mode+(mobile?'-phone':'-desktop')+(motion?'-reduce':'');
+const y4m=resolve('receipts/test-'+slug+'.y4m'),w=640,h=480;
+let blank=Buffer.alloc(w*h*1.5,128);blank.fill(228,0,w*h);const full=Buffer.from(blank);
+for(let i=0;i<qr.getModuleCount();i++)for(let j=0;j<qr.getModuleCount();j++)if(qr.isDark(i,j))for(let y=0;y<6;y++){const start=(120+i*6+y)*w+190+j*6;full.fill(16,start,start+6)}
+const frame=b=>Buffer.concat([Buffer.from('FRAME\n'),b]);writeFileSync(y4m,Buffer.concat([Buffer.from('YUV4MPEG2 W640 H480 F5:1 Ip A1:1 C420\n'),...Array(12).fill(frame(blank)),...Array(14).fill(frame(full))]));
+let browser;const r={slug,synthetic:true,errors:[],pair:0,onlyCamera:false};
+try{
+ browser=await chromium.launch({headless:true,executablePath:'__HB_home_directory_9834370c863b42__/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe',args:['--disable-background-networking','--mute-audio','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-video-capture='+y4m]});
+ const c=await browser.newContext({serviceWorkers:'block',viewport:mobile?{width:393,height:793}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:mobile?3:1,reducedMotion:motion?'reduce':'no-preference'});
+ await c.routeWebSocket('**/*',ws=>ws.onMessage(data=>{const m=JSON.parse(data);if(m.type==='pair'){r.pair++;r.correct=m.grant===token&&m.scope==='housebot-sensor';ws.send(JSON.stringify({type:'refused'}))}}));
+ await c.route('**/*',async route=>{
+  const u=new URL(route.request().url());if(u.origin!=='https://__HB_host_1c2e468f1c64dd__'||route.request().method()!=='GET'){r.errors.push('external');return route.abort()}
+  const f=u.pathname.slice('/housebot/sensor/'.length)||'index.html';
+  if(name==='after'&&u.pathname.startsWith('/housebot/sensor/')&&existsSync('after/'+f))return route.fulfill({path:'after/'+f,contentType:f.endsWith('css')?'text/css':f.endsWith('html')?'text/html':'text/javascript'});
+  return route.continue()
+ });
+ const p=await c.newPage();p.on('pageerror',e=>r.errors.push(e.message.slice(0,89)));p.on('response',q=>{if(q.status()>=400)r.errors.push(new URL(q.url()).pathname+q.status())});
+ await p.goto(url,{waitUntil:'domcontentloaded',timeout:17000});
+ await p.locator('#scan').waitFor({timeout:6000}); await p.screenshot({path:'receipts/'+slug+'-gate.png',scale:'css'});
+ await p.locator('#scan').click({timeout:3500});await p.waitForTimeout(770);
+ r.info=await p.evaluate(()=>{const get=id=>document.getElementById(id),rect=id=>{let b=get(id).getBoundingClientRect();return [Math.round(b.y),Math.round(b.bottom)]};return {status:get('pairStatus').innerText,top:rect('reader'),finder:rect('finder'),cancel:rect('cancel'),h:innerHeight,main: getComputedStyle(document.querySelector('main')).overflow,tracks:get('finder').srcObject?.getTracks().map(t=>t.kind)}});
+ await p.screenshot({path:'receipts/'+slug+'-scan.png',scale:'css'});
+ for(let i=0;i<64&&!r.pair;i++)await p.waitForTimeout(120);
+ await p.waitForTimeout(250);r.released=await p.evaluate(()=>!document.getElementById('finder').srcObject);r.onlyCamera=r.info.tracks?.join(',')==='video'
+}catch(e){r.failure=e.message.split('\n')[0].slice(0,150)}finally{await browser?.close();unlinkSync(y4m);writeFileSync('receipts/'+slug+'.json',JSON.stringify(r,null,2));console.log(r)}

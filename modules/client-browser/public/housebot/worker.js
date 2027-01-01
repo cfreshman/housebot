@@ -1,0 +1,7 @@
+// Owner PWA app shell is network-only. Never cache UI files or restore a stale
+// offline shell. Only remove our former shell caches; no IndexedDB, pairing,
+// authorization, Guest or unrelated app caches are modified.
+const ownerStatic=new Set(['/housebot/','/housebot/app.mjs','/housebot/style.css','/housebot/manifest.webmanifest','/housebot/icon-180.png','/housebot/icon-192.png','/housebot/icon-512.png','/housebot/pwa-shell.mjs','/housebot/ipad-mode.mjs','/housebot/housebot-rpc.mjs','/housebot/housebot-connect.mjs','/housebot/housebot-media.mjs','/housebot/camera-sync.css','/housebot/camera-sync.mjs','/housebot/camera-clock-basis.mjs','/housebot/knowledge-explorer.css','/housebot/knowledge-explorer.mjs','/housebot/guest-owner-settings.mjs','/housebot/history-view.mjs','/housebot/archive-view.mjs','/housebot/archive-view.css','/housebot/calls-view.mjs','/housebot/calls-view.css','/store.mjs','/keys.mjs','/icons.svg','/noto-sans-mono.ttf']);
+self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('housebot-shell-'))await caches.delete(key);await self.clients.claim()})()));
+self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==self.location.origin)return;if(!ownerStatic.has(u.pathname)&&!u.pathname.startsWith('/housebot/intercom/'))return;e.respondWith(fetch(e.request,{cache:'no-store'}))});

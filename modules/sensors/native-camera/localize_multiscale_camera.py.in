@@ -1,0 +1,54 @@
+import os,sys,time,json
+os.environ['OMP_NUM_THREADS']='1';os.environ['OPENBLAS_NUM_THREADS']='1'
+from pathlib import Path
+import numpy as np,cv2
+cv2.setNumThreads(1)
+sys.path.insert(0,'__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage')
+from external_camera_ring import latest
+source=sys.argv[1] if len(sys.argv)>1 else '__HB_installation_label_081a2c2dde42a4__-camera'
+row=latest(source,age=10)
+if not row and '--archive-diagnostic' in sys.argv:
+ from sensor_archive import archived
+ from datetime import datetime
+ st=Path('__HB_root_home_slash_7ed55b71a2f211__/state')
+ m=json.loads((st/'local-camera-sensors'/f'{source}.json').read_text())
+ t=datetime.fromisoformat(m['lastReceivedAt']).timestamp()
+ rows=archived(st,source,t-1,t+.01,'video-frame')
+ if rows:row=rows[-1];print('ARCHIVED_DIAGNOSTIC_ONLY',flush=True)
+if not row: print('NO_FRESH_FRAME');sys.exit(1)
+_,meta,raw=row;img=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_GRAYSCALE)
+h,w=img.shape
+a=np.load('__HB_root_home_slash_7ed55b71a2f211__/state/calibration/map-descriptors-v1.npz'); desc=a['descriptors']; xyz=a['xyz'];ids=a['ids']
+# COLMAP and existing native map use multi-resolution SIFT. Upsampling merely
+# broadens descriptor scale search; fit continues in the original image coordinates.
+scale=max(1,1920/w)
+scaled=cv2.resize(img,(int(w*scale),int(h*scale)),interpolation=cv2.INTER_CUBIC)
+kp,q=cv2.SIFT_create(nfeatures=5000,contrastThreshold=.018).detectAndCompute(scaled,None)
+matcher=cv2.FlannBasedMatcher(dict(algorithm=1,trees=5),dict(checks=128));matches=matcher.knnMatch(q,desc,k=5)
+best={}
+for row in matches:
+ if len(row)<2:continue
+ m=row[0]; pid=int(ids[m.trainIdx]);other=next((x for x in row[1:] if ids[x.trainIdx]!=pid),None)
+ if other is None or m.distance>=.84*other.distance:continue
+ ratio=m.distance/other.distance
+ if pid not in best or ratio<best[pid][0]:best[pid]=(ratio,m.queryIdx,m.trainIdx)
+arr=list(best.items()); pts=np.array([kp[x[1][1]].pt for x in arr],np.float64)/scale; world=np.array([xyz[x[1][2]] for x in arr],np.float64); selected=np.array([x[0] for x in arr])
+print(json.dumps(dict(source=source,sha=meta['sha256'],size=[w,h],keypoints=len(kp),distinctMapMatches=len(arr),ratio=.84)),flush=True)
+if len(arr)<24:sys.exit(3)
+# deterministic split by independent landmark identity *before* all estimation
+train=selected%4!=0; test=~train
+if train.sum()<18 or test.sum()<6:print('INSUFFICIENT_SPLIT',int(train.sum()),int(test.sum()));sys.exit(3)
+def cells(p):return len(set((min(3,int(x/w*4)),min(3,int(y/h*4))) for x,y in p))
+cand=[]
+for f in [w*.45,w*.6,w*.8,w,w*1.25,w*1.6,w*2]:
+ K=np.array([[f,0,w/2],[0,f,h/2],[0,0,1]],np.float64)
+ ok,rv,tv,idx=cv2.solvePnPRansac(world[train],pts[train],K,None,iterationsCount=2500,reprojectionError=5,confidence=.999,flags=cv2.SOLVEPNP_EPNP)
+ if not ok or idx is None:continue
+ idx=idx.reshape(-1);rr=cv2.Rodrigues(rv)[0]; proj=cv2.projectPoints(world,rv,tv,K,None)[0][:,0]
+ err=np.linalg.norm(proj-pts,axis=1);positive=(world@rr.T+tv.reshape(3))[:,2]>0
+ hold=(err<8)&positive&test; tr=(err<8)&positive&train
+ c=dict(f=f,train=int(tr.sum()),heldout=int(hold.sum()),trainCells=cells(pts[tr]),heldoutCells=cells(pts[hold]),trainMedian=float(np.median(err[tr])) if tr.any() else None,heldoutMedian=float(np.median(err[hold])) if hold.any() else None,heldoutTotal=int(test.sum()))
+ cand.append(c)
+# Report candidate support only; this diagnostic never publishes pose/geometry.
+print(json.dumps(sorted(cand,key=lambda x:(x['heldout'],x['train']),reverse=True)),flush=True)
+

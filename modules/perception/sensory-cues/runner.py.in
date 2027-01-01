@@ -1,0 +1,460 @@
+"""Housebot on-demand cue snapshot and optional, idle-only local text reviewer.
+
+No cameras, microphone capture, model creation, graph edits, or shared message delivery.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import time
+import uuid
+
+HERE=Path(__file__).resolve().parent
+ROOT=Path('__HB_root_home_slash_7ed55b71a2f211__')
+STATE=ROOT/'state'
+K=ROOT/'research/knowledge-ledger-stage'
+Q=ROOT/'research/question-loop-stage'
+N=ROOT/'research/local-decision-bakeoff-stage'
+TURTLE=Path('__HB_root_platform_slash_79f01eb0b9ccb8__')
+CONFIG=TURTLE/'work/housebot-sensing/neutrino-decision-config.json'
+DB=K/'knowledge-live-candidate.sqlite'
+MODEL='SenseNova-Decision-4B Q4_K_M + F16 projector'
+sys.path[:0]=[str(HERE),str(K),str(Q),str(N),str(ROOT/'src/housebot/runtime')]
+# Runner-local numeric execution: avoid duplicated per-thread BLAS scratch buffers.
+# Preserve the same geometry algorithms and scan cadence; no global setting.
+os.environ['OPENBLAS_NUM_THREADS']='1'
+import temporal_cues as tc
+import coherence as co
+import knowledge_ledger as k
+from read_mapping import enable_read_mapping
+
+def read(path):
+    return json.loads(path.read_text(encoding='utf-8-sig'))
+
+def atomic(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_name('.'+uuid.uuid4().hex+'.new')
+    try:
+        with tmp.open('xb') as f:
+            f.write(k.enc(data).encode('utf-8'))
+            f.flush()
+            os.fsync(f.fileno())
+        for count in range(5):
+            try:
+                os.replace(tmp,path)
+                return
+            except PermissionError:
+                if count==4:raise
+                time.sleep(.02*(count+1))
+    finally:
+        tmp.unlink(missing_ok=True)
+
+def hexid(value):
+    return isinstance(value,str) and bool(re.fullmatch('[a-f0-9]{64}',value))
+
+def authority():
+    """Owner-local installation scope. The consuming host also checks each caller's grants."""
+    cfg=read(CONFIG)
+    if not (cfg.get('enabled') is True and Path(cfg['state']).resolve()==STATE.resolve()
+            and Path(cfg['knowledgeDb']).resolve()==DB.resolve()):
+        return None
+    registry=read(STATE/'station-room.json')
+    cameras={cam['id'] for cam in registry['cameras'] if isinstance(cam.get('id'),str)}
+    if isinstance(cfg.get('authorizedSources'),list):
+        cameras.intersection_update(cfg['authorizedSources'])
+    sources=set(cameras)
+    try:
+        mic=read(STATE/'audio-events.json')
+        if mic.get('schema')==1 and isinstance(mic.get('source'),str) and mic.get('rawAudioRetained') is True:
+            sources.add(mic['source'])
+    except (OSError,ValueError):
+        pass
+    transform=hashlib.sha256((STATE/'calibration/reference-display-transform.json').read_bytes()).hexdigest()
+    can_review=(cfg.get('localModelResidency') is True and cfg.get('provider')=='systemone-native'
+                and cfg.get('model')==MODEL and cfg.get('port')==18777
+                and Path(cfg.get('script','')).resolve()==(Q/'ask_decision_adapter.py').resolve())
+    return dict(sources=sorted(sources),map=transform,model=MODEL,canReview=can_review)
+
+def blocked():
+    """Honor explicit stop and machine hibernation state. Never start a group."""
+    if any((N/p).exists() for p in ('group-model-service.stop','sensenova-service.stop','lfm3-service.stop')):
+        return True
+    flag=Path(os.environ.get('LOCALAPPDATA',''))/'OrbitLocal/hibernate-controller.json'
+    return flag.exists() and read(flag).get('enabled') is not False
+
+def evidence_scope(c, q, scope, cutoff):
+    sources=set(q['sources'])
+    for eid in q['evidenceIds']:
+        if not hexid(eid):
+            return None
+        row=c.execute('SELECT source_kind,metadata FROM evidence WHERE id=? AND recorded_at<=? AND observed_at<=?',
+                      (eid,cutoff,cutoff)).fetchone()
+        if not row:return None
+        raw=json.loads(row['metadata'])
+        if raw.get('mapTransformSha256') and raw['mapTransformSha256']!=scope['map']:
+            return None
+        f=raw.get('frame') or raw
+        if row['source_kind'] in ('decision_evidence','local-scene-description'):
+            found={v['source'] for v in f.get('views') or [] if v.get('source')}
+            found.update(v for v in f.get('sources') or [] if isinstance(v,str))
+            audio=(f.get('audioCoverage') or {}).get('source')
+            if audio:found.add(audio)
+            if not found and f.get('source'):found.add(f['source'])
+            if not found:return None
+            sources.update(found)
+        elif row['source_kind']=='daily-event-ledger':
+            sources.update(f.get('sources') or [])
+    if not sources.issubset(scope['sources']):return None
+    return sorted(sources)
+
+def authorized_scan(scope,at,*,geometry=None):
+    with closing(k.ro(DB)) as c:
+        enable_read_mapping(c)
+        c.execute('BEGIN')
+        out=[]
+        import placement_cues
+        candidates=co.scan(c,STATE,asof=at,known_at=at)
+        cfg=read(CONFIG)
+        candidates.extend(placement_cues.scan(c,STATE,cfg['evidenceDb'],scope,at))
+        for q in candidates:
+            granted=evidence_scope(c,q,scope,at)
+            if granted is not None:
+                out.append({**q,'sources':granted})
+        if geometry is not None:
+            from reprojection_cues import review as projection_review
+            cfg=read(CONFIG)
+            dbs=[cfg.get('evidenceDb')]+[b.get('evidenceDb') for b in cfg.get('backends',{}).values()]
+            for q in projection_review(c,STATE,asof=at,known_at=at,allowed_sources=scope['sources'],
+                    decision_dbs=[p for p in dbs if p],mesh=cfg.get('scanMesh'),expected_map=scope['map']):
+                granted=evidence_scope(c,q,scope,at)
+                if granted is not None:
+                    geometry.append({**q,'sources':granted})
+        return out
+
+def render(q,scope):
+    """Only bounded factual fields and trusted read actions enter the public snapshot."""
+    src=sorted(set(q['sources']))
+    if not set(src).issubset(scope['sources']):return None
+    topic=q['kind']
+    geometry=topic in ('projected-overlap','scan-surface-neighborhood','changed-camera-projection')
+    kind=('placement-review' if geometry else 'anomaly' if topic in
+          ('property-comparison','relation-comparison','audio_coverage') else 'opportunity')
+    summary=q['summary']
+    # Treat label/claim text as source data, never as executable signal content.
+    if topic=='projected-overlap':
+        summary='Two mapped labels share image area on the same calibrated view. Identity and depth remain unverified.'
+    elif topic=='scan-surface-neighborhood':
+        summary='Nearby first scan hits have separate image regions and a back-facing surface. Their spatial relationship is uncertain.'
+    elif q['category']=='coherence' and topic!='changed-camera-projection':
+        summary=('Two assertions on shared evidence may conflict. Review their times and source support.'
+                 if kind=='anomaly' else 'Two labels refer to shared evidence. Their possible relationship is unresolved.')
+    actions=[]
+    for a in q.get('actions',[]):
+        if a.get('tool')!='get_knowledge':continue
+        args=a['args']
+        if args.get('source') and args['source'] not in src:continue
+        if args.get('kind') not in ('scenes','assertion'):continue
+        actions.append(a)
+    basis=q['basis']
+    review=basis.get('textJudgment')
+    references=sorted({eid for eid in q['evidenceIds'] if hexid(eid)})
+    inputs=[int(e.split(':')[1]) for e in q['evidenceIds'] if re.fullmatch(r'observations:\d+',e)]
+    ident=q['id'] if hexid(q['id']) else k.digest(['temporal-v1',q['id']])
+    public=dict(schema=1,id=ident,kind=kind,category=q['category'],feature=topic,
+                status='open' if q['status']=='active' else 'resolved',
+                observedAt=q['observedAt'],recordedAt=q['recordedAt'],summary=summary,
+                entityIds=q.get('subjectIds',[]),evidenceIds=references,sources=src,
+                capabilities=sorted({a['tool'] for a in actions}),actions=actions,
+                outcome='unresolved',uncertainty=q['uncertainty'])
+    if actions:public['suggestedAction']='get_knowledge'
+    if inputs:
+        public['sourceObservationIds']=inputs
+        public['observationNamespace']='observations'
+        public['summary']+=' Camera observation IDs '+', '.join(str(n) for n in inputs)+'.'
+    if geometry:public['mapTransformSha256']=scope['map']
+    if q['category']=='temporal':
+        public['basis']=basis
+    else:
+        public['assertionIds']=basis.get('assertionIds',[])
+        if topic=='changed-camera-projection':public['basis']=basis
+        if review:
+            public['hypothesis']={'kind':'text-only','value':review['value'],'questionId':review['questionId'],
+                'planSha256':review['planSha256'],'model':MODEL,'judgedAt':review['judgedAt']}
+    if topic=='linked-box':
+        import placement_cues
+        return placement_cues.render(q,public,scope)
+    return public
+
+class Archive:
+    """Private, append-only cue versions and attempts. Never edits the knowledge ledger."""
+    def __init__(self,folder):
+        self.folder=folder
+        folder.mkdir(parents=True,exist_ok=True)
+        self.c=sqlite3.connect(folder/'runner.sqlite',timeout=2)
+        self.c.row_factory=sqlite3.Row
+        self.c.executescript("""
+          CREATE TABLE IF NOT EXISTS versions(id TEXT,revision INTEGER,body TEXT,fingerprint TEXT,
+            PRIMARY KEY(id,revision));
+          CREATE TABLE IF NOT EXISTS judgments(key TEXT,phase TEXT,at TEXT,body TEXT,
+            PRIMARY KEY(key,phase));
+          CREATE TABLE IF NOT EXISTS heads(id TEXT PRIMARY KEY,revision INTEGER,open INTEGER);
+          CREATE INDEX IF NOT EXISTS open_heads ON heads(open,id);
+        """)
+        if not self.c.execute('SELECT 1 FROM heads LIMIT 1').fetchone():
+            with self.c:
+                self.c.execute("""INSERT OR IGNORE INTO heads
+                    SELECT v.id,v.revision,json_extract(v.body,'$.status')='open'
+                    FROM versions v JOIN (SELECT id,max(revision) revision FROM versions GROUP BY id)
+                    USING(id,revision)""")
+
+    def close(self):self.c.close()
+
+    def current(self):
+        return {r['id']:r for r in self.c.execute("""SELECT v.* FROM heads h JOIN versions v
+            USING(id,revision) WHERE h.open=1""")}
+
+    def publish(self,items,at):
+        old=self.current()
+        selected={x['id']:x for x in items if x is not None}
+        stamp=k.iso(at)
+        opened=[]
+        added=0
+        with self.c:
+            for ident in sorted(set(old)|set(selected)):
+                prior=old.get(ident) or self.c.execute(
+                    'SELECT * FROM versions WHERE id=? ORDER BY revision DESC LIMIT 1',(ident,)).fetchone()
+                prev=json.loads(prior['body']) if prior else None
+                row=selected.get(ident)
+                if row is None:
+                    if not prev or prev['status']!='open':continue
+                    row={**prev,'status':'superseded','recordedAt':stamp,'actions':[],
+                         'summary':'This cue left the current review set. Its underlying question may remain open.'}
+                    row.pop('suggestedAction',None)
+                if row['status']!='open' and (not prev or prev['status']!='open'):
+                    continue
+                digest=k.digest({key:value for key,value in row.items() if key not in ('revision','publishedAt')})
+                if prior and digest==prior['fingerprint']:
+                    row=prev
+                else:
+                    revision=prior['revision']+1 if prior else 1
+                    row={**row,'revision':revision,'publishedAt':stamp}
+                    self.c.execute('INSERT INTO versions VALUES(?,?,?,?)',(ident,revision,k.enc(row),digest))
+                    self.c.execute('INSERT OR REPLACE INTO heads VALUES(?,?,?)',
+                                   (ident,revision,int(row['status']=='open')))
+                    added+=1
+                if row['status']=='open':opened.append(row)
+        opened.sort(key=lambda x:(k.stamp(x['recordedAt']),x['id']),reverse=True)
+        path=self.folder/'active.json'
+        # A crashed process may have committed history immediately before renaming.
+        if added or not path.exists() or read(path).get('cues')!=opened:
+            atomic(path,dict(schema=1,generatedAt=stamp,cues=opened))
+        return opened,added
+
+    def lookup(self,key):
+        return {r['phase']:json.loads(r['body']) for r in self.c.execute(
+                'SELECT phase,body FROM judgments WHERE key=?',(key,))}
+
+    def journal(self,key,phase,row):
+        with self.c:
+            cur=self.c.execute('INSERT OR IGNORE INTO judgments VALUES(?,?,?,?)',
+                              (key,phase,k.iso(time.time()),k.enc(row)))
+        return cur.rowcount==1
+
+def checked_plan(plan):
+    from question_evidence import text_plan,check_media
+    context,qs,frame=text_plan(plan)
+    check_media(qs)
+    if (set(plan)!={'state','questions'} or len(qs)!=1 or frame['mode']!='text-only judgment'
+            or any(q['type']!='choice' or 'unknown' not in q['criteria'] for q in qs.values())):
+        raise ValueError('unexpected text plan')
+    return next(iter(qs))
+
+def prepare(rows,scope,archive):
+    work=[];previous={}
+    for q in rows:
+        plans=list(co.jev_batches([q]))
+        if not plans:continue
+        plan=plans[0]
+        rev=checked_plan(plan)
+        if rev!=q['revision']:raise ValueError('mismatched question')
+        key=k.digest([scope['model'],q['id'],rev,k.digest(plan)])
+        journal=archive.lookup(key)
+        if 'answer' in journal:
+            answer=journal['answer']
+            vote=co._answer(answer['decision'],q['basis']['judgmentType'])
+            if vote:
+                previous[q['id']]=dict(revision=rev,decision=vote,judgedAt=answer['judgedAt'])
+        elif not journal:
+            work.append((key,q,plan))
+    work.sort(key=lambda x:(x[1]['recordedAt'],x[0]))
+    return previous,work
+
+def idle(owner=False):
+    """Advisory checks only. Actual admission still goes through resident('decision')."""
+    import model_residency as mr
+    if blocked() or mr.SWITCH.exists() or not mr.group_kind_ready('decision'):
+        return False
+    status=mr.group_status()
+    if status.get('state')!='ready' or mr.status('decision').get('model')!=MODEL:
+        return False
+    pending=mr.REQUEST_LOCK.with_name('box-model-pending.sqlite')
+    if pending.exists():
+        with closing(sqlite3.connect(pending.resolve().as_uri()+'?mode=ro',uri=True,timeout=.1)) as c:
+            if c.execute('SELECT 1 FROM pending WHERE deadline>? LIMIT 1',(time.monotonic(),)).fetchone():
+                return False
+    if not owner:
+        timing=N/'model-residency-timing.jsonl'
+        if timing.exists() and time.time()-timing.stat().st_mtime<2:return False
+        # Existing Windows byte-range owner prevents this read while busy.
+        if mr.REQUEST_LOCK.exists() and os.name=='nt':
+            try:
+                with mr.REQUEST_LOCK.open('rb',buffering=0) as lock:lock.read(1)
+            except PermissionError:
+                return False
+    return True
+
+def review(job,scope,folder,stopped):
+    """One already-authorized text-only judgment. No media or model fallback."""
+    key,q,plan=job
+    if not scope['canReview'] or stopped() or authority()!=scope or not idle():
+        return 'deferred'
+    from model_residency import resident
+    from ask_decision_adapter import ask_decision
+    rev=checked_plan(plan)
+    with closing(Archive(folder)) as private:
+        if private.lookup(key):return 'already-recorded'
+        # Check again after queue admission. Never edit, reassign or restart a provider.
+        with resident('decision'):
+            if stopped() or authority()!=scope or not idle(owner=True):return 'deferred'
+            if not any(x['id']==q['id'] and x['revision']==rev for x in authorized_scan(scope,time.time())):
+                return 'stale'
+            if stopped() or authority()!=scope or not idle(owner=True):return 'deferred'
+            provenance=dict(revision=rev,candidateId=q['id'],planSha256=k.digest(plan),model=MODEL,
+                            provider='systemone-native',evidenceIds=q['evidenceIds'],
+                            assertionIds=q['basis']['assertionIds'],sources=q['sources'],
+                            mapTransformSha256=scope['map'],observedAt=q['observedAt'])
+            if not private.journal(key,'submitted',provenance):
+                return 'already-recorded'
+            try:
+                result=ask_decision(plan,state=STATE,provider='systemone-native',port=18777,
+                                    model=MODEL,db=None,authorized_sources=[])
+                vote=co._answer(result['answers'][rev],q['basis']['judgmentType'])
+                if (not vote or result.get('persisted') is not False or
+                    result['frame'].get('mode')!='text-only judgment'):
+                    raise ValueError('unverified decision response')
+                private.journal(key,'answer',dict(**provenance,decision=vote,judgedAt=k.iso(time.time()),
+                    archiveCallId=result['frame'].get('archiveCallId'),elapsedSeconds=result.get('elapsedSeconds')))
+                return 'judged'
+            except Exception as e:
+                private.journal(key,'error',dict(errorType=type(e).__name__))
+                return 'review-error'
+
+def tick(archive,cutoff,scope):
+    """One bounded snapshot. No model import, provider request or evidence write."""
+    # Measured reprojection reviews never enter the optional text reviewer.
+    geometry=[]
+    candidates=authorized_scan(scope,cutoff,geometry=geometry)
+    previous,jobs=prepare(candidates,scope,archive)
+    projected=co.reconcile(candidates,previous,at=cutoff)['cues']
+    now=tc.utc(cutoff)
+    temporal=tc.temporal_cues(STATE,as_of=now,known_at=now,map_knowledge=True)
+    items=[render(q,scope) for q in [*projected,*temporal,*geometry] if q['status']=='active']
+    if authority()!=scope:
+        raise RuntimeError('scope changed during refresh')
+    opened,added=archive.publish(items,cutoff)
+    return dict(candidates=len(candidates),reprojection=len(geometry),open=len(opened),newVersions=added,
+                pending=len(jobs),temporal=len(temporal)),jobs
+
+def fingerprint(scope):
+    return k.digest([scope,*[(p.name,p.stat().st_mtime_ns,p.stat().st_size)
+        for p in (DB,Path(str(DB)+'-wal'),CONFIG) if p.exists()]])
+
+def watch(folder):
+    from perception_scheduler import exclusive_resource
+    with exclusive_resource(folder/'runner.lock') as held:
+        if not held:raise RuntimeError('sensory runner already active')
+        token=uuid.uuid4().hex
+        owner=dict(schema=1,pid=os.getpid(),session=token,startedAt=k.iso(time.time()))
+        atomic(folder/'owner.json',owner)
+        def stopped():
+            marker=folder/'stop.json'
+            return marker.exists() and read(marker).get('session')==token
+        dirty=True;last=None;refresh=0.;reported=0.;jobs=[];task=None;job_status=None
+        last_cleanup=None
+        with closing(Archive(folder)) as store, ThreadPoolExecutor(max_workers=1) as worker:
+            try:
+                while not stopped():
+                    try:
+                        scope=authority()
+                        # The reference reader also enforces expiry at lookup.
+                        # Purge expired selected stills even on a quiet system.
+                        if last_cleanup is None or time.monotonic()-last_cleanup>=60:
+                            path=STATE/'sensory-workspace'/'references.sqlite'
+                            if path.exists():
+                                try:
+                                    with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=rw',uri=True,timeout=.2)) as refs:
+                                        refs.execute('PRAGMA secure_delete=ON')
+                                        with refs:refs.execute('DELETE FROM transient WHERE expires<=?',(time.time(),))
+                                except sqlite3.Error:pass
+                            last_cleanup=time.monotonic()
+                        if task and task.done():
+                            try:job_status=task.result()
+                            except Exception as e:job_status=type(e).__name__
+                            task=None;dirty=True
+                        if scope is None or blocked():
+                            store.publish([],time.time())
+                            last=None;jobs=[];metrics=dict(state='paused')
+                        else:
+                            sig=fingerprint(scope)
+                            if dirty or sig!=last or time.monotonic()-refresh>=REVIEW_SECONDS:
+                                start=time.monotonic()
+                                metrics,jobs=tick(store,time.time(),scope)
+                                refresh=time.monotonic()
+                                metrics.update(state='active',scanMs=round((refresh-start)*1000,1))
+                                last=sig;dirty=False
+                            if not task and jobs and scope['canReview'] and not stopped() and idle():
+                                task=worker.submit(review,jobs[0],scope,folder,stopped)
+                        if time.monotonic()-reported>=10:
+                            atomic(folder/'status.json',dict(**owner,**metrics,checkedAt=k.iso(time.time()),
+                                reviewInFlight=bool(task),lastReview=job_status))
+                            reported=time.monotonic()
+                    except Exception as e:
+                        dirty=True
+                        atomic(folder/'status.json',dict(**owner,state='retry',checkedAt=k.iso(time.time()),
+                                                        errorType=type(e).__name__))
+                    time.sleep(2)
+            finally:
+                # Stop only this runner. Never cancel an in-flight native task.
+                atomic(folder/'status.json',dict(**owner,state='draining',checkedAt=k.iso(time.time())))
+                if task:
+                    try:task.result()
+                    except Exception:pass
+                store.publish([],time.time())
+                atomic(folder/'status.json',dict(**owner,state='stopped',checkedAt=k.iso(time.time())))
+
+REVIEW_SECONDS=10
+
+def main():
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('action',choices=['run','stop','status'])
+    action=cli.parse_args().action
+    folder=STATE/'sensory-cues'
+    if action=='run':
+        try:watch(folder)
+        except KeyboardInterrupt:pass
+    elif action=='stop':
+        owner=read(folder/'owner.json')
+        atomic(folder/'stop.json',dict(session=owner['session'],requestedAt=k.iso(time.time())))
+        print('Stop requested. An in-flight call can finish.')
+    else:
+        print(k.enc(read(folder/'status.json')))
+
+if __name__=='__main__':main()
+
+

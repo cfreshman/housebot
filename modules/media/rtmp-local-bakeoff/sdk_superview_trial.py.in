@@ -1,0 +1,40 @@
+"""Use official SDK on exact existing paired Living device; no new AP provisioning/cloud."""
+import asyncio,logging,pathlib,json,time,ipaddress,os
+logging.disable(logging.CRITICAL)
+from open_gopro import WirelessGoPro
+from open_gopro.models import proto,streaming
+from open_gopro.models.constants import Toggle
+from urllib.parse import urlsplit
+r=pathlib.Path("__HB_root_home_slash_7ed55b71a2f211__/state");p=json.loads((r/"camera-recovery-living-profile.json").read_text());stage=pathlib.Path(__file__).parent;d=json.loads((stage/"trial-config-private.json").read_text(encoding="utf-8-sig"))
+assert d["source"]=="living" and ipaddress.ip_address(urlsplit(d["publishURL"]).hostname).is_private
+def out(stage,**x):print(json.dumps({"stage":stage,"at":time.time(),**x}),flush=True)
+async def main():
+ g=WirelessGoPro(p["bleSerialSuffix"],interfaces={WirelessGoPro.Interface.BLE},cohn_db=stage/"sdk-superview-local-cohn.json")
+ opened=False;stopped=False;configured=False;started=False
+ try:
+  out("sdk-opening-exact-device")
+  await asyncio.wait_for(g.open(timeout=8,retries=1),40);opened=True;out("sdk-open",ble=bool(g.is_ble_connected))
+  s=await asyncio.wait_for(g.ble_command.register_livestream_status(register=[proto.EnumRegisterLiveStreamStatus.REGISTER_LIVE_STREAM_STATUS_STATUS]),8)
+  z=s.data;out("sdk-live-capabilities",ok=bool(s.ok),state=proto.EnumLiveStreamStatus.Name(z.live_stream_status),lens=list(z.live_stream_lens_supported_array),resolutions=list(z.live_stream_window_size_supported_array),protoTune=z.live_stream_protune_supported)
+  if z.live_stream_lens_supported_array and 3 not in z.live_stream_lens_supported_array:raise RuntimeError("SuperView not supported")
+  x=await asyncio.wait_for(g.ble_command.set_shutter(shutter=Toggle.DISABLE),10);out("sdk-shutter-stop",ok=bool(x.ok))
+  if not x.ok:raise RuntimeError("shutter stop unconfirmed")
+  stopped=True
+  # Already transmitting local RTMP over the exact configured STA; do not scan or connect to another network.
+  await asyncio.sleep(1)
+  opts=streaming.LivestreamOptions(url=d["publishURL"],minimum_bitrate=800,maximum_bitrate=8000,starting_bitrate=6000,resolution=12,fov=3,encode=False)
+  configured=True
+  await asyncio.wait_for(g.streaming.start_stream(streaming.StreamType.LIVE,opts),30)
+  started=True;out("sdk-superview-stream-started")
+  # On success keep stream active; normal camera can be left streaming without BLE client. No release_network.
+  await asyncio.sleep(4)
+ finally:
+  if opened and not started and configured:
+   try:
+    q=await asyncio.wait_for(g.ble_command.set_livestream_mode(url="",minimum_bitrate=800,maximum_bitrate=8000,starting_bitrate=6000,encode=False),5)
+    out("sdk-cancel",ok=bool(q.ok))
+   except Exception as e:out("sdk-cancel-error",error=type(e).__name__)
+  try:await asyncio.wait_for(g.close(),6)
+  except Exception as e:out("sdk-close-error",error=type(e).__name__)
+try:asyncio.run(asyncio.wait_for(main(),90))
+except Exception as e:out("sdk-attempt-failed",error=type(e).__name__)

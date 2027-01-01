@@ -1,0 +1,114 @@
+"""Explicit two-target original quiet calibration. Numeric actual-reference and
+room-mic matching; no new media retained, no playback or route control here.
+"""
+from pathlib import Path
+from scipy import signal
+import numpy as np,threading,time,json,hashlib,wave,io,uuid,datetime,os
+from aec_reference_block_clock_candidate import local_qpc_wall_anchor
+RATE=16000;SHA="20f533f137a93227b947fd940754d0ce76f8007d284f60c4bbcae4f125011a2f"
+DEVICES={"box-hdmi":["box-toshiba-hdmi:ch1","box-toshiba-hdmi:ch2"],"__HB_installation_label_081a2c2dde42a4__-speaker":["__HB_installation_label_081a2c2dde42a4__-speaker"]}
+def original_fixture(path):
+    raw=Path(path).read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=SHA:raise ValueError("fixed calibration fixture changed")
+    with wave.open(io.BytesIO(raw))as f:
+        if (f.getframerate(),f.getnchannels(),f.getsampwidth(),f.getnframes())!=(48000,2,2,57600):raise ValueError("original fixture header invalid")
+        x=np.frombuffer(f.readframes(f.getnframes()),dtype="<i2").reshape(-1,2).mean(1)
+    return signal.resample_poly(x,1,3)
+def match_original(y,x,base_ms,target_ms,window_ms,digital=False):
+    y=np.asarray(y,dtype=float);x=np.asarray(x,dtype=float)
+    if len(y)<len(x) or not np.any(y):return {"status":"missing-or-silent"}
+    if not digital:
+        sos=signal.butter(3,[850,6700],fs=RATE,btype="bandpass",output="sos");y=signal.sosfiltfilt(sos,y);x=signal.sosfiltfilt(sos,x)
+    x=x-x.mean();xx=np.dot(x,x);c=signal.correlate(y,x,mode="valid",method="fft")
+    p=np.r_[0.,np.cumsum(y*y,dtype=np.float64)];e=np.maximum(0,p[len(x):]-p[:-len(x)]);z=np.divide(abs(c),np.sqrt(np.maximum(e*xx,1e-20)),out=np.zeros_like(c),where=e>max(1e-20,np.max(e)*1e-10));z=np.clip(z,0,1)
+    lo=max(0,round((target_ms-window_ms-base_ms)*RATE/1000));hi=min(len(z),round((target_ms+window_ms-base_ms)*RATE/1000)+1)
+    if hi<=lo:return {"status":"target-outside-ring"}
+    a=lo+int(np.argmax(z[lo:hi]));mask=np.ones(hi-lo,dtype=bool);mask[max(0,a-lo-320):min(hi-lo,a-lo+321)]=False;runner=float(np.max(z[lo:hi][mask]))if np.any(mask) else 0.
+    score=float(z[a]);gain=float(c[a]/xx);status="matched" if score>=(.65 if digital else .10) and score>=runner*1.12 else "weak"
+    return {"status":status,"score":round(score,4),"competingPeak":round(runner,4),"sampleIndex":a,"atUtcMs":base_ms+a*1000/RATE,"gainProjection":gain,"rmsProjection":abs(gain)*float(np.sqrt(xx/len(x))),"sampleCount":len(y)}
+def physical_anchor(ref,hub,device):
+    gen,start,stop,y,_=ref.snapshot(12*RATE);m=ref.metadata();base=None;u=None
+    if gen!=m.get("referenceAnchorGeneration") or not isinstance(m.get("referenceEndSampleIndex"),int):return None
+    if isinstance(m.get("referenceEndQpcNs"),int):
+        q=local_qpc_wall_anchor();base=q.to_utc_ms(m["referenceEndQpcNs"],"same-box-qpc");u=q.uncertaintyMs+.5
+    elif isinstance(m.get("referenceEndHubNs"),int):
+        c=next((d.get("actual",{}).get("clock",{})for d in hub.get("devices",[])if d.get("id")==device),{})
+        if not c.get("synced") or c.get("uncertaintyMs",999)>6:return None
+        base=hub["at"]+m["referenceEndHubNs"]/1e6-hub["hubTimeMs"];u=float(c["uncertaintyMs"])+.5
+    if base is None:return None
+    return gen,start,y,base-(m["referenceEndSampleIndex"]-start)*1000/RATE,u,m
+def adcless_mic(start_ms,end_ms):
+    import sys
+    work=Path("__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage")
+    if str(work)not in sys.path:sys.path.insert(0,str(work))
+    import local_clip_broker as lc
+    state=Path("__HB_root_home_slash_7ed55b71a2f211__/state")
+    wav,m=lc.make_audio(lc.audio_disk_samples(state,start_ms/1000,end_ms/1000),start_ms/1000,end_ms/1000)
+    if not wav:return None
+    with wave.open(io.BytesIO(wav))as f:y=np.frombuffer(f.readframes(f.getnframes()),dtype="<i2")
+    return y,datetime.datetime.fromisoformat(m["actualStartAt"]).timestamp()*1000,m
+class QuietPathCapture:
+    def __init__(self,root,refs,group_status):
+        self.root=Path(root);self.refs=refs;self.group=Path(group_status);self.fixture=self.group.parent/"group-quiet-calibration-020.wav";self.lease=self.root/"quiet-path-calibration-lease.json";self.status=self.root/"quiet-path-calibration-status.json";self.closed=threading.Event();self.epoch=str(uuid.uuid4());self.state=None;self.done=set();self.verified_paths={};self.error=None
+        # Reload exact measured numeric path facts; local buffer indexes are not
+        # persisted as authority. Rebase is independently gated on physical
+        # endpoint/native group epoch, fresh clock and calibration age.
+        try:
+            previous=json.loads((self.root/"verified-quiet-device-paths.json").read_text(encoding="utf-8-sig"))
+            self.verified_paths={k:v for k,v in previous.get("paths",{}).items()if k in {x for keys in DEVICES.values()for x in keys}and v.get("verifiedForSearchPrior")}
+        except (OSError,ValueError,TypeError):pass
+        self.t=threading.Thread(target=self._run,daemon=True,name="quiet-path-calibration");self.t.start()
+    def _write(self,path,body):
+        p=Path(path);t=p.with_suffix(".tmp");t.write_text(json.dumps(body,allow_nan=False),encoding="utf-8")
+        # Readers on Windows may temporarily deny delete-sharing. The same
+        # exact atomic replacement is retried; never change ACL or broad settings.
+        for attempt in range(8):
+            try:os.replace(t,p);return
+            except PermissionError:
+                if attempt==7:raise
+                time.sleep(.025*(attempt+1))
+    def _run(self):
+        n=0
+        while not self.closed.is_set():
+            try:
+                r=json.loads(self.lease.read_text(encoding="utf-8-sig"))if self.lease.exists()else {};now=time.time()*1000
+                if self.state and (not r.get("active")or r.get("requestId")!=self.state["requestId"]or now>self.state["expiresAt"]):
+                    state=self.state;self.state=None;self.done.add(state["requestId"]);self._finish(state)
+                if r.get("active")is True and not self.state and r.get("requestId")not in self.done and r.get("devices")==list(DEVICES)and r.get("fixtureSha256")==SHA and 0<r["expiresAt"]-now<18000:
+                    if str(uuid.UUID(r["requestId"]))!=r["requestId"]:raise ValueError("exact request UUID required")
+                    self.state={**r,"armedAt":now,"fixture":original_fixture(self.fixture)};self.error=None
+                if n%5==0:self._write(self.status,{"at":now,"ready":self.error is None,"active":self.state is not None,"requestId":self.state["requestId"]if self.state else None,"error":self.error,"processEpoch":self.epoch})
+            except (OSError,ValueError,KeyError,RuntimeError,TypeError,ImportError)as e:
+                self.error=type(e).__name__
+                try:self._write(self.status,{"at":time.time()*1000,"ready":False,"active":False,"error":self.error})
+                except OSError:pass
+            n+=1;self.closed.wait(.2)
+    def _finish(self,s):
+        hub=json.loads(self.group.read_text(encoding="utf-8-sig"));receipts={r["deviceId"]:r for r in hub.get("quietProbeReceipts",[])if r.get("status")=="scheduled"and r.get("probeId")==s["requestId"]+":"+r.get("deviceId","")}
+        out={"schema":1,"requestId":s["requestId"],"fixtureSha256":SHA,"armedAt":s["armedAt"],"finishedAt":time.time()*1000,"processEpoch":self.epoch,"results":{}};verified={}
+        # Actual ref snapshots first: bounded existing ring, no raw retention.
+        snapshots={k:physical_anchor(self.refs[k],hub,dev)for dev,keys in DEVICES.items()for k in keys if k in self.refs}
+        if len(receipts)!=len(DEVICES):out["error"]="exact planned receipts missing";self._write(self.root/(s["requestId"]+".quiet-path-receipt.json"),out);return
+        start=min(r["expectedArrivalUtcMs"]for r in receipts.values())-600;end=max(r["expectedArrivalUtcMs"]for r in receipts.values())+1800
+        mic=adcless_mic(start,end)
+        for dev,keys in DEVICES.items():
+            receipt=receipts[dev];t=receipt["expectedArrivalUtcMs"];d={"planned":{k:receipt.get(k)for k in ("deviceId","expectedArrivalUtcMs","groupTimeMs","localTimeMs","outputLatencyMs","outputGainDb","sourcePeak")},"actual":{}}
+            out["results"][dev]=d
+            mm=match_original(mic[0],s["fixture"],mic[1],t,350) if mic else {"status":"missing"};d["mic"]=mm
+            for k in keys:
+                q=snapshots.get(k)
+                if q is None:d["actual"][k]={"status":"missing-native-anchor"};continue
+                gen,_,y,b,u,m=q;rr=match_original(y,s["fixture"],b,t,650,digital=True)
+                v={**rr,"referenceGeneration":gen,"clockUncertaintyMs":u,"endpointUid":m.get("endpointUid"),"groupRevision":m.get("groupRevision"),"groupEpoch":m.get("groupEpoch")};d["actual"][k]=v
+                if rr.get("status")=="matched" and mm.get("status")=="matched":
+                    delay=mm["atUtcMs"]-rr["atUtcMs"];unc=u+2.0
+                    if -80<=delay<=800 and unc<=8:
+                        record={"sourceId":k,"deviceId":dev,"endpointUid":m.get("endpointUid"),"micId":"pc-mic","processEpoch":self.epoch,"referenceGeneration":gen,"groupRevision":m.get("groupRevision"),"groupEpoch":m.get("groupEpoch"),"delayMs":delay,"uncertaintyMs":unc,"micClockBasis":"callback wall estimate","nativeReferenceBasis":m.get("sourceClockBasis"),"verifiedForSearchPrior":True,"verifiedForWarmSeed":False,"verifiedForCurrentGenerationOffset":unc<=6,"referenceScore":rr["score"],"micScore":mm["score"],"observedUtcMs":time.time()*1000}
+                        v["path"]=record;verified[k]=record
+        self.verified_paths=verified
+        self._write(self.root/(s["requestId"]+".quiet-path-receipt.json"),out);self._write(self.root/"verified-quiet-device-paths.json",{"schema":1,"at":time.time()*1000,"paths":verified,"processEpoch":self.epoch})
+    def close(self):self.closed.set()
+if __name__=="__main__":
+    r=np.random.default_rng(1);x=r.normal(size=16000);y=np.r_[np.zeros(8000),x*.3,np.zeros(8000)]
+    q=match_original(y,x,0,500,400,digital=True);assert q["status"]=="matched"and abs(q["atUtcMs"]-500)<.01 and .99<=q["score"]<=1.
+    print("known exact digital match, bounded silence normalization, no playback")

@@ -1,0 +1,120 @@
+[CmdletBinding()]param([switch]$Activate)
+$ErrorActionPreference='Stop'
+Set-Location -LiteralPath $PSScriptRoot
+function Get-CurrentDigest([string]$p){
+ if(Test-Path -LiteralPath $p -PathType Leaf){return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
+ if(Test-Path -LiteralPath $p){throw 'Unexpected non-file target'}
+ return ''
+}
+$release='df65a319aca400f9daa1a868bcffa87459d8f7e7606a22071a40a68710fae7f7'
+if((Get-CurrentDigest 'names-release.json') -ne $release){throw 'Release changed'}
+$m=Get-Content -LiteralPath names-release.json -Raw|ConvertFrom-Json
+$state='__HB_root_home_slash_7ed55b71a2f211__/state'
+$runtime='__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage'
+$entry="$runtime/publisher-entry.mjs"
+$statusPath="$state/housebot-app-publisher.json"
+$tvRoot='__HB_root_platform_slash_79f01eb0b9ccb8__/work/dot-box-tv-window'
+$tvLock="$tvRoot/receiver.lock"
+$tvStatus="$tvRoot/window-status.json"
+$kiosk=(Resolve-Path '../room-audio-handoff/refresh-kiosk.ps1').Path
+$mic="$env:LOCALAPPDATA/OrbitLocal/intercom-host-mic-status.json"
+$stamp=Get-Date -Format yyyyMMdd-HHmmss
+$backup=Join-Path $env:LOCALAPPDATA "OrbitLocal/sensor-names-df65a319ac-$stamp"
+function Test-IdleRecording{
+ $v=Get-Content -LiteralPath $tvStatus -Raw|ConvertFrom-Json
+ $hostMic=Get-Content -LiteralPath $mic -Raw|ConvertFrom-Json
+ if($v.state -ne 'running' -or $v.mode -ne 'background' -or $hostMic.uplink.active -ne $false -or !$hostMic.ready -or [Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()-$hostMic.at) -gt 5000){throw 'Background or current idle intercom not established'}
+}
+function Confirm-Preimages{
+ if($m.local.Count -ne 6 -or (Get-CurrentDigest $entry) -ne $m.receipts.'../housebot-app-stage/publisher-entry.mjs' -or (Get-CurrentDigest '../housebot-app-stage/housebot-rpc.mjs') -ne $m.provider){throw 'Runtime preimage changed'}
+ foreach($f in $m.local){
+  if((Get-CurrentDigest $f.source) -ne $f.after -or (Get-CurrentDigest $f.path) -ne [string]$f.before){throw "Preimage changed $($f.path)"}
+  if((Test-Path -LiteralPath $f.path) -and ((Get-Item -LiteralPath $f.path).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected target'}
+ }
+}
+function Set-ExactRecordingFile([string]$from,[string]$to,[string]$before,[string]$after){
+ if((Get-CurrentDigest $to) -ne $before -or (Get-CurrentDigest $from) -ne $after){throw "Source changed $to"}
+ $tmp=$to+'.recording-'+[Guid]::NewGuid().ToString('N')+'.tmp'
+ try{
+  [IO.File]::Copy((Resolve-Path -LiteralPath $from).Path,$tmp,$false)
+  if((Get-CurrentDigest $tmp) -ne $after -or (Get-CurrentDigest $to) -ne $before){throw 'Target changed during staging'}
+  if($before){[IO.File]::Replace($tmp,$to,$to+'.prior-'+$stamp,$true);Remove-Item -LiteralPath ($to+'.prior-'+$stamp)}else{[IO.File]::Move($tmp,$to)}
+ }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}}
+}
+function Start-RecordingOwner([string]$tag){
+ $env:HOUSEBOT_LOCAL_RTSP='1'
+ $env:HOUSEBOT_FFMPEG='__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe'
+ $env:TH_HOUSEBOT_STATE=$state
+ $out=Join-Path $runtime "publisher-$tag-$stamp.stdout.log"
+ $err=Join-Path $runtime "publisher-$tag-$stamp.stderr.log"
+ $p=Start-Process -FilePath $old.ExecutablePath -ArgumentList @($entry,'--approved-housebot-publisher','--approved-housebot-intercom-owner') -WorkingDirectory $runtime -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+ return @{process=$p;out=$out;err=$err}
+}
+function Wait-RecordingOwner($r){
+ for($i=0;$i -lt 25;$i++){
+  Start-Sleep -Milliseconds 850
+  if($r.process.HasExited){return $false}
+  try{$s=Get-Content -LiteralPath $statusPath -Raw|ConvertFrom-Json
+   if($s.phase -eq 'connected' -and $s.pid -eq $r.process.Id -and $s.mediaEnabled -eq $true -and !(Select-String -Path $r.out -SimpleMatch 'Intercom unavailable' -Quiet)){return $true}
+  }catch{}
+ }
+ return $false
+}
+$proof=Get-Content -LiteralPath $statusPath -Raw|ConvertFrom-Json
+$initialTV=Get-Content -LiteralPath $tvStatus -Raw|ConvertFrom-Json
+$old=Get-CimInstance Win32_Process -Filter "ProcessId=21992"
+if(!$old -or $old.Name -ne 'node.exe' -or !$old.CommandLine.Contains('publisher-entry.mjs') -or !$old.CommandLine.Contains('--approved-housebot-publisher') -or !$old.CommandLine.Contains('--approved-housebot-intercom-owner') -or $proof.pid -ne $old.ProcessId -or $proof.phase -ne 'connected' -or !$proof.mediaEnabled){throw 'Owner publisher changed'}
+if(!(Test-Path -LiteralPath '__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe')){throw 'Existing media runtime missing'}
+Test-IdleRecording
+Confirm-Preimages
+if([int](Get-Content -LiteralPath $tvLock -Raw) -ne 26940){throw 'Changed kiosk'}
+if(!$Activate){Write-Output 'Ready';return}
+$null=New-Item -ItemType Directory -Path $backup
+Copy-Item -LiteralPath names-release.json -Destination $backup
+$i=0
+foreach($f in $m.local){
+ $i++
+ if($f.before){
+  $target=Join-Path $backup "$i.mjs"
+  Copy-Item -LiteralPath $f.path -Destination $target
+  if((Get-CurrentDigest $target) -ne $f.before){throw 'Backup mismatch'}
+ }
+}
+Write-Output "Backup verified $backup"
+Confirm-Preimages
+Test-IdleRecording
+$stopped=$false;$updatedTv=$null;$new=$null
+try{
+ foreach($f in $m.local){Set-ExactRecordingFile $f.source $f.path $f.before $f.after}
+ foreach($f in $m.local){if((Get-CurrentDigest $f.path) -ne $f.after){throw 'Readback mismatch'}}
+ $a=Get-CimInstance Win32_Process -Filter 'ProcessId=21992'
+ if($a.CreationDate -ne $old.CreationDate){throw 'Publisher changed'}
+ Test-IdleRecording
+ Stop-Process -Id 21992 -ErrorAction Stop
+ $stopped=$true
+ Wait-Process -Id 21992 -Timeout 10 -ErrorAction SilentlyContinue
+ $new=Start-RecordingOwner 'sensor-names'
+ if(!(Wait-RecordingOwner $new)){throw 'Publisher startup failed'}
+ Write-Output "Owner connected $($new.process.Id)"
+ if(!(Wait-RecordingOwner $new)){throw 'Owner lost'}
+ foreach($f in $m.local){if((Get-CurrentDigest $f.path) -ne $f.after){throw 'Final source changed'}}
+ $result=[ordered]@{status='verified';release=$release;at=[DateTimeOffset]::UtcNow.ToString('o');backup=$backup;oldOwner=21992;owner=$new.process.Id;ownerLog=$new.out;kiosk=26940;kioskRestarted=$false;installed=$m.local.Count}
+ $result|ConvertTo-Json|Set-Content -LiteralPath receipts/box-activation.json -Encoding utf8
+ $result|ConvertTo-Json
+}catch{
+ $failure=$_
+ Write-Output "Rolling back after $failure"
+ for($idx=5;$idx -ge 0;$idx--){
+  $f=$m.local[$idx]
+  if((Get-CurrentDigest $f.path) -eq $f.after){
+   if($f.before){Set-ExactRecordingFile (Join-Path $backup "$($idx+1).mjs") $f.path $f.after $f.before}else{Remove-Item -LiteralPath $f.path}
+  }
+ }
+ if($stopped){
+  if($new -and !$new.process.HasExited){Stop-Process -Id $new.process.Id;Wait-Process -Id $new.process.Id -Timeout 8 -ErrorAction SilentlyContinue}
+  $restored=Start-RecordingOwner 'sensor-names-restore'
+  if(!(Wait-RecordingOwner $restored)){throw 'Publisher rollback startup failed'}
+ }
+
+ throw $failure
+}

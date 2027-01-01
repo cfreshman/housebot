@@ -1,0 +1,12 @@
+from health import *
+from collections import Counter
+start=time.time();rows=[];last=None
+while time.time()-start<52:
+ v=read(O/'jarvis-mic-level.json');a=read(O/'jarvis-aec-status.json');s=read(O/'jarvis-status.json')
+ if v.get('at')and v['at']!=last:
+  last=v['at'];g=v.get('speechGain')or{};x=a.get('sources')or{}
+  rows.append(dict(t=round(time.time()*1000),at=last,id=(v.get('activeInput')or{}).get('id','')[:13],gain=g.get('samples'),mode=g.get('mode'),phase=s.get('phase'),phaseAge=time.time()*1000-s.get('at',0),pc=a.get('mode'),pcAt=a.get('at'),eligible=a.get('voiceInputEligible'),missing=a.get('unavailableSources'),refs={k:[p.get('mode'),p.get('referenceAgeMs'),p.get('referenceVerified'),p.get('referenceLatestRms'),p.get('referenceStage'),p.get('referenceGeneration')]for k,p in x.items()if k in ('rain:ch1','rain:ch2','__HB_installation_label_081a2c2dde42a4__-speaker','box-toshiba-hdmi:ch1')},pcTap=next((y['counts']for y in v.get('archiveTapDiagnostics',[])if y.get('source')=='pc-mic-postgain'),{})))
+ time.sleep(.165)
+print(Counter((x['id'],x['gain'],x['phase'],x['pc'])for x in rows));print(Counter(tuple(x.get('missing')or[])for x in rows))
+(R/sys.argv[1]).write_text(json.dumps(rows))
+

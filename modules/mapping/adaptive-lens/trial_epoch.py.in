@@ -1,0 +1,95 @@
+"""Explicit one-camera Kitchen hot-lens trial. No raw storage, only geometry receipts.
+Requires external world/relocalization trial marker and recovery maintenance marker.
+"""
+import sys,time,json,datetime as dt,hashlib,argparse,uuid,os
+from pathlib import Path
+import cv2,numpy as np
+from fit_lens import fit
+ROOT=Path(r'__HB_root_home_windows_23622f586946a3__');STATE=ROOT/'state';sys.path.insert(0,str(ROOT/'src'/'housebot'/'perception'))
+from direct_gopro import DirectGoPro
+cv2.setNumThreads(1)
+def stamp():return dt.datetime.now(dt.timezone.utc).isoformat()
+def log(kind,**kw):print(json.dumps({'at':stamp(),'kind':kind,**kw}),flush=True)
+def state(p):return json.loads(p.read_text(encoding='utf-8-sig'))
+def read_frame(source,after=0):
+ d=STATE/'segmentation-input';j=d/(source+'.json');f=d/(source+'.jpg')
+ try:
+  m=state(j);ts=dt.datetime.fromisoformat(m['observedAt'].replace('Z','+00:00')).timestamp();data=f.read_bytes();sha=hashlib.sha256(data).hexdigest()
+  if sha!=m.get('sha256') or ts<after or not 0<=time.time()-ts<2:return None
+  return ts,sha,data
+ except (OSError,ValueError,KeyError):return None
+def status(c):
+ d=c.get('/gopro/camera/state');return d['settings'].get('43'),d['status'].get('32'),c.get('/gopro/webcam/status').get('status')
+def mode_name(m):return {0:'Wide',2:'Narrow',3:'SuperView',4:'Linear'}[m]
+def require_peer():
+ h=state(STATE/'perception-health.json');p=h['sources']['living'];assert p['feedFresh'] and p['feedAgeMs']<2500,'Living peer not fresh'
+def take(source,after,count=3):
+ results=[];seen=set();deadline=time.monotonic()+8
+ while len(results)<count and time.monotonic()<deadline:
+  require_peer();r=read_frame(source,after)
+  if r and r[1] not in seen:
+   seen.add(r[1]);results.append(r)
+  time.sleep(.14)
+ if len(results)<count:raise RuntimeError('fresh same-lens frame count insufficient')
+ return results
+def quality(a,b):
+ # Measure feature alignment/scale instead of using bare mode label or changing SHA.
+ orb=cv2.ORB_create(nfeatures=1500);aa=cv2.imdecode(np.frombuffer(a,np.uint8),0);bb=cv2.imdecode(np.frombuffer(b,np.uint8),0);ka,da=orb.detectAndCompute(aa,None);kb,db=orb.detectAndCompute(bb,None)
+ if da is None or db is None:return {'matches':0,'inliers':0,'scale':None}
+ m=[x for x,y in cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da,db,k=2) if x.distance<.75*y.distance]
+ if len(m)<8:return {'matches':len(m),'inliers':0,'scale':None}
+ x=np.float32([ka[z.queryIdx].pt for z in m]);y=np.float32([kb[z.trainIdx].pt for z in m]);H,inliers=cv2.estimateAffinePartial2D(x,y,method=cv2.RANSAC,ransacReprojThreshold=4)
+ return {'matches':len(m),'inliers':int(inliers.sum()) if inliers is not None else 0,'scale':float(np.linalg.norm(H[0,:2])) if H is not None else None}
+def epoch_write(doc):
+ p=STATE/'camera-lens-epoch-kitchen.json';q=p.with_suffix('.'+str(os.getpid())+'.tmp');q.write_text(json.dumps(doc,separators=(',',':')),encoding='utf-8')
+ for _ in range(50):
+  try:os.replace(q,p);return
+  except PermissionError:time.sleep(.06)
+ raise RuntimeError('epoch atomic replace blocked')
+def transition(m):
+ d={'schema':1,'source':'kitchen','epoch':uuid.uuid4().hex,'phase':'transitioning','requestedMode':m,'requestedName':mode_name(m),'readbackMode':None,'readbackName':None,'startedAt':stamp(),'firstFreshFrameAt':None,'firstFreshFrameSha':None};epoch_write(d);return d
+def settle(epoch,m,frames):
+ d={**epoch,'phase':'settled','readbackMode':m,'readbackName':mode_name(m),'settledAt':stamp(),'firstFreshFrameAt':dt.datetime.fromtimestamp(frames[0][0],dt.timezone.utc).isoformat(),'firstFreshFrameSha':frames[0][1]};epoch_write(d);log('lens-epoch-settled',epoch=d['epoch'],actualMode=m,firstFreshFrameAt=d['firstFreshFrameAt'])
+def coherent_take(s,after):
+ r=take(s,after,3);a=quality(r[0][2],r[-1][2]);
+ if a['inliers']<30 or a['scale'] is None or not .9<a['scale']<1.1:raise RuntimeError('post-switch frame coherence not established')
+ return r
+def change(c,m):
+ epoch=transition(m);t=time.monotonic();start=time.time();stopped=c.get('/gopro/webcam/stop');a=c.get('/gopro/webcam/start',{'res':12,'fov':m,'port':8554,'protocol':'TS'});actual=status(c)
+ for _ in range(12):
+  if actual[1:]==(1,2):break
+  time.sleep(.35);actual=status(c)
+ log('lens-stop-start',requested=m,name=mode_name(m),stopResponse=stopped,startResponse=a,readback=actual,elapsedMs=round((time.monotonic()-t)*1000,1))
+ if actual[1:]!=(1,2):raise RuntimeError('active stream mismatch')
+ if actual[0]!=m:log('requested-mode-mismatch',requested=m,actual=actual[0])
+ return start,time.time(),actual[0],epoch
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--source',choices=['kitchen'],required=True);a=p.parse_args();s=a.source
+ assert (STATE/'camera-lens-trial.json').is_file(),'external guard marker missing'
+ assert (STATE/'camera-recovery-kitchen-maintenance.json').is_file(),'recovery pause marker missing'
+ require_peer();anchor=state(STATE/'calibration'/'kitchen-registration.json');c=DirectGoPro(STATE/'gopro-cohn'/'kitchen.json');assert status(c)==(3,1,2),'initial active SuperView mismatch';frames={};receipt={'source':s,'mountRevision':anchor['registeredAt'],'startedAt':stamp(),'lensModes':{},'restored':False}
+ try:
+  frames[3]=take(s,time.time()-.2);log('baseline-frames',count=len(frames[3]),ageMs=round((time.time()-frames[3][-1][0])*1000))
+  for m in (0,4,2):
+   require_peer();started,changed,actualMode,epoch=change(c,m);frames[actualMode]=coherent_take(s,changed+2.0);actual=status(c);assert actual==(actualMode,1,2),'mode changed during sampling';m=actualMode;settle(epoch,m,frames[m])
+   alignment=quality(frames[3][0][2],frames[m][0][2]);receipt['lensModes'][str(m)]={'frameShas':[r[1] for r in frames[m]],'frameTimestamps':[r[0] for r in frames[m]],'changeToFirstFrameMs':round((frames[m][0][0]-started)*1000),'baselineAlignment':alignment};log('lens-frames',mode=m,**receipt['lensModes'][str(m)]);time.sleep(8)
+ except Exception as e:receipt['trialError']=type(e).__name__;log('trial-error',error=type(e).__name__,httpCode=getattr(e,'code',None))
+ finally:
+  try:
+   if status(c)!=(3,1,2):_,settledAt,mode,epoch=change(c,3)
+   else:epoch=transition(3);settledAt=time.time()
+   restoredFrame=coherent_take(s,settledAt+2);receipt['restored']=status(c)==(3,1,2);assert receipt['restored'];settle(epoch,3,restoredFrame);receipt['restoredAlignment']=quality(frames[3][0][2],restoredFrame[0][2]) if 3 in frames else None;log('superview-restored',verified=receipt['restored'],alignment=receipt['restoredAlignment'])
+  except Exception as e:receipt['restoreError']=type(e).__name__;log('restore-error',error=type(e).__name__)
+ # Fit after restoring active video. No raw frame writes, release frames after each model.
+ for m,rs in frames.items():
+  try:
+   q=fit([r[2] for r in rs],anchor,mode_name(m));receipt['lensModes'].setdefault(str(m),{})['calibration']=q;log('calibration',mode=m,valid=q.get('valid'),heldout=q.get('heldout'),medianPx=q.get('median_reprojection_px'),p90Px=q.get('p90_reprojection_px'),rotationDifferenceDeg=q.get('rotationDifferenceDeg'),centerShiftFraction=q.get('centerShiftFraction'),reason=q.get('reason'))
+  except Exception as e:log('calibration-error',mode=m,error=type(e).__name__)
+ frames.clear();receipt['completedAt']=stamp();p=Path(__file__).with_name('epoch-restart-trial-receipt.json');p.write_text(json.dumps(receipt,indent=2,allow_nan=False));log('receipt-complete',restored=receipt['restored'],modes=list(receipt['lensModes']))
+if __name__=='__main__':main()
+
+
+
+
+
+

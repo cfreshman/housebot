@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "example-camera",
+  "modality": "video",
+  "direction": "input",
+  "interface": {
+    "events": [
+      {
+        "name": "frame",
+        "payload": {
+          "type": "object",
+          "properties": {
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "sequence": {
+              "type": "integer"
+            },
+            "mediaType": {
+              "type": "string"
+            },
+            "evidenceRef": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "sequence",
+            "mediaType",
+            "evidenceRef"
+          ]
+        }
+      }
+    ]
+  },
+  "attributes": {
+    "width": 1920,
+    "height": 1080,
+    "nominalFramesPerSecond": 30
+  },
+  "spatial": {
+    "coordinateFrame": null,
+    "pose": null
+  }
+}

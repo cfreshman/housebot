@@ -1,0 +1,52 @@
+import {DatabaseSync} from 'node:sqlite'
+// Change these two together when switching Station's live observer to Neutrino.
+const actor=process.env.TH_STATION_SENSE_AGENT||'__HB_deployment_id_b8ffc45177e8ce__'
+const label=process.env.TH_STATION_SENSE_LABEL||'Luna'
+const decisionDb='__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage/neutrino-decision-evidence.sqlite'
+const knowledgeDb='__HB_root_home_slash_7ed55b71a2f211__/research/knowledge-ledger-stage/knowledge-live-candidate.sqlite'
+const cameras=new Set(['living','kitchen'])
+const validBounds=a=>Array.isArray(a)&&a.length===4&&a.every(n=>Number.isFinite(n)&&n>=0&&n<=1)&&a[0]<a[2]&&a[1]<a[3]
+function extract(frame){
+ const views=new Map()
+ for(const v of Array.isArray(frame?.views)?frame.views:[frame]){
+  if(!v||!cameras.has(v.source))continue
+  const size=v.region?.parentSize??[v.sourceFrameWidth??v.width,v.sourceFrameHeight??v.height]
+  // A missing region is a full image only when the receipt actually reports full source dimensions.
+  const bounds=v.region?.normalized??(!v.region&&v.width===size[0]&&v.height===size[1]?[0,0,1,1]:null)
+  if(!validBounds(bounds)||!Array.isArray(size)||size.length!==2||!size.every(n=>Number.isInteger(n)&&n>0)||!Number.isFinite(Date.parse(v.observedAt)))continue
+  const entry={source:v.source,bounds,parentSize:size,observedAt:v.observedAt,lensEpoch:v.lensEpoch??v.lensContext?.epoch??null,registrationGeneration:v.registrationGeneration??v.lensContext?.cameraRegistrationGeneration??null}
+  const old=views.get(v.source)
+  if(!old||Date.parse(entry.observedAt)>=Date.parse(old.observedAt))views.set(v.source,entry)
+ }
+ return [...views.values()]
+}
+function rowFrom(path,sql){
+ let db
+ try{db=new DatabaseSync(path,{readOnly:true});return db.prepare(sql).all(actor)}finally{db?.close()}
+}
+function fromReceipt(row,kind){
+ const r=JSON.parse(row.payload),f=r.frame
+ const views=extract(f),coverage=f?.audioCoverage,start=Date.parse(coverage?.actualStartAt),end=Date.parse(coverage?.actualEndAt)
+ const audioRange=r.audioIncluded===true&&coverage?.source==='pc-mic'&&Number.isFinite(start)&&Number.isFinite(end)&&end>start?{startAt:start,endAt:end}:null
+ const audio=!!audioRange
+ if(!views.length&&!audio)return null
+ return {actor,label,kind,at:row.at,observedAt:f.observedAt??r.observedAt??null,views,audio,audioRange,audioRequested:false}
+}
+let last=null,lastPoll=0,inFlight=null
+async function read(){
+ const candidates=[];let readable=false
+ for(const [path,sql,kind] of [
+ [decisionDb,"SELECT receipt AS payload, CAST(strftime('%s',received_at) AS REAL)*1000 AS at FROM decision_evidence WHERE json_extract(receipt,'$.actorContext.agent')=? ORDER BY received_at DESC LIMIT 24",'decision'],
+ [knowledgeDb,"SELECT metadata AS payload,recorded_at*1000 AS at FROM evidence WHERE source_kind='local-scene-description' AND json_extract(metadata,'$.actorContext.agent')=? ORDER BY recorded_at DESC LIMIT 24",'description']
+ ])try{const rows=rowFrom(path,sql);readable=true;for(const row of rows){const r=fromReceipt(row,kind);if(r){candidates.push(r);break}}}catch{}
+ if(last)candidates.push(last)
+ candidates.sort((a,b)=>b.at-a.at)
+ last=candidates[0]??null
+ return last?{...last,receiptReadAvailable:readable}:null
+}
+export async function readLatestSenseQuery(){
+ if(inFlight)return inFlight
+ if(Date.now()-lastPoll<750)return last
+ inFlight=read().finally(()=>{lastPoll=Date.now();inFlight=null})
+ return inFlight
+}

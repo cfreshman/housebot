@@ -1,0 +1,90 @@
+"""Bounded metadata + MPEGTS header-only candidate motion selection; no decoded video or transfer.
+Packet receipt times only coarse search anchors. Exact pose observations are independent,
+same-frame witnesses; epipolar consistency only selects a proposed future high-rate test."""
+import sqlite3,pathlib,time,json,datetime,sys,struct,math,hashlib,collections
+import numpy as np
+root=pathlib.Path('__HB_root_home_slash_7ed55b71a2f211__');state=root/'state'
+sys.path[:0]=[str(root/'research/question-loop-stage'),str(root/'src/housebot/perception'),str(root/'research/joint-pose-model-stage/actual-pair')]
+from sensor_archive import policy,connect
+from ts_clock_probe import pts5
+from camera_lens import pixel_to_tangent
+START=1798759760.;END=1798759820.; archive=policy(state)
+def iso(x):return datetime.datetime.fromtimestamp(x,datetime.timezone.utc).isoformat()
+def source_pts(source,keys):
+    found={};ranges=[]
+    # At most two adjacent minutes around chosen interval; headers only.
+    for minute in range(int((START-12)//60),int((END+1)//60)+1):
+        for idx in sorted((archive/'transport'/source).glob(f'camera-{minute:010d}-*.idx')):
+            ts=idx.with_suffix('.ts');raw=idx.read_bytes();size=ts.stat().st_size
+            rows=[(utc,mono,off,n) for utc,mono,off,n in struct.iter_unpack('<QQQI',raw[:len(raw)//28*28]) if START-12<=utc/1e9<=END+1 and off+n<=size]
+            if not rows:continue
+            if any(b[2]!=a[2]+a[3] for a,b in zip(rows,rows[1:])):continue
+            with ts.open('rb') as f:
+                f.seek(rows[0][2]);buf=f.read(rows[-1][2]+rows[-1][3]-rows[0][2])
+            base=rows[0][2]
+            for utc,mono,off,n in rows:
+                if n%188:continue
+                for i in range(off-base,off-base+n,188):
+                    if buf[i]!=0x47 or not buf[i+1]&64:continue
+                    ac=(buf[i+3]>>4)&3
+                    if not ac&1:continue
+                    off2=i+4 if not ac&2 else i+5+buf[i+4]
+                    if off2+14>i+188 or buf[off2:off2+3]!=b'\0\0\1' or not 0xe0<=buf[off2+3]<=0xef or buf[off2+7]>>6 not in (2,3):continue
+                    pts=pts5(buf[off2+9:off2+14])
+                    if pts in keys:found.setdefault(pts,[]).append(dict(packetUtc=utc/1e9,archiveSegment=idx.stem,offset=off,length=n))
+    return {k:v[0] for k,v in found.items()if len(v)==1}
+d=sqlite3.connect((state/'observations.sqlite').as_uri()+'?mode=ro',uri=True,timeout=.2);d.execute('PRAGMA query_only=ON')
+a=connect(archive/('sensor-%010d.sqlite'%int(START//3600)));a.execute('PRAGMA query_only=ON')
+rows={}
+for src in ('living','kitchen'):
+    out=[]
+    for t,raw in d.execute("SELECT observed_at,payload FROM observations WHERE source=? AND kind='pose' AND observed_at>=? AND observed_at<? ORDER BY observed_at",(src,iso(START),iso(END))).fetchall():
+        p=json.loads(raw);poses=p.get('poses')or[];clock=p.get('captureClock')or{};sha=p.get('brokerFrameSha256');pts=clock.get('sourcePts')
+        if len(poses)!=1 or not sha or p.get('camera_motion',{}).get('status')!='stable' or not isinstance(pts,int):continue
+        q=a.execute("SELECT t,meta FROM sample WHERE source=? AND media='video-frame' AND t>=? AND t<? AND sha=? AND geometry=1 LIMIT 1",(src,START,END,sha)).fetchone()
+        if q is None:continue
+        at,m=q;m=json.loads(m);h=m['historicalCalibration'];c=m['captureClock']
+        if m['observedAt']!=t or c['sourcePts']!=pts or h['alignment']['status']!='stable' or h['authorityObservedAt']!=t:continue
+        lm=poses[0];uv=np.array([[l['x'],l['y']]for l in lm]);vis=np.array([min(l.get('visibility')or 0,l.get('presence')or 0)for l in lm]);tangent,valid=pixel_to_tangent(uv,h['registration'])
+        out.append(dict(t=at,pts=pts,sha=sha,meta=m,uv=uv,tangent=tangent,valid=valid&(vis>.55)))
+    ptsmap=source_pts(src,{x['pts'] for x in out})
+    rows[src]=[{**x,**ptsmap[x['pts']]}for x in out if x['pts']in ptsmap]
+    print(src,'observations',len(out),'matched packet PTS',len(rows[src]),'arrival lag range',([round(min(x['t']-x['packetUtc']for x in rows[src]),3),round(max(x['t']-x['packetUtc']for x in rows[src]),3)] if rows[src] else []),flush=True)
+def rays(x):
+    h=x['meta']['historicalCalibration'];R=np.asarray(h['registration']['R_world_to_camera'])@np.asarray(h['mapBasis']);C=np.asarray(h['registration']['position_display']);v=np.c_[x['tangent'],np.ones(len(x['tangent']))]@R;v/=np.linalg.norm(v,axis=1)[:,None];return C,v
+pairs=[]
+for x in rows['living']:
+    candidates=[y for y in rows['kitchen'] if abs(x['packetUtc']-y['packetUtc'])<.8]
+    for y in candidates:
+        if x['meta']['historicalCalibration']['mapTransformSha256']!=y['meta']['historicalCalibration']['mapTransformSha256']:continue
+        ca,va=rays(x);cb,vb=rays(y);m=x['valid']&y['valid'];v=[]
+        if m.sum()<6:continue
+        for aa,bb in zip(va[m],vb[m]):
+            s,t=np.linalg.lstsq(np.column_stack([aa,-bb]),cb-ca,rcond=None)[0]
+            if min(s,t)>0:v.append(np.linalg.norm(ca+s*aa-cb-t*bb))
+        if len(v)<6:continue
+        pairs.append((float(np.median(v)),abs(x['packetUtc']-y['packetUtc']),x,y,len(v)))
+print('candidate pairs',len(pairs),flush=True)
+def public(x):
+    m=x['meta'];h=m['historicalCalibration'];c=m['captureClock']
+    return {k:x[k] for k in ('pts','sha','packetUtc','archiveSegment','offset','length')}|dict(observedAt=m['observedAt'],source=m['source'],transportEpoch=c['transportEpoch'],decoderEpoch=c['decoderEpoch'],lensEpoch=m['lensEpoch'],registrationGeneration=m['registrationGeneration'],registrationSha256=h['registrationSha256'],mapTransformSha256=h['mapTransformSha256'])
+# Pick minimum median geometric discrepancy only where multiple temporally distinct
+# pairs support the same short interval and both sources have nontrivial 2D motion.
+wins=[]
+for _,_,p,q,_ in pairs:
+    t=(p['packetUtc']+q['packetUtc'])/2
+    w=[z for z in pairs if abs((z[2]['packetUtc']+z[3]['packetUtc'])/2-t)<=2.]
+    idsA={z[2]['sha'] for z in w};idsB={z[3]['sha'] for z in w}
+    if min(len(idsA),len(idsB))<3:continue
+    def motion(source,ids):
+        rr=sorted([x for x in rows[source]if x['sha']in ids],key=lambda x:x['packetUtc'])
+        mm=rr[0]['valid']&rr[-1]['valid']
+        return float(np.median(np.linalg.norm((rr[0]['uv']-rr[-1]['uv'])[mm],axis=1))) if mm.sum()>=6 else 0.
+    ma,mb=motion('living',idsA),motion('kitchen',idsB)
+    if min(ma,mb)<.005:continue
+    wins.append((float(np.median([z[0] for z in w])),t,ma,mb,w))
+if not wins:
+ print('No co-visible moving candidate proved by sparse witness; no transfer',flush=True);raise SystemExit(0)
+err,t,ma,mb,w=min(wins,key=lambda x:x[0]);result=dict(scope='packet-receipt anchored candidate window only; optical timing unknown',windowPacketUtc=[t-2,t+2],medianRayGapDisplayUnits=err,motionLivingNormalized=ma,motionKitchenNormalized=mb,pairs=[dict(rayGapDisplayUnits=z[0],packetGapSeconds=z[1],living=public(z[2]),kitchen=public(z[3]),joints=z[4])for z in w])
+out=root/'research/joint-pose-model-stage/actual-temporal-window-candidate.numeric.json';out.write_text(json.dumps(result,indent=2));print(json.dumps(result),flush=True)
+

@@ -1,0 +1,83 @@
+import {readFileSync,writeFileSync,renameSync,mkdirSync,unlinkSync} from 'node:fs'
+import {join,dirname} from 'node:path'
+import {randomUUID,createHash} from 'node:crypto'
+// Metadata-only equivalent of Webcast's MusicBrainz + Cover Art Archive resolver.
+// No stream URLs, audio, previews, or playback requests are involved.
+import {radioTrack,normalizeRadioTrack as norm,lookupRadioTitle} from '../messages/site/public/radio-track-display.mjs'
+const ID=/^[a-f0-9-]{36}$/i
+const uuid=v=>typeof v==='string'&&ID.test(v)&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v)
+const lookupKey=v=>norm(lookupRadioTitle(v)).normalize('NFKD').replace(/\p{M}/gu,'').replace(/[’'"]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+const version=v=>lookupKey(v).match(/\b(?:remix|live|acoustic|remaster(?:ed)?|instrumental|karaoke|demo|radio edit|extended)\b/g)?.join(' ')||''
+function distance(a,b){let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]!==b[j-1]?1:0));prev=next}return prev[b.length]}
+function titleScore(a,b){const u=lookupKey(a),v=lookupKey(b);if(!u||!v)return 0;if(u===v)return 100;if(version(a)!==version(b))return 0;const n=Math.max(u.length,v.length),edit=distance(u,v);return n>=10&&edit<=Math.max(1,Math.floor(n*.08))?90-edit:0}
+function artistMatch(a,b){return !!lookupKey(a)&&lookupKey(a)===lookupKey(b)}
+const phrase=s=>'"'+s.replace(/["\\]/g,'\\$&')+'"'
+const credit=rows=>Array.isArray(rows)?rows.map(r=>String(r?.name||r?.artist?.name||'')+String(r?.joinphrase||'')).join(''):''
+export function exactRadioReleases(recordings,track){
+ const album=lookupKey(track.album),found=new Map()
+ for(const r of Array.isArray(recordings)?recordings:[]){
+  const matched=titleScore(track.title,r?.title);if(!matched||!artistMatch(track.artist,credit(r?.['artist-credit'])))continue
+  for(const rel of Array.isArray(r.releases)?r.releases:[]){
+   const group=rel?.['release-group']||{},releaseId=rel?.id,groupId=group?.id
+   if(!uuid(releaseId)||!uuid(groupId))continue
+   const secondary=Array.isArray(group['secondary-types'])?group['secondary-types']:[]
+   const match=album&&(lookupKey(rel.title)===album||lookupKey(group.title)===album)
+   const primary=/^(album|single|ep)$/i.test(group['primary-type']||'')
+   const score=matched+(match?100:0)+(primary?10:0)+(rel.status==='Official'?5:0)-(secondary.some(v=>/compilation/i.test(v))?40:0)-(secondary.some(v=>/dj-mix|soundtrack/i.test(v))?20:0)
+   const key=groupId+'|'+releaseId
+   if(!found.has(key)||found.get(key).score<score)found.set(key,{releaseId,groupId,score})
+  }
+ }
+ return [...found.values()].sort((a,b)=>b.score-a.score)
+}
+export function createRadioArtwork({fetcher=fetch,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interval=1100,cachePath=null,preferHighResolution=false}={}){
+ const cache=new Map(),pending=new Map();let queue=Promise.resolve(),next=0
+ if(cachePath){try{const rows=JSON.parse(readFileSync(cachePath,'utf8'));for(const [key,record] of rows.slice(-1000)){if(/^[a-f0-9]{64}$/.test(key)&&record&&(record.art===null||validArt(record.art))&&Number.isFinite(record.expires))cache.set(key,record)}}catch{}}
+ function validArt(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&(u.hostname==='coverartarchive.org'||u.hostname.endsWith('.mzstatic.com'))}catch{return false}}
+ function persist(){if(!cachePath)return;let tmp;try{mkdirSync(dirname(cachePath),{recursive:true});tmp=cachePath+'.'+randomUUID()+'.tmp';writeFileSync(tmp,JSON.stringify([...cache]),{mode:0o600});renameSync(tmp,cachePath)}catch{if(tmp)try{unlinkSync(tmp)}catch{}}}
+ const usable=record=>record&&(record.art!==null||record.expires>now())
+ const userAgent='turtle-hares/1.0 (https://__HB_host_1c2e468f1c64dd__)'
+ function enqueue(task){const run=queue.catch(()=>{}).then(async()=>{const wait=Math.max(0,next-now());if(wait)await sleep(wait);next=now()+interval;return task()});queue=run.catch(()=>{});return run}
+ async function lookupMusicBrainz(track){
+  const u=new URL('https://musicbrainz.org/ws/2/recording/')
+  u.searchParams.set('query','recording:'+phrase(lookupRadioTitle(track.title))+' AND artistname:'+phrase(track.artist)+(track.album?' AND release:'+phrase(track.album):''))
+  u.searchParams.set('fmt','json');u.searchParams.set('limit','10')
+  const r=await enqueue(()=>fetcher(u,{headers:{Accept:'application/json','User-Agent':userAgent},redirect:'error',signal:AbortSignal.timeout(7000)}))
+  if(!r.ok)return null
+  const data=await r.json()
+  for(const c of exactRadioReleases(data.recordings,track)){
+   for(const url of ['https://coverartarchive.org/release-group/'+c.groupId+'/front-500','https://coverartarchive.org/release/'+c.releaseId+'/front-500']){
+    try{const art=await fetcher(url,{method:'HEAD',redirect:'manual',headers:{'User-Agent':userAgent},signal:AbortSignal.timeout(4500)});if([200,302,307].includes(art.status))return url}catch{}
+   }
+  }
+  return null
+ }
+ async function lookupApple(track){
+  const u=new URL('https://itunes.apple.com/search');u.searchParams.set('term',track.artist+' '+lookupRadioTitle(track.title));u.searchParams.set('entity','song');u.searchParams.set('country','US');u.searchParams.set('limit','15')
+  const response=await fetcher(u,{headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(6000)});if(!response.ok)return null
+  const data=await response.json(),matches=[];for(const row of Array.isArray(data.results)?data.results:[]){const score=titleScore(track.title,row?.trackName);if(!score||!artistMatch(track.artist,row?.artistName))continue;try{const art=new URL(row.artworkUrl100);if(art.protocol!=='https:'||!art.hostname.endsWith('.mzstatic.com')||art.username||art.password)continue;matches.push({score:score+(track.album&&lookupKey(row.collectionName)===lookupKey(track.album)?20:0),art:art.href})}catch{}}
+  matches.sort((a,b)=>b.score-a.score);const best=matches[0];if(!best)return null
+  if(best.score<100&&matches.some(m=>m!==best&&m.score===best.score&&m.art!==best.art))return null
+  if(preferHighResolution){
+   const u=new URL(best.art)
+   if(u.pathname.startsWith('/image/thumb/')&&/\/(?:[1-9]\d?|[1-5]\d{2})x(?:[1-9]\d?|[1-5]\d{2})bb\.(?:jpg|jpeg|png|webp)$/i.test(u.pathname)){
+    u.pathname=u.pathname.replace(/\/\d+x\d+(bb\.(?:jpg|jpeg|png|webp))$/i,'/600x600$1')
+    try{const cover=await fetcher(u,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(6000)});if(cover.ok&&/^image\//i.test(cover.headers.get('content-type')||''))return u.href}catch{}
+   }
+  }
+  return best.art
+ }
+ async function lookup(track){try{const result=await lookupMusicBrainz(track);if(result)return result}catch{}try{return await lookupApple(track)}catch{return null}}
+ function observe(state){
+  if(state?.source!=='radio')return state
+  const track=radioTrack(state);if(state.artworkAuthority==='rain')return {...state,title:track.title,artist:track.artist,art:validArt(state.art)?state.art:null}
+  const key=track.key?createHash('sha256').update(track.key).digest('hex'):null,record=key?cache.get(key):null
+  const base={...state,title:track.title,artist:track.artist,art:usable(record)?record.art:null}
+  if(key&&state.state==='playing'&&!usable(record)&&!pending.has(key)){
+   const task=lookup(track).catch(()=>null).then(art=>{cache.set(key,{art,expires:now()+(art?86400000:900000)});while(cache.size>1000)cache.delete(cache.keys().next().value);persist()}).finally(()=>pending.delete(key));pending.set(key,task)
+  }
+  return base
+ }
+ return {observe,async settle(){await Promise.all([...pending.values()])}}
+}
+export const radioArtwork=createRadioArtwork({cachePath:process.env.LOCALAPPDATA?join(process.env.LOCALAPPDATA,'OrbitLocal','radio-artwork-cache.json'):null})

@@ -1,0 +1,22 @@
+import {chromium} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/work/pwa-browser-check/node_modules/playwright-core/index.mjs';
+import {writeFileSync} from 'node:fs';
+const origin='http://127.0.0.1:18773';
+const b=await chromium.launch({executablePath:'__HB_home_directory_9834370c863b42__/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe',headless:true,chromiumSandbox:true,args:['--mute-audio']})
+try{
+ const p=await b.newPage({viewport:{width:1920,height:1080}}),allowed=['/api/hibernate','/api/audio','/api/housebot/mic-stream'],activity=[],errors=[];
+ await p.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin===origin&&r.request().method()==='GET'&&(u.pathname==='/'||allowed.includes(u.pathname)||/\.(js|mjs|css|ttf|woff2)$/.test(u.pathname)))return r.continue();return r.abort()});
+ p.on('pageerror',e=>errors.push([e.name,e.stack?.split('\n')[1]?.slice(0,140)]));p.on('response',r=>{const u=new URL(r.url());if(allowed.includes(u.pathname))activity.push([u.pathname,r.status()])});
+ await p.addInitScript(()=>{localStorage.setItem('th.station.view','housebot');window.phases=[];document.addEventListener('station-audio-status',e=>{const d=e.detail;phases.push([d?.phase,d?.metricFresh,d?.points?.length])})});
+ await p.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:16000});
+ const samples=[];
+ for(let i=0;i<56;i++){await p.waitForTimeout(630);samples.push(await p.evaluate(()=>{
+  const q=id=>document.getElementById(id);const s=id=>q(id)?.getAttribute('d')||'';
+  const line=s('hb-mic-path'),clean=s('hb-mic-clean'),wake=s('hb-mic-wake-raw');
+  return {phase:phases.at(-1),active:!q('station-housebot-view').hidden,power:document.documentElement.dataset.crtSuspended,label:q('hb-mic-clean-caption')?.textContent,missing:!q('hb-mic-unavailable').hidden,raw:line.length,clean:clean.length,wake:wake.length,at:Date.now(),visible:q('hb-mic-path').getBoundingClientRect().width>0}
+ }))}
+ console.log(samples.at(-1),new Set(samples.map(x=>x.raw)).size,activity.length,activity.filter(x=>x[0].endsWith('mic-stream')),errors.slice(0,4));
+ writeFileSync(process.argv[2],JSON.stringify({samples,activity,errors},null,2))
+}finally{await b.close()}
+
+
+

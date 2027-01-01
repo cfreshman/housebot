@@ -1,0 +1,26 @@
+"""Rolling compressed native packets, kept on explicitly configured D spool.
+Expiry is confined to the exact source's own ready envelope files; JPEG long
+retention remains the existing independent archive. No Box transcoding.
+"""
+import json,heapq,time
+from encoded_spool import PacketSpool
+class RollingEncodedStore(PacketSpool):
+ def __init__(self,root,max_bytes,retention):
+  super().__init__(root,max_bytes);self.retention=int(retention)
+  if not 60<=self.retention<=86400:raise ValueError('invalid rolling retention')
+ def expire(self,now=None):
+  cutoff=(time.time() if now is None else now)-self.retention;removed=0
+  with self.lock:
+   while self.heap and self.heap[0][0]<cutoff and not self.inflight:
+    _,name=heapq.heappop(self.heap);p=self.root/name;size=p.stat().st_size;p.unlink();self.bytes-=size;removed+=1
+  return removed
+ def add(self,m,b):
+  self.expire();return super().add(m,b)
+ def record_gap(self,record):
+  # Bounded metadata log is source scoped and never contains raw content.
+  p=self.root/'latest-gap.json';p.write_text(json.dumps(record,separators=(',',':')),encoding='utf8')
+ def read_window(self,start,end):
+  with self.lock:names=[name for ts,name in self.heap if start<=ts<=end]
+  for name in sorted(names,key=lambda n:self.metadata(self.root/n)['archiveIndexUtc']):
+   try:yield self.read(self.root/name)
+   except FileNotFoundError:continue

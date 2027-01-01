@@ -1,0 +1,56 @@
+dialog.optClock {
+  color-scheme: dark; --oc-accent:#70ebbe; --oc-dim:#b2bdc6;
+  margin:0; border:0; padding:0; inset:0; width:100vw; height:100dvh;
+  max-width:none; max-height:none; overflow:hidden; background:#0d1216; color:#f3f7f9;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+.optClock::backdrop{background:#0d1216}
+.optClock [hidden]{display:none!important}
+.optClock .ocLayout {
+  box-sizing:border-box; margin:auto; width:min(100%,550px); height:100%; padding:calc(10px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));
+  display:flex; flex-direction:column;gap:14px;overflow:auto;overscroll-behavior:contain;
+}
+.optClock .ocLayout>*{flex-shrink:0}
+.optClock .ocTop,.optClock .ocName{display:flex;align-items:center;justify-content:space-between}
+.optClock .ocTop {position:static;height:44px;padding:0;background:none;border:0}
+.optClock .ocTop h2,.optClock p,.optClock h3{margin:0;padding:0;text-align:left}
+.optClock .ocTop h2{font-size:17px;font-weight:650;letter-spacing:-.3px}
+.optClock button{border:0;font:inherit;cursor:pointer;box-shadow:none;min-height:44px}
+dialog.optClock button.ocBack{width:auto;margin:0;flex:none;background:transparent;color:var(--oc-accent);padding:0 4px 0 12px;font-weight:550}
+.optClock .ocInfo{display:grid;gap:8px}
+.optClock .ocInfo h3{font-size:clamp(23px,6.9vw,32px);line-height:1.1;letter-spacing:-.85px;font-weight:700;overflow-wrap:anywhere}
+.optClock p,.optClock small{font-size:15px;color:var(--oc-dim);line-height:1.35}
+.optClock .ocTarget{align-self:center;display:grid;place-items:center;overflow:hidden}
+.optClock canvas{display:block;width:100%;height:auto;aspect-ratio:1;image-rendering:pixelated;background:white}
+.optClock .ocPreview{display:grid;place-items:center;aspect-ratio:1;width:min(52vw,26dvh);border:1px solid #2b5248;border-radius:50%;background:radial-gradient(circle,#1c4037,#101d1c 67%);box-shadow:0 0 0 12px #12221f;margin:14px}
+.optClock svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.8}
+.optClock .ocPreview svg{color:var(--oc-accent);width:55%;height:55%;stroke-width:.9}
+.optClock .ocCards{display:grid;gap:8px}
+.optClock .ocRow,.optClock .ocResult article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 6px;align-items:center;border-radius:16px;padding:14px;background:#192127;border:1px solid #293338}
+.optClock .ocName{gap:9px;justify-content:start;overflow-wrap:anywhere;font-size:16px}
+.optClock .ocRow small,.optClock .ocResult small{grid-column:1/-1;font-size:13px}
+.optClock .ocValue,.optClock .ocDone svg,.optClock .ocResult b{font-variant-numeric:tabular-nums;color:var(--oc-accent);font-size:14px;font-weight:600}
+.optClock progress{grid-column:1/-1;width:100%;height:5px;appearance:none;border:none;border-radius:5px;overflow:hidden;background:#354148;color:var(--oc-accent);accent-color:var(--oc-accent)}
+.optClock progress::-webkit-progress-bar{background:#354148}
+.optClock progress::-webkit-progress-value{background:var(--oc-accent);transition:width .24s ease-out}
+.optClock .ocResult{display:grid;gap:12px}
+.optClock .ocResult article{box-sizing:border-box;width:100%;max-width:none;margin:0;background:#142d26;border-color:#235b49}
+.optClock .ocResult article.caution{background:#2a2319;border-color:#73562d}
+.optClock .ocResult .caution b{color:#ffcd89}
+.optClock .ocResult strong{overflow-wrap:anywhere}
+.optClock .ocResult b{font-size:21px}
+.optClock .ocResult p{font-size:14px}
+.optClock .ocNote{margin-top:auto;font-size:14px;text-align:center}
+.optClock .ocAction{width:100%;border-radius:15px;background:var(--oc-accent);color:#08261d;font-size:17px;font-weight:650;min-height:50px;margin:0}
+.optClock .ocAction:disabled{opacity:.45}
+.optClock[data-mode=scan] .ocLayout{gap:7px}
+.optClock[data-mode=scan] .ocTarget{width:min(100%,max(210px,calc(100dvh - 392px - env(safe-area-inset-top) - env(safe-area-inset-bottom))))}
+.optClock[data-mode=scan] .ocRow{padding:10px 12px;gap:5px 6px}
+.optClock[data-mode=scan] .ocInfo{gap:4px;min-height:75px}
+.optClock[data-mode=scan] h3{font-size:22px}
+.optClock[data-mode=scan] .ocAction{background:#243038;color:white;min-height:44px}
+.optClock[data-mode=scan] .ocNote{font-size:13px;min-height:34px}
+@media(orientation:landscape) and (max-height:550px){
+ .optClock[data-mode=scan] .ocLayout{width:100%;padding-left:calc(47vw + env(safe-area-inset-left));padding-right:calc(12px + env(safe-area-inset-right))}
+ .optClock[data-mode=scan] .ocTarget{position:absolute;left:calc(2vw + env(safe-area-inset-left));top:50%;transform:translateY(-50%);width:min(94dvh,42vw)}
+}

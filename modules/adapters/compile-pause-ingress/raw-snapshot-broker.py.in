@@ -1,0 +1,59 @@
+"""Temporary model-free snapshot side branch. No media archive and no pose events."""
+import sys,time,pathlib,subprocess,threading,json,hashlib,base64,platform,winreg
+import cv2,numpy as np
+root=pathlib.Path("__HB_root_home_slash_7ed55b71a2f211__");state=root/"state";segmentroot=state/"segmentation-input"
+sys.path[:0]=[str(root/"src"),str(root/"src/housebot/perception")]
+from housebot.runtime.observation import video_observation
+with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters") as _k:
+    _boot=winreg.QueryValueEx(_k,"BootId")[0]
+ARRIVAL_DOMAIN=f"{platform.node().lower()}:qpc:boot:{_boot}"
+from capture_pts_pipe import timestamped_pipe_records
+from sample_freshness import CaptureEpoch
+from latest_preview_edge import LatestPreviewEdge
+source=sys.argv[1];port={"kitchen":18554,"living":18555}[source];stop=threading.Event();cv2.setNumThreads(1)
+def write_atomic(path,data):
+    tmp=path.with_suffix(path.suffix+".broker.tmp");tmp.write_bytes(data)
+    for i in range(5):
+        try:tmp.replace(path);return
+        except OSError:time.sleep(.02)
+    raise OSError("snapshot replacement failed")
+ff=r"__HB_home_directory_8cf76a5b97a79d__\dev\ffmpeg\bin\ffmpeg.exe"
+url=f"udp://127.0.0.1:{port}?localaddr=127.0.0.1&sources=127.0.0.1&fifo_size=4096&overrun_nonfatal=1&timeout=6000000"
+args=[ff,"-hide_banner","-loglevel","error","-nostdin","-threads","1","-rw_timeout","7000000","-f","mpegts","-fflags","nobuffer","-flags","low_delay","-analyzeduration","100000","-probesize","65536","-copyts","-i",url,"-an","-sn","-dn","-filter_threads","1","-vf","select='isnan(prev_selected_t)+gt(floor(t*2+0.000001),floor(prev_selected_t*2+0.000001))',scale=960:540","-fps_mode","passthrough","-enc_time_base","1:90000","-pix_fmt","rgb24","-c:v","rawvideo","-f","nut","pipe:1"]
+while not stop.is_set():
+    proc=None; caught_up=False
+    try:
+        epoch=json.loads((state/f"camera-clock-{source}.json").read_text())["sourceEpoch"]
+        proc=subprocess.Popen(args,stdout=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        clock_link=CaptureEpoch(source);edge=LatestPreviewEdge(500,1000)
+        clock_path=state/f"camera-clock-{source}.json"
+        for stamp,mono,data,clock in timestamped_pipe_records(proc.stdout,epoch,stop):
+            if not clock:continue
+            try:report=json.loads(clock_path.read_text(encoding="utf-8-sig"))
+            except (OSError,ValueError):report=None
+            clock=clock_link.observe(clock,report)
+            decision=edge.decide(source,stamp,clock,report)
+            if decision["action"]!="publish":
+                if decision["action"]=="reopen":
+                    print(json.dumps({"source":source,"reason":"latest-edge-decoder-reopen",**decision}),flush=True)
+                    caught_up=True;break
+                continue
+            frame=np.frombuffer(data,dtype=np.uint8).reshape(540,960,3)
+            ok,jpg=cv2.imencode(".jpg",cv2.cvtColor(frame,cv2.COLOR_RGB2BGR),[cv2.IMWRITE_JPEG_QUALITY,82])
+            if not ok:continue
+            raw=jpg.tobytes()
+            meta={"source":source,"observedAt":stamp,"width":960,"height":540,"sourceFrameWidth":1920,"sourceFrameHeight":1080,"frameSketch":base64.b64encode(cv2.cvtColor(cv2.resize(frame,(48,27),interpolation=cv2.INTER_AREA),cv2.COLOR_RGB2GRAY).tobytes()).decode("ascii"),"sha256":hashlib.sha256(raw).hexdigest(),"input":"unannotated native-frame snapshot","captureClock":clock,"perceptionSuspended":(state/"pose-inference-paused.json").exists(),"transport":"direct_gopro_cohn_udp_ts_low_delay","broker":"model-free-source-pts-2hz"}
+            # Exact evidence timestamp and hash; geometry and calibrated exposure are downstream.
+            try:
+                meta["observation"]=video_observation(source,f"{source}:model-free-source-pts-2hz",meta["sha256"],clock,source_domain_id=f"{source}:native-pts:{clock['transportEpoch']}",arrival_domain_id=ARRIVAL_DOMAIN)
+            except (KeyError,ValueError):
+                meta["observation"]=None
+            try:
+                write_atomic(segmentroot/f"{source}.jpg",raw)
+                write_atomic(segmentroot/f"{source}.json",json.dumps(meta,separators=(",",":")).encode())
+            except OSError:continue
+    except Exception as e:print("decoder retry",type(e).__name__,flush=True)
+    finally:
+        if proc and proc.poll() is None:proc.kill();proc.wait()
+    if not caught_up:time.sleep(.5)
+

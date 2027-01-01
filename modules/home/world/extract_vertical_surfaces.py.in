@@ -1,0 +1,57 @@
+import json,numpy as np
+from pathlib import Path
+root=Path(r'__HB_root_home_windows_23622f586946a3__\state\calibration')
+t=json.loads((root/'reference-display-transform.json').read_text())
+f=json.loads((root/'floor-plane-experiment.json').read_text())
+n=np.array(f['normal_display']);d=f['offset_display'];center=np.array(t['center']);B=np.array(t['basis'])
+p=[]
+for l in (root/'gecko-scan/retry-cross/exports/0/points3D.txt').read_text().splitlines():
+    if not l or l.startswith('#'):continue
+    v=l.split()
+    if float(v[7])<2 and (len(v)-8)//2>=3:p.append([float(x) for x in v[1:4]])
+p=(np.array(p)-center)@B
+h=p@n+d
+p=p[(h>.2)&(h<5)]
+rng=np.random.default_rng(42)
+segments=[]
+# Fit vertical planes as line hypotheses in the floor coordinate projection;
+# require real measured height variation and horizontal extent, but these can be walls OR large furniture.
+remaining=p.copy()
+for iteration in range(9):
+    if len(remaining)<160:break
+    xz=remaining[:,[0,2]]
+    best=None;bestscore=0
+    for _ in range(500):
+        q,r=xz[rng.choice(len(xz),2,replace=False)]
+        v=r-q; L=np.linalg.norm(v)
+        if L<1.3:continue
+        v/=L;perp=np.array([-v[1],v[0]])
+        residual=np.abs((xz-q)@perp);ind=np.flatnonzero(residual<.10)
+        if len(ind)<140:continue
+        y=remaining[ind]@n+d
+        span=np.percentile(y,90)-np.percentile(y,10)
+        fwd=(xz[ind]-q)@v;extent=np.percentile(fwd,95)-np.percentile(fwd,5)
+        if span<1.10 or extent<1.2 or np.percentile(y,90)<1.55:continue
+        score=len(ind)*min(2.,span)
+        if score>bestscore:bestscore=score;best=(q,v,perp,ind)
+    if best is None:break
+    q,v,perp,ind=best
+    pts=remaining[ind];xy=pts[:,[0,2]]
+    q=xy.mean(0);_,_,vt=np.linalg.svd(xy-q,full_matrices=False);v=vt[0]
+    proj=(xy-q)@v
+    # split along large unsupported gaps, use only sufficiently measured contiguous plane portions.
+    order=np.argsort(proj);groups=np.split(order,np.where(np.diff(proj[order])>.65)[0]+1)
+    for group in groups:
+        if len(group)<90:continue
+        y=pts[group]@n+d
+        heights=np.percentile(y,[10,90]);u=np.percentile(proj[group],[2,98])
+        if heights[1]-heights[0]<1.0 or u[1]-u[0]<1.05:continue
+        a=q+u[0]*v;b=q+u[1]*v
+        def surface(xz):x,z=xz;return [float(x),float((-d-n[0]*x-n[2]*z)/n[1]),float(z)]
+        segments.append({'a':surface(a),'b':surface(b),'height':float(heights[1]),'observations':len(group),
+                         'kind':'observed_vertical_surface','quality':'provisional plane candidate; may be furniture or wall'})
+    keep=np.ones(len(remaining),dtype=bool);keep[ind]=False;remaining=remaining[keep]
+out={'walls':segments,'method':'RANSAC vertical plane candidates from sparse 3D landmarks; not surveyed architectural walls'}
+(root/'wall-candidates.json').write_text(json.dumps(out,indent=2))
+print('detected planar segments',len(segments))
+print(json.dumps([{'a':w['a'],'b':w['b'],'height':round(w['height'],2),'observations':w['observations']} for w in segments],indent=2))

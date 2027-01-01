@@ -1,0 +1,138 @@
+"""Local authenticated bridge subscriber for __HB_installation_label_f6f98ef7494c23__'s actual group renderer.
+No system audio permission or broad capture; only post-mix render buffers
+already written by the enrolled group endpoint. No PCM persists to disk.
+"""
+import base64,io,json,re,threading,time
+from pathlib import Path
+import numpy as np
+from aec_realtime import ReferenceBuffer,FRAME,RATE,ROOT
+from aec_stream_resample_candidate import CausalPCM16
+from aec_reference_block_clock_candidate import ReferenceBlockClock
+PIPE=r"\\.\pipe\housebot-physical-render-reference-v1"
+MAX_LINE=65536
+
+class RenderPacketDecoder:
+    def __init__(self):
+        self.reset()
+    def reset(self):
+        self.resample=CausalPCM16(48000);self.clock=ReferenceBlockClock(48000,480,625000);self.pending=np.zeros(0,dtype=np.float32)
+        self.sequence=None;self.epoch=None;self.expected_time=None;self.last_gap_reasons=();self.last_clock_delta_ms=None
+    def push(self,m):
+        if m.get("rate")!=48000 or m.get("channels")!=1 or m.get("format")!="f32le":
+            raise ValueError("unexpected group native reference shape")
+        t=m.get("captureTimeMs");seq=m.get("sequence");epoch=m.get("epoch")
+        if type(seq) is not int or type(epoch) is not int or not isinstance(t,(int,float)) or not np.isfinite(t):
+            raise ValueError("invalid group reference timing")
+        b=base64.b64decode(m["pcm"],validate=True)
+        if not b or len(b)%4 or len(b)>4096*4:raise ValueError("invalid group reference bytes")
+        pcm=np.frombuffer(b,dtype="<f4")
+        if not np.all(np.isfinite(pcm)):raise ValueError("nonfinite group reference")
+        reasons=[]
+        if bool(m.get("discontinuity")):reasons.append("native-discontinuity")
+        if self.epoch is not None and epoch!=self.epoch:reasons.append("epoch-change")
+        if self.sequence is not None and seq!=self.sequence+1:reasons.append("sequence-gap")
+        delta=None if self.expected_time is None else t-self.expected_time
+        if delta is not None and abs(delta)>30:reasons.append("timestamp-jump")
+        gap=bool(reasons)
+        if gap:self.reset()
+        self.last_gap_reasons=tuple(reasons);self.last_clock_delta_ms=delta
+        self.epoch=epoch;self.sequence=seq;self.expected_time=t+len(pcm)*1000/48000
+        anchors=self.clock.push(round(t*1e6),len(pcm),discontinuity=gap);self.pending=np.concatenate((self.pending,pcm));blocks=[]
+        while len(self.pending)>=480:
+            block=self.pending[:480]
+            # Exact digital zero + exact zero causal FIR history has a known
+            # zero output. Skip the convolution, never infer missing samples.
+            if not np.any(block) and not np.any(self.resample.history):blocks.append(np.zeros(160,dtype=np.int16))
+            else:blocks.append(self.resample.process(block))
+            self.pending=self.pending[480:]
+        if len(anchors)!=len(blocks):raise RuntimeError("reference clock/block mismatch")
+        return gap,list(zip(blocks,anchors))
+
+class GroupRendererReference(ReferenceBuffer):
+    """One enrolled physical render path, distinct from original input."""
+    def __init__(self,device_id,output_uid,token_file,status_file=None):
+        super().__init__()
+        if not isinstance(device_id,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}",device_id) or not isinstance(output_uid,str) or not output_uid:
+            raise ValueError("enrolled group render source identity required")
+        self.device_id=device_id;self.output_uid=output_uid;self.pipe=PIPE+"-"+device_id
+        self.token_file=Path(token_file);self.status_file=Path(status_file or ROOT/"work"/"dot-linked-speakers"/"status.json")
+        self.stage="starting";self.failure=None;self.closed=False;self.verified=False
+        self.expected_active=None;self.received_frames_total=0;self.nonzero_frames_total=0;self.last_nonzero=0.
+        self.revision=None;self.epoch=None;self.sequence=None;self.capture_time_ms=None
+        self.alignment_method="multiband";self.adaptive_lead=True
+        self.referenceAnchor=None;self.scheduled_sink=None;self._pipe=None;self.gap_counts={};self.last_gap=None;self._thread=threading.Thread(target=self._run,daemon=True,name="__HB_installation_label_081a2c2dde42a4__-group-render-reference");self._thread.start()
+    def _note_gap(self,reasons,delta=None):
+        for reason in reasons:self.gap_counts[reason]=self.gap_counts.get(reason,0)+1
+        self.last_gap={"at":round(time.time()*1000),"reasons":list(reasons),"timestampDeltaMs":round(delta,3) if delta is not None else None}
+    def _expected_from_status(self):
+        try:
+            d=json.loads(self.status_file.read_text(encoding="utf-8-sig"));age=time.time()*1000-d.get("at",0)
+            if not 0<=age<5000:return None
+            return any(self.device_id in g.get("active_render_members",[]) for g in d.get("groups",[]))
+        except (OSError,ValueError,TypeError):return None
+    def _message(self,f):
+        b=f.readline(MAX_LINE)
+        if not b:raise EOFError("local reference bridge closed")
+        if not b.endswith(b"\n"):raise ValueError("oversized local reference frame")
+        d=json.loads(b)
+        if not isinstance(d,dict) or d.get("deviceId")!=self.device_id or d.get("outputUid")!=self.output_uid:
+            raise ValueError("unexpected enrolled physical render source")
+        return d
+    def _run(self):
+        while not self.closed:
+            try:
+                self.expected_active=self._expected_from_status();self.stage="connecting"
+                token=self.token_file.read_text(encoding="utf-8").strip()
+                if not re.fullmatch(r"[a-fA-F0-9]{64}",token):raise ValueError("invalid local bridge capability")
+                with open(self.pipe,"r+b",buffering=0) as raw:
+                    self._pipe=raw
+                    raw.write(token.encode("ascii")+b"\n")
+                    f=io.BufferedReader(raw,buffer_size=65536)
+                    if self._message(f).get("type")!="physical-reference-authenticated":raise ValueError("bridge denied")
+                    decoder=RenderPacketDecoder();self._note_gap(("bridge-connected",));self.discontinuity();self.verified=False
+                    self.failure=None;self.stage="stream"
+                    while not self.closed:
+                        m=self._message(f);kind=m.get("type")
+                        if kind=="physical-reference-presence":
+                            if type(m.get("active")) is not bool:raise ValueError("invalid group presence")
+                            self.expected_active=m["active"];self.revision=m.get("revision");self.epoch=m.get("epoch")
+                            self._note_gap(("presence-change",));decoder.reset();self.discontinuity();self.verified=False;self.stage="stream" if self.expected_active else "inactive"
+                            continue
+                        if kind=="scheduled-render-reference":
+                            if self.expected_active is True and callable(self.scheduled_sink):self.scheduled_sink(m)
+                            continue
+                        if kind!="physical-render-reference" or self.expected_active is not True:continue
+                        if m.get("revision")!=self.revision or m.get("epoch")!=self.epoch:raise ValueError("render epoch changed without presence")
+                        gap,blocks=decoder.push(m)
+                        if gap:self._note_gap(decoder.last_gap_reasons,decoder.last_clock_delta_ms);self.discontinuity();self.verified=False
+                        self.sequence=m.get("sequence");self.capture_time_ms=m.get("captureTimeMs")
+                        for y,anchor in blocks:
+                            self.verified=True;self.received_frames_total+=1
+                            if np.max(np.abs(y.astype(np.int32)))>12:self.nonzero_frames_total+=1;self.last_nonzero=time.monotonic()
+                            self.append(y);self.referenceAnchor=(self.generation,self.end,anchor) if anchor is not None else None
+            except (OSError,ValueError,RuntimeError,EOFError,KeyError) as e:
+                self.failure=type(e).__name__;self.stage="unavailable"
+                self._note_gap(("bridge-eof" if isinstance(e,EOFError) else "bridge-oserror" if isinstance(e,OSError) else "bridge-protocol-error",))
+            finally:
+                self._pipe=None;self.discontinuity();self.verified=False
+            if not self.closed:time.sleep(1)
+    def metadata(self):
+        a=self.referenceAnchor;valid=a is not None and a[0]==self.generation
+        return {"referenceEndHubNs":a[2] if valid else None,"referenceEndSampleIndex":a[1] if valid else None,"referenceAnchorGeneration":a[0] if valid else None,"sourceId":self.device_id,"endpointUid":self.output_uid,"nativeRate":48000,"nativeChannels":1,
+                "physicalReferenceRole":"actual-group-render-postmix","referenceBlockMs":10,"expectedActive":self.expected_active,
+                "groupRevision":self.revision,"groupEpoch":self.epoch,"groupSequence":self.sequence,
+                "groupCaptureTimeMs":self.capture_time_ms,"referenceGapCounts":dict(self.gap_counts),"lastReferenceGap":self.last_gap,
+                "sourceClockBasis":"group hub monotonic mapped from native renderer clock; not acoustic emission time"}
+    def close(self):
+        self.closed=True
+        # The worker is daemonized. Never wait indefinitely on an idle pipe;
+        # wake-process exit releases the handle. Best-effort close in its own
+        # background thread if the peer remains silent.
+        f=self._pipe
+        if f:
+            def release():
+                try:f.close()
+                except OSError:pass
+            threading.Thread(target=release,daemon=True).start()
+
+

@@ -1,0 +1,124 @@
+"""Persistent owner-enrolled mTLS TTS channel. Source-only dependency-injected sinks.
+Box is server; Mac is outbound client. No guest/public enrollment, raw audio capture,
+arbitrary URL, speaker device selection or key handling in protocol.
+"""
+import json,ssl,socket,struct,hashlib,uuid,threading,time,ipaddress
+from pocket_stream_adapter import pocket_pcm,encoded_frames,receive_frames,Cancelled,MAX_TEXT
+WIRE=struct.Struct("!I")
+def read_exact(reader,n):
+    out=bytearray()
+    while len(out)<n:
+        data=reader.read(n-len(out))
+        if not data:raise EOFError("TTS transport closed")
+        out.extend(data)
+    return bytes(out)
+def send_json(sock,msg):
+    out=json.dumps(msg,separators=(",",":"),ensure_ascii=False).encode()
+    if not 0<len(out)<=4096:raise ValueError("invalid control message")
+    sock.sendall(WIRE.pack(len(out))+out)
+def recv_json(reader):
+    n=WIRE.unpack(read_exact(reader,WIRE.size))[0]
+    if not 0<n<=4096:raise ValueError("invalid control length")
+    v=json.loads(read_exact(reader,n))
+    if not isinstance(v,dict):raise ValueError("invalid control message")
+    return v
+def check_pin(sock,sha):
+    if not isinstance(sha,str) or len(sha)!=64:raise ValueError("peer pin required")
+    c=sock.getpeercert(binary_form=True)
+    if not c or hashlib.sha256(c).hexdigest()!=sha.lower():raise ValueError("TLS peer identity mismatch")
+def tls_server(cert,key,client_ca):
+    c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.minimum_version=ssl.TLSVersion.TLSv1_2
+    c.load_cert_chain(cert,key);c.load_verify_locations(cafile=client_ca);c.verify_mode=ssl.CERT_REQUIRED
+    return c
+def tls_client(cert,key,server_ca):
+    c=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT);c.minimum_version=ssl.TLSVersion.TLSv1_2
+    # Certificate chain + exact leaf pin are authoritative on enrolled LAN endpoints.
+    # CN need not be a DNS host; a trusted cert alone is not sufficient.
+    c.check_hostname=False;c.verify_mode=ssl.CERT_REQUIRED
+    c.load_verify_locations(cafile=server_ca);c.load_cert_chain(cert,key)
+    return c
+def private_ip(value):
+    a=ipaddress.ip_address(value)
+    if a.version!=4 or not (a.is_loopback or any(a in n for n in [ipaddress.ip_network("__HB_host_ip_e06e8e91319531__/8"),ipaddress.ip_network("__HB_host_ip_06f683d1ca792e__/12"),ipaddress.ip_network("__HB_host_ip_c35d0a1067e125__/16")])):raise ValueError("explicit private bind required")
+    return value
+def terminate(sock):
+    try:sock.shutdown(socket.SHUT_RDWR)
+    except OSError:pass
+    try:sock.close()
+    except OSError:pass
+def job_text(text):
+    if not isinstance(text,str) or not text.strip() or len(text)>MAX_TEXT or any(ord(c)<32 and c not in "\n\t" for c in text):raise ValueError("invalid TTS request")
+    return text
+class OwnerConnection:
+    """One authenticated Mac connection. Exactly one sequential utterance; if
+    failure/cancel, retire socket; do not replay already-submitted speech."""
+    def __init__(self,sock):
+        self.sock=sock;self.reader=sock.makefile("rb");self.lock=threading.Lock()
+        self.closed=False
+        if recv_json(self.reader)!={"op":"hello","version":1,"format":"pcm_s16le","sampleRate":24000,"channels":1}:raise ValueError("TTS worker handshake")
+    def close(self):
+        self.closed=True;terminate(self.sock)
+    def speak(self,text,sink,cancel=lambda:False):
+        text=job_text(text)
+        if not self.lock.acquire(False):raise RuntimeError("TTS worker busy")
+        stop=threading.Event()
+        def watch():
+            while not stop.wait(.02):
+                if cancel():self.close();return
+        th=threading.Thread(target=watch,daemon=True);th.start()
+        try:
+            if self.closed or cancel():raise Cancelled()
+            uid=uuid.uuid4().hex
+            self.sock.settimeout(5)
+            send_json(self.sock,{"op":"speak","version":1,"job":uid,"text":text})
+            if recv_json(self.reader)!={"op":"audio","version":1,"job":uid}:raise ValueError("unexpected job")
+            # Routine transport never starts a separate speaker or retries on error.
+            result=receive_frames(self.reader,sink,cancel)
+            self.sock.settimeout(None)
+            return result
+        except BaseException:
+            self.close();raise
+        finally:
+            stop.set();th.join(.15);self.lock.release()
+def mac_worker(sock,producer,stopped=lambda:False):
+    reader=sock.makefile("rb")
+    send_json(sock,{"op":"hello","version":1,"format":"pcm_s16le","sampleRate":24000,"channels":1})
+    try:
+        while not stopped():
+            j=recv_json(reader)
+            if set(j)!={"op","version","job","text"} or j["op"]!="speak" or j["version"]!=1 or not isinstance(j["job"],str) or len(j["job"])!=32 or any(c not in "0123456789abcdef" for c in j["job"]):raise ValueError("invalid owner job")
+            text=job_text(j["text"])
+            send_json(sock,{"op":"audio","version":1,"job":j["job"]})
+            # sendall is backpressure; no insecure local intermediary or full waveform queue.
+            frames=encoded_frames(producer(text),stopped)
+            try:
+                for frame in frames:
+                    if stopped():return
+                    sock.sendall(frame)
+            finally:frames.close()
+    except (EOFError,OSError):pass
+    finally:
+        reader.close();terminate(sock)
+def connect_worker(host,port,context,pin,local_tts_port,stopped=lambda:False):
+    private_ip(host)
+    while not stopped():
+        s=None
+        try:
+            raw=socket.create_connection((host,port),timeout=5)
+            s=context.wrap_socket(raw,server_hostname=host);check_pin(s,pin);s.settimeout(None)
+            mac_worker(s,lambda text:pocket_pcm(text,local_tts_port,stopped),stopped)
+        except (OSError,ValueError,RuntimeError):pass
+        finally:
+            if s:terminate(s)
+        if not stopped():time.sleep(.25)
+def accept_worker(listener,context,pin):
+    raw,_=listener.accept()
+    sock=None
+    try:
+        raw.settimeout(5);sock=context.wrap_socket(raw,server_side=True);check_pin(sock,pin)
+        owner=OwnerConnection(sock);sock.settimeout(None)
+        return owner
+    except BaseException:
+        terminate(sock or raw);raise
+
+

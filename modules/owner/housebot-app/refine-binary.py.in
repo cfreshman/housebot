@@ -1,0 +1,33 @@
+from pathlib import Path
+d=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage')
+p=d/'housebot-rpc.mjs';s=p.read_text(encoding='utf-8')
+a="export async function sealRpc(keys,id,side,value){return encode(await keys.photoSeal(utf.encode(JSON.stringify(value)),id,kind[side]))}\nexport async function openRpc(keys,id,side,box,from){return JSON.parse(dec.decode(await keys.photoOpen(decode(box),id,from,kind[side])))}"
+b="""// Binary media never gets nested base64; one encrypted outer transport encoding.
+export async function sealRpc(keys,id,side,value){
+ let plain
+ const bytes=value?.data?.bytes
+ if(side==='response'&&bytes instanceof Uint8Array){
+  const {bytes:_,...meta}=value.data,header=utf.encode(JSON.stringify({...value,data:meta}))
+  plain=new Uint8Array(8+header.length+bytes.length);plain.set([72,66,49,0]);new DataView(plain.buffer).setUint32(4,header.length);plain.set(header,8);plain.set(bytes,8+header.length)
+ }else plain=utf.encode(JSON.stringify(value))
+ return encode(await keys.photoSeal(plain,id,kind[side]))
+}
+export async function openRpc(keys,id,side,box,from){
+ const plain=await keys.photoOpen(decode(box),id,from,kind[side])
+ if(side==='response'&&plain.length>=8&&plain[0]===72&&plain[1]===66&&plain[2]===49&&plain[3]===0){
+  const n=new DataView(plain.buffer,plain.byteOffset,plain.byteLength).getUint32(4)
+  if(n<=0||n>1048576||8+n>=plain.length)throw Error('Invalid binary metadata')
+  const value=JSON.parse(dec.decode(plain.subarray(8,8+n)))
+  value.data.bytes=plain.slice(8+n);return value
+ }
+ return JSON.parse(dec.decode(plain))
+}"""
+assert s.count(a)==1;s=s.replace(a,b);p.write_text(s,encoding='utf-8')
+p=d/'camera-stream-provider.mjs';s=p.read_text(encoding='utf-8-sig').replace("if(type==='moof'&&this.fragment.length)throw Error('Incomplete MP4 fragment')","if(type==='moof'&&this.fragment.some(b=>b.toString('ascii',4,8)==='moof'))throw Error('Incomplete MP4 fragment')")
+s=s.replace("base64:item.bytes.toString('base64')","bytes:item.bytes");p.write_text(s,encoding='utf-8')
+p=d/'room-asset-provider.mjs';s=p.read_text(encoding='utf-8-sig').replace("base64:bytes.toString('base64')","bytes");p.write_text(s,encoding='utf-8')
+p=d/'housebot-media.mjs';s=p.read_text(encoding='utf-8-sig')
+s=s.replace("const waitEvent=(target,event)=>new Promise((resolve,reject)=>{target.addEventListener(event,resolve,{once:true});target.addEventListener('error',()=>reject(Error('Media decoding failed')),{once:true})})","const waitEvent=(target,event)=>new Promise((resolve,reject)=>{const clean=()=>{target.removeEventListener(event,ok);target.removeEventListener('error',fail)},ok=e=>{clean();resolve(e)},fail=()=>{clean();reject(Error('Media decoding failed'))};target.addEventListener(event,ok);target.addEventListener('error',fail)})")
+s=s.replace("const bytes=decode(p.base64);","const bytes=p.bytes??decode(p.base64);").replace("const b=decode(chunk.base64)","const b=chunk.bytes??decode(chunk.base64)");p.write_text(s,encoding='utf-8')
+p=d/'media-unit.mjs';s=p.read_text(encoding='utf-8-sig').replace("Buffer.from(one.base64,'base64'),Buffer.from(two.base64,'base64')","one.bytes,two.bytes");s=s.replace("console.log(JSON.stringify(","const {sealRpc,openRpc}=await import('./housebot-rpc.mjs');const {identity,channel}=await import('file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public/keys.mjs');const pc=await identity(),ph=await identity(),pk=await channel(pc,ph.pk,'pc','fixture'),hk=await channel(ph,pc.pk,'phone','fixture'),id=crypto.randomUUID();const sealed=await sealRpc(pk,id,'response',{ok:true,data:{offset:0,bytes:one.bytes}}),unsealed=await openRpc(hk,id,'response',sealed,'pc');assert.deepEqual(Buffer.from(unsealed.data.bytes),one.bytes);assert(sealed.length<one.bytes.length*1.35);console.log(JSON.stringify(")
+p.write_text(s,encoding='utf-8')

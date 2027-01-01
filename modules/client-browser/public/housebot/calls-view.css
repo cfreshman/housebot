@@ -1,0 +1,13 @@
+.calls-library {display:grid;gap:12px;min-width:0}
+.calls-list {display:grid;gap:0}
+.calls-row {width:100%;padding:13px 0;border:0;border-bottom:1px solid #262626;text-align:left;justify-content:flex-start;min-width:0;background:transparent}
+.calls-row>span {display:grid;gap:4px;min-width:0}
+.calls-row small {font-size:12px;font-weight:normal;color:#999;overflow-wrap:anywhere}
+.calls-detail {display:grid;gap:12px;min-width:0}
+.calls-detail[hidden],.calls-detail [hidden],.calls-list[hidden],.calls-more[hidden]{display:none!important}
+.calls-detail .controls{display:flex;gap:8px;flex-wrap:wrap}
+.calls-detail button[aria-pressed=true]{color:#fff;border-color:#fff}
+.calls-detail input{font-size:16px}
+.calls-detail audio{width:100%;max-width:100%}
+
+.calls-library .calls-row{border-radius:0;background:transparent!important}.calls-detail button[aria-pressed=true]{color:#000;background:#eee!important}

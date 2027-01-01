@@ -1,0 +1,33 @@
+import {createServer} from 'node:http'
+import {readFile} from 'node:fs/promises'
+import {join} from 'node:path'
+import assert from 'node:assert/strict'
+import {chromium} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/work/pwa-browser-check/node_modules/playwright-core/index.mjs'
+const root='__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public'
+const point=[0,0,0],room={available:true,roomAssetAvailable:true,cameras:[{id:'living',status:'live',position:point}],room:{points:[point,[4,0,3]],walls:[]},calibration:{state:'verified'}}
+const bytes=new Uint8Array([1,2,3]),hash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex')
+const rpc='export function createClient(){return {connect:async()=>{},close(){},request:async(op,input)=>{window.requests.push(op);if(op==="room"||op==="room.live")return '+JSON.stringify(room)+';if(op==="room.asset.manifest")return {format:"ply",key:"room.splat",size:3,chunkBytes:3,version:"test"};if(op==="room.asset.chunk")return {key:"room.splat",offset:0,version:"test",base64:"AQID",sha256:"'+hash+'"};if(op==="stats")return input.kind==="taxonomy"?{taxonomy:[{label:"Coming home",type:"home.entered"}]}:{bins:[],events:[]};return {}}}}'
+const viewer='export async function createRoomSplatViewer(container){const c=document.createElement("canvas");container.append(c);c.dataset.renderer="mock";window.rendererMounts++;let angle=0;const v={project:()=>({visible:false}),requestRender(){},beginNavigation(){},endNavigation(){},setView(){angle++},zoom(){},navigationPulse(){},pan(){},dispose(){c.remove()},get angle(){return angle}};window.fixtureViewer=v;return v}'
+const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname;let body,type='text/javascript'
+if(path==='/housebot/housebot-rpc.mjs')body=rpc
+else if(path==='/housebot/room-viewer.mjs')body=viewer
+else if(path==='/housebot/housebot-connect.mjs')body='export async function scopedConnection(){return {}}'
+else if(path==='/store.mjs')body='export async function get(){return null}'
+else {const file=join(root,path==='/housebot/'?'housebot/index.html':path.slice(1));body=await readFile(file);type=path==='/housebot/'?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.svg')?'image/svg+xml':path.endsWith('.png')?'image/png':path.endsWith('.ttf')?'font/ttf':'text/javascript'}
+res.writeHead(200,{'content-type':type});res.end(body)}catch{res.writeHead(404);res.end()}})
+await new Promise(r=>server.listen(0,'127.0.0.1',r))
+const browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--disable-gpu']})
+try{
+const page=await browser.newPage({viewport:{width:393,height:852}});let errors=[];page.on('pageerror',e=>errors.push(e.message))
+await page.addInitScript(()=>{window.requests=[];window.rendererMounts=0})
+await page.goto('http://127.0.0.1:'+server.address().port+'/housebot/')
+await page.locator('.splat-room canvas').waitFor({timeout:15000})
+await page.evaluate(()=>{window.originalCanvas=document.querySelector('.splat-room canvas');window.originalMap=document.querySelector('#roomPlot canvas')})
+const box=await page.locator('.splat-room').boundingBox();await page.mouse.move(box.x+80,box.y+80);await page.mouse.down();await page.mouse.move(box.x+110,box.y+95);await page.mouse.up()
+const angle=await page.evaluate(()=>window.fixtureViewer.angle)
+assert(angle>0)
+for(let i=0;i<3;i++){await page.getByRole('button',{name:'Cameras',exact:true}).click();await page.locator('#pane-cameras .panel').first().waitFor();await page.getByRole('button',{name:'Stats',exact:true}).click();await page.getByText('Activity timeline').waitFor();await page.getByRole('button',{name:'Room',exact:true}).click();await page.locator('.splat-room canvas').waitFor();await page.waitForTimeout(1400)}
+const result=await page.evaluate(()=>({sameRenderer:originalCanvas===document.querySelector('.splat-room canvas'),sameMap:originalMap===document.querySelector('#roomPlot canvas'),mounts:rendererMounts,assetManifests:requests.filter(x=>x==='room.asset.manifest').length,assetTransfers:requests.filter(x=>x==='room.asset.chunk').length,angle:fixtureViewer.angle,cameraPaneRetained:!!document.querySelector('#pane-cameras .panel'),statsPaneRetained:!!document.querySelector('#pane-stats .chart')}))
+assert.deepEqual(result,{sameRenderer:true,sameMap:true,mounts:1,assetManifests:1,assetTransfers:1,angle,cameraPaneRetained:true,statsPaneRetained:true});assert.deepEqual(errors,[])
+console.log(JSON.stringify({pass:true,fixture:true,viewport:'393x852',...result,errors}))
+}finally{await browser.close();server.close()}

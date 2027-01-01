@@ -1,0 +1,36 @@
+.map{position:relative;isolation:isolate;max-width:850px;margin:auto}
+.measured{margin:20px 0 0;min-width:0}.measured svg{width:100%;margin:12px 0 20px;overflow:hidden;animation:plot .65s ease-out}
+.observedFloor,.observedWall{stroke:var(--geometry);stroke-width:1.4;vector-effect:non-scaling-stroke;fill:color-mix(in srgb,var(--background) 90%,transparent)}
+.observedWall{stroke:var(--geometry);stroke-opacity:.72;fill:color-mix(in srgb,var(--geometry) 5%,transparent)}
+.sparse{stroke:var(--point-neutral);opacity:.65;fill:none;stroke-width:1.45}
+.cameraCone{color:var(--camera)}.cameraCone.lastKnown{color:var(--camera-last)}.cameraCone.lastKnown .frustum{stroke-dasharray:5 4}
+.frustum{fill:none;stroke:currentColor;stroke-width:1.8;vector-effect:non-scaling-stroke}
+.measured .cameraCone.lastKnown text{fill:var(--camera-last)}
+.row[data-optic=retained] .glyph,.row[data-optic=retained] .copy small{color:var(--status-bad)}
+.row[data-optic=unknown] .glyph{color:var(--muted)}
+.row[data-optic=live] .glyph{color:var(--camera)}
+.row[data-do^="cameraPick:"]>.icon{color:var(--secondary)}
+.row[data-do^="cameraPick:"] .copy strong{font-weight:650}
+.measured .cameraCone circle{fill:var(--camera-base);stroke:var(--background);stroke-width:2}
+.measured .cameraCone.lastKnown circle{fill:var(--background);stroke:var(--camera-last);stroke-dasharray:4 2}
+.measured text{fill:var(--text);stroke:var(--background);stroke-width:4;paint-order:stroke;font:18px var(--mono)}
+#stream img,#stream video{width:100%;max-height:55dvh;object-fit:contain;margin-top:10px}
+.map>svg{display:block;width:100%;height:auto;animation:plot .65s ease-out}
+@keyframes plot{from{opacity:.3;transform:translateY(10px) scale(.975)}to{opacity:1;transform:translateY(0) scale(1)}}
+.pin{position:absolute;translate:-50% -86%;border-radius:50%;background:var(--background);width:42px;height:42px;border:2px solid currentColor;box-shadow:0 0 18px color-mix(in srgb,currentColor 24%,transparent)}
+.pin:after{content:'';position:absolute;bottom:-9px;width:2px;height:8px;background:currentColor}
+.pin:hover{scale:1.16}
+.legend{justify-content:center;gap:18px;color:var(--secondary);font-size:13px}
+.legend .line{gap:6px}.mapWrap{border-block:var(--line);padding:3px 0 17px;min-width:0}
+.cameraView{overflow:hidden;aspect-ratio:16/10;position:relative;background:var(--surface);border:var(--line)}
+.cameraView svg{width:100%;height:100%}
+.cameraView .stamp{position:absolute;top:16px;left:16px;background:var(--background);padding:6px 10px}
+.chart{width:100%;display:flex;gap:5px;align-items:end;height:156px;padding:12px 0;border-bottom:var(--line)}
+.chart i{flex:1;background:var(--info);animation:chart .55s ease-out;transform-origin:bottom}
+.chart i:hover{background:var(--accent)}
+.chart i.unknown{background:var(--muted)}
+@keyframes chart{from{transform:scaleY(0)}}
+.call{display:grid;justify-items:center;align-content:center;padding:40px 0;gap:18px;min-height:275px;border-block:var(--line)}
+.call .spectrum{width:min(360px,90%);height:82px}.call .actions{justify-content:center}
+.call h2{font-size:23px;font-weight:680;letter-spacing:-.06em}
+@media(max-width:760px){.mapWrap{padding-bottom:17px}.map{margin:8px -10px 12px}.pin{width:37px;min-height:37px;height:37px}.pin .icon{width:18px}.legend{gap:15px;font-size:12px}.call{padding:26px 0}.chart{height:124px}}

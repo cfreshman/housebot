@@ -1,0 +1,464 @@
+"""Housebot knowledge ledger, staged, provider neutral, no media/inference."""
+import argparse, datetime as dt, hashlib, json, pathlib, re, sqlite3, time
+P=pathlib.Path
+ROOT=P('__HB_root_home_slash_7ed55b71a2f211__')
+STAGE=ROOT/'research/knowledge-ledger-stage'
+def stamp(x):
+    if isinstance(x,(int,float)): return float(x)
+    d=dt.datetime.fromisoformat(x.replace('Z','+00:00'))
+    if d.tzinfo is None: raise ValueError('timezone required')
+    return d.timestamp()
+def iso(x): return dt.datetime.fromtimestamp(x,dt.timezone.utc).isoformat()
+def enc(v): return json.dumps(v,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+def digest(v):return hashlib.sha256(enc(v).encode()).hexdigest()
+def ro(p):
+    c=sqlite3.connect(P(p).resolve().as_uri()+'?mode=ro',uri=True,timeout=3)
+    c.row_factory=sqlite3.Row
+    c.execute('pragma query_only=on')
+    return c
+def init(p):
+    c=sqlite3.connect(p,timeout=5)
+    c.row_factory=sqlite3.Row
+    c.execute('pragma foreign_keys=on')
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS kb_schema(version INTEGER PRIMARY KEY);
+    INSERT OR IGNORE INTO kb_schema VALUES(1);
+    CREATE TABLE IF NOT EXISTS core(key TEXT PRIMARY KEY,value TEXT NOT NULL,source TEXT NOT NULL,updated_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS core_history(id TEXT PRIMARY KEY,key TEXT NOT NULL,value TEXT NOT NULL,source TEXT NOT NULL,updated_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS evidence(id TEXT PRIMARY KEY,source_kind TEXT NOT NULL,source_id TEXT NOT NULL,receipt_sha TEXT NOT NULL,observed_at REAL NOT NULL,recorded_at REAL NOT NULL,metadata TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS evidence_source on evidence(source_kind,source_id,receipt_sha);
+    CREATE INDEX IF NOT EXISTS evidence_observed ON evidence(source_kind,observed_at,id,recorded_at);
+    CREATE TABLE IF NOT EXISTS entity(id TEXT PRIMARY KEY,label TEXT NOT NULL,kind TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS assertion(id TEXT PRIMARY KEY,entity_id TEXT NOT NULL REFERENCES entity(id),predicate TEXT NOT NULL,scope TEXT NOT NULL,value_json TEXT NOT NULL,status TEXT NOT NULL,semantics TEXT NOT NULL,valid_from REAL NOT NULL,recorded_at REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS slot_time ON assertion(entity_id,predicate,scope,valid_from);
+    CREATE TABLE IF NOT EXISTS assertion_evidence(assertion_id TEXT NOT NULL REFERENCES assertion(id),evidence_id TEXT NOT NULL REFERENCES evidence(id),PRIMARY KEY(assertion_id,evidence_id));
+    CREATE INDEX IF NOT EXISTS evidence_assertions ON assertion_evidence(evidence_id,assertion_id);
+    CREATE TABLE IF NOT EXISTS relation(source_id TEXT NOT NULL REFERENCES assertion(id),target_id TEXT NOT NULL REFERENCES assertion(id),kind TEXT NOT NULL,PRIMARY KEY(source_id,target_id,kind));
+    CREATE TABLE IF NOT EXISTS episode(id TEXT PRIMARY KEY REFERENCES evidence(id),subject TEXT,kind TEXT NOT NULL,source TEXT NOT NULL,start REAL NOT NULL,end REAL NOT NULL,description TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS episode_time ON episode(start,end,kind);
+    CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(ref UNINDEXED,category UNINDEXED,content,tokenize='unicode61');
+    """)
+    return c
+def observation_target(meta):
+    """Resolve the measured view on old and new records without rewriting them."""
+    src=meta.get('targetSource') or meta.get('source')
+    at=meta.get('targetObservedAt')
+    views=meta.get('views') or []
+    q=meta.get('question') or {}
+    index=q.get('imageIndex') if isinstance(q,dict) else None
+    if type(index) is int and 0<=index<len(views):
+        v=views[index]
+        src=v.get('source') or src
+        at=v.get('observedAt') or at
+    elif src=='local-clip' and views:
+        names={v.get('source') for v in views}
+        if len(names)==1 and None not in names:
+            src=next(iter(names))
+            at=views[-1].get('observedAt') or at
+    return src,at
+
+
+def observation_index(record):
+    """Use original proposal times only for visibility, selected-view time for display."""
+    result=dict(record)
+    if result.get('decisionMetadata'):
+        metadata=json.loads(result.pop('decisionMetadata'))
+        camera,at=observation_target(metadata)
+        if camera:result['sensor']=camera
+        if at:result['observed_at']=stamp(at)
+    return result
+
+
+def optical_metadata(view):
+    """Retain camera data only. No supplied state or media."""
+    fields=('observedAt','width','height','sourceFrameWidth','sourceFrameHeight',
+            'lensRequestedMode','lensReportedMode','timeBasis','imageCoordinateUnits')
+    output={k:view[k] for k in fields if k in view and
+            (view[k] is None or type(view[k]) in (str,int,float,bool))}
+    lens=view.get('lensContext')
+    if isinstance(lens,dict):
+        keep=('cameraAuthorityObservedAt','cameraGeometryAuthority','cameraGeometryValid',
+              'cameraRegistrationGeneration','epoch','phase','readbackMode','readbackName',
+              'registrationSha256','status','validForPoseGeometry')
+        output['lensContext']={k:lens[k] for k in keep if k in lens}
+    color=view.get('cropAppearance')
+    if isinstance(color,dict) and view.get('region'):
+        output['cropAppearance']={k:color[k] for k in
+            ('schema','status','pixels','rgbMean8','maxChannel8','meanChroma8','hue',
+             'aboveMedianHue','aboveMedianChroma8','basis') if k in color}
+    witness=view.get('decisionRayWitness')
+    if isinstance(witness,dict) and isinstance(witness.get('alignment'),dict):
+        proof=witness['alignment']
+        keep=('frameSha256','lensEpoch','observedAt','referenceSha256',
+              'registrationGeneration','registrationSha256','source','verifiedSameView')
+        exact={key:proof[key] for key in keep if key in proof}
+        match=proof.get('sameViewEvidence')
+        if isinstance(match,dict):
+            exact['sameViewEvidence']={key:match[key] for key in
+                ('status','globalShiftPx640','inliers','matches','inlierRatio','coverageCells')
+                if key in match}
+        output['decisionRayWitness']={'mapTransformSha256':witness.get('mapTransformSha256'),
+                                      'alignment':exact}
+    return output
+
+
+def decision_metadata(r):
+    """Keep the same source and sample information on immediate and deferred indexing."""
+    f=r['frame'];q=r['question'];source=f['source']
+    if 'sharedPresentation' in r:
+        import sys
+        stage=str(P(__file__).resolve().parents[1]/'question-loop-stage')
+        if stage not in sys.path:sys.path.append(stage)
+        from mixed_stills import validate
+        validate(r)
+    meta={k:f.get(k) for k in ('sha256','frameVersion','lensEpoch','registrationGeneration','worldGeometryEligible','clock')}
+    meta.update(model=r['model'],source=source,question=q,actorContext=r.get('actorContext'))
+    for key in ('mode','sources','worldRegion','observationInterval','staticCalibrationOpticallyReverified','region','parentSha256','videoCoverage','audioCoverage','requestedRange','videoTimeline','imageInputScope'):
+        if key in f:meta[key]=f[key]
+    if isinstance(f.get('views'),list):
+        meta['views']=[{**optical_metadata(v),**{key:v.get(key) for key in ('source','observedAt','parentSha256','sha256','frameVersion','region','lensEpoch','registrationGeneration','staticWorldProjection','clock','captureClock') if key in v}} for v in f['views'] if isinstance(v,dict)]
+    else:
+        meta.update(optical_metadata(f))
+    if 'videoTimeline' in f:
+        meta['timeBasis']=f.get('timeBasis')
+        origin=f.get('referenceInputs')
+        if (isinstance(origin,dict) and origin.get('kind')=='historical-clip'
+                and origin.get('format')=='original' and origin.get('retainMedia')is False):
+            # A typed judgment of the original recorded clip stays linked to
+            # the immutable request. Only provenance, never bytes or text.
+            meta['referenceInputs']={name:origin[name]for name in (
+                'kind','format','artifactIds','senseRequestId','sources','retainMedia','derived') if name in origin}
+    if 'imageIndex' in q:
+        if 'presentation' in r:
+            import sys
+            stage=str(P(__file__).resolve().parents[1]/'question-loop-stage')
+            if stage not in sys.path:sys.path.append(stage)
+            from indexed_boxes import validate_binding
+            target=validate_binding(r)
+            meta['targetImageIndex']=q['imageIndex']
+            meta['selectionSha256']=r['presentation']['selectionSha256']
+            meta['imageInputScope']={'presentedTogether':False,'presentedImages':1,
+                                     'selectedViews':len(r['presentation']['orderedViews'])}
+        else:
+            target=(f.get('views') or [f])[q['imageIndex']]
+        meta['targetSource']=target['source']
+        meta['targetObservedAt']=target['observedAt']
+    elif f.get('videoTimeline') and source=='local-clip':
+        camera,when=observation_target(meta)
+        if camera and camera!=source and when:
+            meta['targetSource']=camera
+            meta['targetObservedAt']=when
+    if 'sharedPresentation' in r:
+        meta['selectionSha256']=r['sharedPresentation']['selectionSha256']
+    if r.get('boxMeasurement') and r.get('answer',{}).get('type')=='box':
+        info=r['boxMeasurement']
+        shown=f.get('views') or [f]
+        if (len(shown)==1 and info.get('submittedSha256')==shown[0].get('sha256') and info.get('observedAt')==r['observedAt']
+                and info.get('imageIndex')==r['answer'].get('imageIndex')):
+            meta['boxMeasurement']=info
+    return meta
+def evidence(c,kind,source_id,receipt,observed,meta,recorded=None):
+    if kind=='decision_evidence':
+        meta={**meta,**decision_metadata(receipt)}
+    sha=digest(receipt); id=digest([kind,source_id,sha])
+    c.execute('INSERT OR IGNORE INTO evidence VALUES(?,?,?,?,?,?,?)',(id,kind,source_id,sha,stamp(observed),time.time() if recorded is None else stamp(recorded),enc(meta)))
+    return id
+def assertion(c,entity,label,kind,predicate,scope,value,status,semantics,at,eid,*,proposal_key=None):
+    c.execute('INSERT OR IGNORE INTO entity VALUES(?,?,?)',(entity,label,kind))
+    off=stamp(at)
+    id=digest([entity,predicate,scope,value,status,semantics,off]) if proposal_key is None else digest([semantics,proposal_key])
+    exists=c.execute('SELECT 1 FROM assertion WHERE id=?',(id,)).fetchone()
+    c.execute('INSERT OR IGNORE INTO assertion VALUES(?,?,?,?,?,?,?,?,?)',(id,entity,predicate,scope,enc(value),status,semantics,off,time.time()))
+    c.execute('INSERT OR IGNORE INTO assertion_evidence VALUES(?,?)',(id,eid))
+    if not exists:c.execute('INSERT INTO kb_fts VALUES(?,?,?)',(id,'assertion',' '.join([label,predicate,scope,enc(value),status,semantics])))
+    return id
+def relink(c):
+    # Only comparable, explicitly versioned slots may supersede. Hypotheses never
+    # overwrite a grounded claim. Both same-time conflicts are preserved.
+    c.execute("DELETE FROM relation WHERE kind IN ('supersedes','contradicts')")
+    rows=c.execute("SELECT * FROM assertion WHERE semantics='last-observed-state' AND status='supported' ORDER BY entity_id,predicate,scope,valid_from,id")
+    previous_group=[];group=[];key=None
+    def finish(group,prior):
+        for i,a in enumerate(group):
+            for b in group[:i]:
+                if a['value_json']!=b['value_json']:
+                    c.execute("INSERT OR IGNORE INTO relation VALUES(?,?,'contradicts')",(a['id'],b['id']))
+                    c.execute("INSERT OR IGNORE INTO relation VALUES(?,?,'contradicts')",(b['id'],a['id']))
+            for b in prior:
+                c.execute("INSERT OR IGNORE INTO relation VALUES(?,?,'supersedes')",(a['id'],b['id']))
+    for row in rows:
+        k=tuple(row[x] for x in ('entity_id','predicate','scope'))
+        if k!=key:
+            finish(group,previous_group); previous_group=[];group=[];key=k
+        elif group and row['valid_from']!=group[0]['valid_from']:
+            finish(group,previous_group);previous_group=group;group=[]
+        group.append(row)
+    finish(group,previous_group)
+def pin(c,key,value,source):
+    value=enc(value); source=enc(source); revision=digest([key,value,source])
+    if len(value)>4000:raise ValueError('bounded core block')
+    now=time.time()
+    c.execute('INSERT OR IGNORE INTO core_history VALUES(?,?,?,?,?)',(revision,key,value,source,now))
+    old=c.execute('SELECT value,source FROM core WHERE key=?',(key,)).fetchone()
+    if old is None or tuple(old)!=(value,source):
+        c.execute('INSERT INTO core VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,source=excluded.source,updated_at=excluded.updated_at',(key,value,source,now))
+def seed_core(c):
+    readme=ROOT/'README.md'; raw=readme.read_text(encoding='utf-8-sig')
+    goal=next(line for line in raw.splitlines() if line.startswith('Initial objective:'))
+    pin(c,'initial-product-objective',goal,{'verifiedLocalSource':'README.md','fileSha256':hashlib.sha256(readme.read_bytes()).hexdigest(),'scope':'documented product objective; not individual inferred preference'})
+    proof=ROOT/'research/question-loop-stage/production-neutrino-catalog-proof.json'
+    r=json.loads(proof.read_text(encoding='utf-8-sig'))
+    pin(c,'neutrino-capability-catalog',{'sensing':r['neutrino']['ordinarySensing'],'decision':r['neutrino']['decision'],'note':'Previously verified catalog; availability must be checked live.'},{'verifiedLocalSource':'research/question-loop-stage/production-neutrino-catalog-proof.json','fileSha256':hashlib.sha256(proof.read_bytes()).hexdigest()})
+def propose(c,entity,predicate,scope,value,refs,*,actor=None,temporal=None):
+    if not refs or len(refs)>16 or not all(isinstance(x,str) for x in refs):raise ValueError('evidence references required')
+    e=c.execute('SELECT * FROM entity WHERE id=?',(entity,)).fetchone()
+    if e is None:raise ValueError('unresolved entity; use source-local decision evidence')
+    if not all(isinstance(x,str) and 0<len(x)<=160 for x in (predicate,scope)) or len(enc(value))>4000:raise ValueError('invalid proposal')
+    ev=[c.execute('SELECT * FROM evidence WHERE id=?',(r,)).fetchone() for r in refs]
+    if any(x is None for x in ev):raise ValueError('unknown evidence')
+    import proposal_context as context
+    observation=context.timing(temporal or {},ev)
+    at=observation['observedRange']['endUnix']
+    key_args=dict(entity=entity,predicate=predicate,scope=scope,value=value,evidenceIds=refs)
+    if temporal and 'artifactLinks' in temporal:
+        key_args['artifactLinks']=temporal['artifactLinks']
+    key=context.proposal_key(key_args,observation)
+    ids=[assertion(c,entity,e['label'],e['kind'],predicate,scope,value,'proposed','model-consolidation-hypothesis',at,x['id'],proposal_key=key) for x in ev]
+    context.record_submission(c,ids[0],actor,observation)
+    return ids[0]
+def verify_native(record, source_id):
+    """Verify the native receipt identity in the original serializer."""
+    no_received={field:value for field,value in record.items() if field!='receivedAt'}
+    if digest(no_received)!=source_id:
+        raw=json.dumps(no_received,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+        if hashlib.sha256(raw).hexdigest()!=source_id:
+            raise ValueError('invalid decision receipt hash')
+
+
+def add_missing(target, source, path=()):
+    """Monotone enrichment of an existing projection. Lists are never reordered."""
+    added=[]
+    for name,value in source.items():
+        if name not in target:
+            if value is not None:
+                target[name]=value
+                added.append((*path,name))
+        elif isinstance(value,dict) and isinstance(target[name],dict):
+            added.extend(add_missing(target[name],value,(*path,name)))
+    return added
+
+
+def supplement_projection(existing, projection, *, camera_only=False):
+    """Fill verified missing fields. Keep original extensions and attribution."""
+    if not isinstance(existing,dict):
+        raise ValueError('invalid stored projection')
+    camera_fields={'observedAt','width','height','sourceFrameWidth','sourceFrameHeight',
+        'lensRequestedMode','lensReportedMode','timeBasis','imageCoordinateUnits',
+        'lensContext','decisionRayWitness','cropAppearance','parentSha256','targetSource',
+        'targetObservedAt','targetImageIndex','selectionSha256','imageInputScope',
+        'boxMeasurement','videoTimeline','requestedRange','captureClock'}
+    def select(value):
+        return {name:v for name,v in value.items()
+                if name!='views' and (not camera_only or name in camera_fields)}
+    def compatible(a,b):
+        return all(a.get(name) is None or b.get(name) is None or a[name]==b[name]
+                   for name in ('sha256','source','frameVersion','observedAt',
+                                'parentSha256','lensEpoch','registrationGeneration'))
+    if not compatible(existing,projection):
+        raise ValueError('source identity conflict')
+    patches=add_missing(existing,select(projection))
+    if 'views' in projection:
+        prior=existing.get('views')
+        if prior is None and 'views' not in existing and not camera_only:
+            patches.extend(add_missing(existing,{'views':projection['views']}))
+        elif isinstance(prior,list) and len(prior)==len(projection['views']):
+            for index,(a,b) in enumerate(zip(prior,projection['views'])):
+                if not compatible(a,b):
+                    raise ValueError('view identity conflict')
+                patches.extend(add_missing(a,select(b),('views',index)))
+        elif prior is not None:
+            raise ValueError('view count mismatch')
+    return patches
+
+
+def trigraph_mode(c):
+    return c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trigraph_operational_mode'").fetchone() is not None
+
+def decision_import(c,p,ids=None):
+    if not p.exists():return 0
+    n=0
+    with ro(p) as src:
+        rows=src.execute('select * from decision_evidence') if ids is None else src.execute('SELECT * FROM decision_evidence WHERE id IN ('+','.join('?' for _ in ids)+')',tuple(ids))
+        for row in rows:
+            r=json.loads(row['receipt'])
+            verify_native(r,row['id'])
+            f=r['frame']; q=r['question']; source=f['source']
+            eid=evidence(c,'decision_evidence',row['id'],r,r['observedAt'],{},r['receivedAt'])
+            # A prior import via a proposal or pin can carry its own extra fields.
+            prior=c.execute('SELECT metadata FROM evidence WHERE id=? AND receipt_sha=?',(eid,digest(r))).fetchone()
+            if prior is None:raise ValueError('derived receipt identity conflict')
+            projected=json.loads(prior[0])
+            if supplement_projection(projected,decision_metadata(r)):
+                c.execute('UPDATE evidence SET metadata=? WHERE id=? AND receipt_sha=?',(enc(projected),eid,digest(r)))
+            # No assumption that an arbitrary text subject is a mapped physical entity.
+            if not trigraph_mode(c):
+                entity='query:'+digest([source,q['subject'].casefold()])
+                assertion(c,entity,q['subject'],'source-local-query-topic',q['attribute'],source,r['answer'],'proposed','frame-hypothesis',r['observedAt'],eid)
+            n+=1
+    return n
+def events_import(c,p,until=None,after=None):
+    n=0
+    with ro(p) as src:
+        rows=src.execute('SELECT id,kind,source,subject,start,end,body FROM events WHERE end<=? AND end>? ORDER BY end,id',(until if until is not None else 1e15,after if after is not None else -1e15))
+        for row in rows:
+            r=json.loads(row['body']); ev=r.get('evidence') or {}
+            at=row['end']; subject=row['subject'] or ''
+            metadata={k:ev[k] for k in ('trackerRunId','trackRunId','trackId','graphVersion','fromZoneId','toZoneId','sources','sourceObservationIds','registrationGenerations','matchedJoints','quality','eventStatus','frameReceiptIds','posture','observationIntervalOnly','coverageComplete','identityVerified') if k in ev}
+            eid=evidence(c,'daily-event-ledger',row['id'],r,at,metadata)
+            desc=str(r.get('description',''))[:300]
+            exists=c.execute('SELECT 1 FROM episode WHERE id=?',(eid,)).fetchone()
+            c.execute('INSERT OR IGNORE INTO episode VALUES(?,?,?,?,?,?,?)',(eid,subject,row['kind'],row['source'],row['start'],at,desc))
+            if not exists:c.execute('INSERT INTO kb_fts VALUES(?,?,?)',(eid,'episode',' '.join([row['kind'],row['source'],subject,desc,enc(metadata)])))
+            if row['kind']=='coverage-region-changed' and ev.get('toZoneId') and ev.get('trackerRunId') and ev.get('trackId') and ev.get('graphVersion') and ev.get('sourceObservationIds'):
+                # State of track's last observed region; not current occupancy or identity.
+                ident='track:'+digest([ev['trackerRunId'],ev['trackId']])
+                assertion(c,ident,ev['trackId'],'anonymous-track','last-observed-coverage-region',ev['graphVersion'],ev['toZoneId'],'supported','last-observed-state',at,eid)
+            n+=1
+    return n
+def world_import(c,p):
+    s=json.loads(p.read_text(encoding='utf-8-sig')); asof=s['asOf']; count=0
+    for obj in s['objects']['mappedCandidates']:
+        label=obj['label']; id=obj['id']
+        loc=obj.get('positionFromMeasuredSurfaceAnchor') or obj.get('positionFromMeasuredOutlineCentroid')
+        if not loc:continue
+        # Same measured artifact repeated in a hot world-state snapshot isn't fresh evidence.
+        if c.execute("SELECT 1 FROM evidence WHERE source_kind='world-map-snapshot' AND source_id=? AND receipt_sha=?",(id,digest(obj))).fetchone():continue
+        eid=evidence(c,'world-map-snapshot',id,obj,asof,{'snapshotAsOf':asof,'status':obj['status'],'method':obj['method'],'reprojection':obj.get('reprojection'),'surfaceAnchorEvidence':obj.get('surfaceAnchorEvidence')})
+        assertion(c,id,label,'mapped-candidate','measured-map-anchor','station-world',{'xyz':loc,'coverageZoneId':obj.get('coverageZoneId'),'status':obj['status'],'currentlyObserved':None},'supported','map-snapshot-not-current-presence',asof,eid);count+=1
+    for item in s['objectRegistry']['semanticCandidates']:
+        g=item.get('lastGroundedEvidence')
+        
+        id=item['id']; label=((g.get('groundingEvidence') or {}).get('semanticName') or g['label']) if g else item.get('label','Unresolved candidate')
+        if g and g.get('groundingValidated') is True:
+            eid=evidence(c,'grounded-region',id,g,g['lastEvidenceAt'],{k:g.get(k) for k in ('source','lastFrameVersion','lastFrameSha256','registrationGeneration','groundingEvidence')})
+            assertion(c,id,label,'source-local-region-hypothesis','last-grounded-image-region',g['source'],{'bboxNormalized':g['bboxNormalized'],'mapped3D':False,'currentlyObserved':False},'supported','historical-image-region',g['lastEvidenceAt'],eid)
+        latest=item.get('latestProposal') or (item if not g else None)
+        if latest and latest.get('lastEvidenceAt') and not latest.get('groundingValidated'):
+            pe=evidence(c,'unresolved-region-proposal',id,latest,latest['lastEvidenceAt'],{k:latest.get(k) for k in ('source','lastFrameVersion','lastFrameSha256','registrationGeneration')})
+            assertion(c,id,label,'source-local-region-hypothesis','unresolved-image-region',latest['source'],{'bboxNormalized':latest.get('bboxNormalized'),'mapped3D':False,'currentlyObserved':False},'proposed','frame-hypothesis',latest['lastEvidenceAt'],pe)
+        count+=1
+    return count
+def current(c,entity,asof,knownat=None,*,include_corrected=False):
+    # Historical current refers to last observed state only. No active visibility.
+    t=stamp(asof); k=stamp(knownat) if knownat is not None else 1e15
+    from claim_corrections import active_clause,history_marks
+    successor,successor_params=active_clause(c,k,'b')
+    visible,visible_params=('1',()) if include_corrected else active_clause(c,k)
+    sql=f"""SELECT a.*,e.label,
+    (SELECT MIN(b.valid_from) FROM assertion b WHERE b.entity_id=a.entity_id AND b.predicate=a.predicate AND b.scope=a.scope AND b.semantics=a.semantics AND b.status=a.status
+      AND (a.semantics<>'entity-relation-hypothesis' OR json_extract(a.value_json,'$.targetEntity')=json_extract(b.value_json,'$.targetEntity'))
+      AND b.valid_from>a.valid_from AND b.valid_from<=? AND b.recorded_at<=? AND {successor}) AS valid_to
+    FROM assertion a JOIN entity e ON e.id=a.entity_id WHERE a.entity_id=? AND a.valid_from<=? AND a.recorded_at<=? AND {visible} ORDER BY a.valid_from DESC"""
+    rows=[dict(x) for x in c.execute(sql,(t,k,*successor_params,entity,t,k,*visible_params))]
+    marks=history_marks(c,t,k) if include_corrected else {}
+    for row in rows:
+        row['value']=json.loads(row.pop('value_json'))
+        row['evidence']=[dict(x) for x in c.execute('SELECT e.id,e.source_kind,e.source_id,e.receipt_sha,e.observed_at,e.recorded_at FROM evidence e JOIN assertion_evidence l ON l.evidence_id=e.id WHERE l.assertion_id=? AND e.recorded_at<=? AND e.observed_at<=?',(row['id'],k,t))]
+        row['currentWorldPresence']='unknown'
+        if row['id'] in marks:
+            row['correction']=marks[row['id']]
+            row['revisionState']='withdrawn' if row['correction'].get('withdrawn') else 'corrected'
+            continue
+        row['revisionState']='historical' if row['valid_to'] and row['semantics']=='last-observed-state' else row['status']
+        if row['semantics']=='last-observed-state' and c.execute("""SELECT 1 FROM assertion b WHERE b.entity_id=? AND b.predicate=? AND b.scope=? AND b.valid_from=? AND b.recorded_at<=? AND b.value_json<>? AND b.status='supported' LIMIT 1""",(entity,row['predicate'],row['scope'],row['valid_from'],k,enc(row['value']))).fetchone():row['revisionState']='disputed'
+    if any(r['semantics'] in ('entity-relation-hypothesis','model-consolidation-hypothesis') for r in rows):
+        from proposal_context import read_submissions,time_view
+        read_submissions(c,rows,k)
+        from claim_artifacts import attach as attach_artifacts
+        attach_artifacts(c,rows,t,k,history=include_corrected)
+        for r in rows:
+            if r['semantics'] in ('entity-relation-hypothesis','model-consolidation-hypothesis'):
+                timing=r['value'] if r['semantics']=='entity-relation-hypothesis' else r.get('observation',{})
+                r['time']=time_view(timing,r['valid_from'],t)
+                for e in r['evidence']:
+                    if e['observed_at']>r['valid_from']:
+                        e['laterContext']=True
+    if any(row['semantics']=='named-spatial-pin' for row in rows):
+        from placement_receipt import attach
+        attach(c,rows,t,k)
+    from scene_modality import project_scene
+    return [project_scene(row) for row in rows]
+def search(c,q,limit=8,asof=None):
+    from scene_modality import project_content
+    tokens=re.findall(r'\w+',q,flags=re.UNICODE)[:16]
+    if not tokens:return []
+    expr=' OR '.join('"'+x+'"' for x in tokens)
+    t=stamp(asof) if asof is not None else 1e15
+    from claim_corrections import active_clause
+    visible,params=active_clause(c,1e15)
+    sql=f"""SELECT f.ref,f.category,f.content,bm25(kb_fts) AS rank FROM kb_fts f
+    WHERE kb_fts MATCH ? AND ((category='assertion' AND EXISTS(SELECT 1 FROM assertion a WHERE a.id=f.ref AND a.valid_from<=? AND {visible}))
+    OR(category='episode' AND EXISTS(SELECT 1 FROM episode ep WHERE ep.id=f.ref AND ep.end<=?))) ORDER BY rank LIMIT ?"""
+    out=[]
+    for x in c.execute(sql,(expr,t,*params,t,min(50,max(1,limit)))):
+        row=dict(x)
+        if row['category']=='assertion':
+            a=c.execute('SELECT entity_id FROM assertion WHERE id=?',(row['ref'],)).fetchone()
+            row['assertion']=next(v for v in current(c,a[0],t) if v['id']==row['ref'])
+        else:
+            e=c.execute('SELECT source_kind,source_id,receipt_sha,observed_at,recorded_at FROM evidence WHERE id=?',(row['ref'],)).fetchone()
+            row['evidence']=dict(e)
+        out.append(project_content(row))
+    return out
+def counts(c,since,until):
+    return {x[0]:x[1] for x in c.execute('SELECT kind,COUNT(*) FROM episode WHERE start>=? AND end<=? GROUP BY kind',(stamp(since),stamp(until)))}
+def wiki(c,out,asof):
+    out.mkdir(exist_ok=True)
+    pages=[]
+    for e in c.execute("SELECT * FROM entity WHERE kind <> 'anonymous-track' ORDER BY label,id"):
+        rows=current(c,e['id'],asof)
+        lines=['# '+e['label'],'','Identity: '+e['kind']+' / '+e['id'],'Current visibility is unknown. For current status query live sensors.','']
+        for a in rows[:20]:
+            lines+=['## '+a['predicate']+' ('+a['revisionState']+')',iso(a['valid_from'])+' | '+a['scope']+' | '+a['semantics'],enc(a['value']),'Evidence: '+', '.join(x['source_kind']+':'+x['source_id']+' SHA256:'+x['receipt_sha'] for x in a['evidence']),'']
+        name=digest(e['id'])[:16]+'.md'
+        (out/name).write_text('\n'.join(lines),encoding='utf8');pages.append((e['label'],name,e['kind'],any(a['status']=='supported' for a in rows)))
+    sections=[('Measured map candidates',lambda x:x[2]=='mapped-candidate'),('Historical grounded image regions',lambda x:x[2]=='source-local-region-hypothesis' and x[3]),('Unresolved hypotheses (not known objects)',lambda x:x[2]=='source-local-region-hypothesis' and not x[3]),('Model question topics (not facts)',lambda x:x[2]=='source-local-query-topic')]
+    lines=['# Housebot derived reference pages','','Not authoritative current observations.','']
+    for title,choose in sections:
+        lines+=['## '+title]+['- ['+x[0]+']('+x[1]+')' for x in pages if choose(x)]+['']
+    (out/'INDEX.md').write_text('\n'.join(lines),encoding='utf8')
+    return len(pages)
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--db',type=P,default=STAGE/'knowledge-v2.sqlite')
+    sub=p.add_subparsers(dest='cmd',required=True)
+    s=sub.add_parser('build');s.add_argument('--events',type=P,default=ROOT/'state/daily-event-ledger.sqlite');s.add_argument('--world',type=P,default=ROOT/'state/zone-world-state.json');s.add_argument('--decision',type=P,required=True)
+    w=sub.add_parser('wiki');w.add_argument('--out',type=P,default=STAGE/'wiki')
+    q=sub.add_parser('search');q.add_argument('query');q.add_argument('--asof')
+    q=sub.add_parser('entity');q.add_argument('id');q.add_argument('--asof')
+    q=sub.add_parser('count');q.add_argument('since');q.add_argument('until')
+    sub.add_parser('core')
+    q=sub.add_parser('propose');q.add_argument('proposal',type=P)
+    a=p.parse_args()
+    if a.cmd=='propose':
+        c=init(a.db); v=json.loads(a.proposal.read_text(encoding='utf-8-sig'))
+        with c: result={'proposalId':propose(c,v['entity'],v['predicate'],v['scope'],v['value'],v['evidenceIds']),'status':'proposed'}
+    elif a.cmd=='build':
+        c=init(a.db)
+        if a.db.exists() and c.execute('SELECT COUNT(*) FROM evidence').fetchone()[0]:
+            # Consistent pre-operation backup with SQLite's online API, not raw file copy.
+            b=sqlite3.connect(str(a.db)+'.before-'+str(time.time_ns()));c.backup(b);b.close()
+        start=time.perf_counter()
+        with c:
+            result={'episodesImported':events_import(c,a.events),'decisionsImported':decision_import(c,a.decision),'worldCandidatesImported':world_import(c,a.world)}
+            relink(c)
+            seed_core(c)
+        result.update(seconds=time.perf_counter()-start,evidenceRows=c.execute('SELECT COUNT(*) FROM evidence').fetchone()[0],assertions=c.execute('SELECT COUNT(*) FROM assertion').fetchone()[0],relations=c.execute('SELECT COUNT(*) FROM relation').fetchone()[0])
+    else:
+        c=ro(a.db)
+        if a.cmd=='wiki':result={'pages':wiki(c,a.out,iso(time.time()))}
+        elif a.cmd=='search':result=search(c,a.query,asof=a.asof)
+        elif a.cmd=='entity':result=current(c,a.id,a.asof or iso(time.time()))
+        elif a.cmd=='count':result=counts(c,a.since,a.until)
+        else:result=[dict(r) for r in c.execute('SELECT * FROM core ORDER BY key')]
+    print(enc(result))
+if __name__=='__main__':main()

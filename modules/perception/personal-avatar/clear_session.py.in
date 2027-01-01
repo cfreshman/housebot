@@ -1,0 +1,11 @@
+"""Explicit owner-issued local clear; no automatic deletion or other scan data."""
+import argparse,pathlib,re,shutil,json
+p=argparse.ArgumentParser();p.add_argument('--session',required=True);p.add_argument('--confirm-clear',required=True);a=p.parse_args()
+if a.session!=a.confirm_clear or not re.fullmatch(r'[A-Za-z0-9]+',a.session):raise SystemExit('Exact matching confirmation required')
+root=pathlib.Path(r'__HB_root_home_windows_23622f586946a3__\state\personal-avatar-candidates').resolve()
+target=root/a.session
+if not target.is_dir() or target.is_symlink() or target.resolve().parent!=root:raise SystemExit('No exact candidate session')
+status=target/'status.json'
+if not status.exists() or json.loads(status.read_text())['state']!='stopped':raise SystemExit('Stop capture first')
+shutil.rmtree(target)
+print('Cleared exact personalized candidate session.')

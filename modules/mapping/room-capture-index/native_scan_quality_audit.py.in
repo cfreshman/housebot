@@ -1,0 +1,58 @@
+"""Station scan quality audit on actual registered images, fixed image scale and exact
+existing selection timestamps; blur proxy not exposure or physical pose truth."""
+import json,hashlib,pathlib,sys,sqlite3,math,time
+import numpy as np,cv2
+H=pathlib.Path('__HB_root_home_slash_7ed55b71a2f211__');sys.path.insert(0,str(H/'research/standard-core-infrastructure-20261231/native-replay/colmap-wheel'));import pycolmap
+cv2.setNumThreads(1)
+def sha(p):
+ with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+def summary(values):
+ a=np.asarray(values,dtype=float);return dict(n=len(a),median=float(np.median(a)),p10=float(np.quantile(a,.1)),p90=float(np.quantile(a,.9))) if len(a) else {'n':0}
+def detail(p):
+ img=cv2.imread(str(p),cv2.IMREAD_REDUCED_GRAYSCALE_2);assert img is not None
+ h,w=img.shape;scale=960/max(w,h);img=cv2.resize(img,(round(w*scale),round(h*scale)),interpolation=cv2.INTER_AREA)
+ # Contrast-normalized gradient and Laplacian proxy, still sensitive to scene texture.
+ img=img.astype(np.float32)/255.;p10,p90=np.quantile(img,[.1,.9]);contrast=float(p90-p10)
+ l=cv2.Laplacian(img,cv2.CV_32F);gx=cv2.Sobel(img,cv2.CV_32F,1,0,ksize=3);gy=cv2.Sobel(img,cv2.CV_32F,0,1,ksize=3)
+ return {'laplacianVariance':float(np.var(l)),'normalizedLaplacianVariance':float(np.var(l)/(contrast**2+1e-9)),'tenengrad':float(np.mean(gx*gx+gy*gy)),'contrast':contrast}
+def main():
+ root=H/'state/room-captures';latest=root/'__HB_deployment_id_20545093ee7a51__';short=root/'__HB_deployment_id_7f9df7688edd1f__';c=latest/'reconstruction/joint-old-new';j=c/'native-dense-candidates/227d301092b90f13d29bf24595869523a1ab5172f695d96e58ed248bc46c3982/job.json';spec=json.loads(j.read_text());rec=pycolmap.Reconstruction(str(c/spec['candidateModel']));longs=set((c/'new-frames.txt').read_text().splitlines());shorts=set((c/'short-frames.txt').read_text().splitlines());groups={x['id']:('earlier-short' if x['name'] in shorts else 'latest' if x['name'] in longs else 'original-reference') for x in spec['imageEvidence']}
+ qmap={x['id']:x for x in spec['imageEvidence']};ts={}
+ for label,folder in [('latest',latest),('earlier-short',short)]:
+  s=json.loads((folder/'reconstruction/selection.json').read_text());ts[label]={pathlib.Path(x['path']).name:(x['videoSeconds'],x['imageSha']) for x in s['keyframes']}
+ # Actual joint feature track memberships and shared observations, not a geometric assumption.
+ tracks={};per={i:[] for i in groups}
+ for id,p in rec.points3D.items():
+  obs=[x.image_id for x in p.track.elements];epochs={groups[i] for i in obs};tracks[int(id)]=epochs
+  for i in obs:per[i].append((float(p.error),len(epochs),len(obs)))
+ output={};samples=[]
+ for label in sorted(set(groups.values())):
+  ids=sorted([i for i,g in groups.items() if g==label],key=lambda i:qmap[i]['name']);n=len(ids);sample=[ids[int(x)] for x in np.linspace(0,n-1,min(n,32),dtype=int)]
+  det=[]
+  for i in sample:
+   q=qmap[i];p=c/'images'/q['name'];assert sha(p)==q['sha256'];d=detail(p);det.append(d);samples.append(dict(group=label,imageId=i,imageSha256=q['sha256'],**d))
+  spans=[];time_rows=[];angles=[];centers=[]
+  for i in ids:
+   im=rec.images[i];pose=im.cam_from_world();R=pose.rotation.matrix();center=-R.T@pose.translation
+   name=pathlib.Path(im.name).name
+   if label in ts:
+    t,expected=ts[label][name];assert expected==qmap[i]['sha256'];time_rows.append((t,R,center))
+   else:time_rows.append((float(i),R,center))
+  time_rows.sort(key=lambda x:x[0])
+  for (ta,A,a),(tb,B,b) in zip(time_rows,time_rows[1:]):
+   angle=math.degrees(math.acos(float(np.clip((np.trace(B@A.T)-1)/2,-1,1))));angles.append(angle);centers.append(float(np.linalg.norm(b-a)))
+   if label in ts and tb>ta:spans.append((tb-ta,angle/(tb-ta),float(np.linalg.norm(b-a))/(tb-ta)))
+  output[label]={'registeredImages':n,'sampledQuality':len(det),'detail':{k:summary([d[k] for d in det]) for k in det[0]},'pointsPerImage':summary([len(per[i]) for i in ids]),'crossEpochPointObservationsPerImage':summary([sum(x[1]>1 for x in per[i]) for i in ids]),'trackObservationLength':summary([x[2] for i in ids for x in per[i]]),'pointReprojectionPx':summary([x[0] for i in ids for x in per[i]]),'successiveAngleDeg':summary(angles),'successiveCenterDistanceMapUnits':summary(centers)}
+  if spans:output[label]['timestampedMotion']={'selectedGapSeconds':summary([x[0] for x in spans]),'angularDegPerSecond':summary([x[1] for x in spans]),'centerMapUnitsPerSecond':summary([x[2] for x in spans])}
+ normal=H/'state/calibration/normal-light-20261227-2212/scan';m=json.loads((normal/'capture-manifest.json').read_text());used=[x for x in m['frames'] if x['used'] and (normal/'images'/x['file']).is_file()];chosen=[used[int(x)] for x in np.linspace(0,len(used)-1,min(32,len(used)),dtype=int)];ds=[]
+ for f in chosen:
+  p=normal/'images'/f['file'];d=detail(p);ds.append(d);samples.append(dict(group='older-normal-full',imageSha256=sha(p),videoSeconds=f['time_seconds'],**d))
+ output['older-normal-full']={'manifestSelected':m['capture']['selected_count'],'availableSelected':len(used),'sampledQuality':len(ds),'captureDurationSeconds':float(m['capture']['duration']),'detail':{k:summary([d[k] for d in ds]) for k in ds[0]}}
+ db=c/'joint.db';source_counts={}
+ with sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True) as conn:
+  for iid,name in conn.execute('select image_id,name from images'):
+   g='earlier-short' if name in shorts else 'latest' if name in longs else 'original-reference';source_counts[g]=source_counts.get(g,0)+1
+ for k,n in source_counts.items():output[k]['databaseImages']=n
+ result={'scope':'Actual normalized-resolution grayscale gradient/sharpness proxies, scene texture/exposure and HDR vary; no physical exposure timestamps. Joint native registered poses supply angular rates for exact frame PTS on latest/short only, relative map-unit translation. Original reference and independent older normal full scan are distinct. No map mutation.','jobSha256':sha(j),'groups':output,'sampleEvidence':samples}
+ dst=c/'native-scan-quality-audit.json';dst.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(output,indent=2))
+if __name__=='__main__':main()

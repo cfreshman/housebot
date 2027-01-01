@@ -1,0 +1,29 @@
+import sys,json,time,hashlib,zipfile,uuid
+from pathlib import Path
+from datetime import datetime,timezone
+sys.path.insert(0,"__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage")
+from local_clip_broker import live_samples
+from browser_sensor_registry import sources
+STATE=Path("__HB_root_home_slash_7ed55b71a2f211__/state")
+def sha(b):return hashlib.sha256(b).hexdigest()
+def main():
+ now=time.time(); source=sys.argv[1]
+ rec=next((x for x in sources(STATE,"camera") if x["id"]==source),None)
+ if not rec: print(json.dumps({"state":"source-not-registered"}));return
+ rows=live_samples(STATE,source,now-4,now+.25,"video-frame")
+ v=[(t,m,b) for t,m,b in rows if m.get("source")==source and sha(b)==m.get("sha256")]
+ if len(v)<2:print(json.dumps({"state":"insufficient-fresh-frames","count":len(v)}));return
+ a,c=v[-2],v[-1];ca=a[1].get("captureClock",{});cc=c[1].get("captureClock",{})
+ if not cc.get("streamEpoch") or cc.get("streamEpoch")!=ca.get("streamEpoch") or cc.get("sequence",-1)<=ca.get("sequence",-1):
+  print(json.dumps({"state":"no-advancing-epoch"}));return
+ _,m,b=c;job=uuid.uuid4().hex;path=Path(__file__).parent/"offload-bundles"/f"{job}.zip"
+ manifest={"jobId":job,"createdAt":datetime.now(timezone.utc).isoformat(),"expiresUtc":now+600,"queries":[{"sourceId":source,"file":"query.jpg","sha256":sha(b),"bytes":len(b),"width":m.get("width"),"height":m.get("height"),"observedAt":m.get("observedAt"),"captureClock":cc,"packetIdentity":m.get("packetIdentity")}],"files":{}}
+ with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_STORED) as z:
+  z.writestr("query.jpg",b)
+  for name in ("reference-display-transform.json",):
+   data=(STATE/"calibration"/name).read_bytes();manifest["files"][name]=sha(data);z.writestr(name,data)
+  manifest["scanFrameTransformSha256"]=manifest["files"]["reference-display-transform.json"]
+  z.writestr("manifest.json",json.dumps(manifest,separators=(",",":"),allow_nan=False))
+ print(json.dumps({"state":"bundle-ready","jobId":job,"bundle":str(path),"sha256":sha(path.read_bytes()),"bytes":path.stat().st_size,"query":manifest["queries"][0],"files":manifest["files"]}))
+if __name__=="__main__":main()
+

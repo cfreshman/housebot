@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "example-conversation",
+  "modality": "language",
+  "direction": "both",
+  "interface": {
+    "events": [
+      {
+        "name": "message",
+        "payload": {
+          "type": "object",
+          "properties": {
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "author": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "author",
+            "text"
+          ]
+        }
+      }
+    ],
+    "actions": [
+      {
+        "name": "send",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        }
+      }
+    ]
+  }
+}

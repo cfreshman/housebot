@@ -1,0 +1,9 @@
+// Isolated scheduler candidate. Admission/media-control and PCM ordered ahead
+// of JPEG archive commits; correlation/owner validation stays in existing lane.
+export class SensorWorkQueue {
+ constructor({execute,capacity=128,clock=()=>performance.now(),cameraFairnessMs=1500,maxHigh=12,onTiming=()=>{}}){this.execute=execute;this.onTiming=onTiming;this.capacity=capacity;this.clock=clock;this.cameraFairnessMs=cameraFairnessMs;this.maxHigh=maxHigh;this.control=[];this.pcm=[];this.camera=[];this.active=false;this.high=0;this.closed=false}
+ submit(req){if(this.closed)return Promise.reject(Error('Sensor lane closed'));if(this.control.length+this.pcm.length+this.camera.length>=this.capacity)return Promise.reject(Error('Sensor lane backlog; explicit receipt gap'));const cls=req.meta?.type==='sample'?(req.meta?.format==='f32le'?'pcm':'camera'):'control';return new Promise((resolve,reject)=>{this[cls].push({req,resolve,reject,t:this.clock(),cls});void this.drain()})}
+ next(){const c=this.camera[0];if(c&&this.high>=this.maxHigh&&this.clock()-c.t>=this.cameraFairnessMs&&!this.control.length){this.high=0;return this.camera.shift()}const high=this.control.shift()||this.pcm.shift();if(high){this.high++;return high}this.high=0;return this.camera.shift()}
+ async drain(){if(this.active)return;this.active=true;try{while(!this.closed){const n=this.next();if(!n)break;const began=this.clock(),depths={control:this.control.length,pcm:this.pcm.length,camera:this.camera.length};let ok=true;try{n.resolve(await this.execute(n.req))}catch(e){ok=false;n.reject(e)}finally{try{this.onTiming({class:n.req.meta?.type==="sensor-diagnostic"?"diagnostic":n.cls,waitMs:began-n.t,serviceMs:this.clock()-began,depths,ok})}catch{}}}}finally{this.active=false}}
+ close(){this.closed=true;for(const q of [this.control,this.pcm,this.camera])for(const n of q.splice(0))n.reject(Error('Sensor lane closed'))}
+}

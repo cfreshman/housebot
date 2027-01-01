@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "example-display",
+  "modality": "visual",
+  "direction": "output",
+  "interface": {
+    "actions": [
+      {
+        "name": "present",
+        "input": {
+          "type": "object",
+          "properties": {
+            "contentType": {
+              "type": "string"
+            },
+            "contentRef": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "contentType",
+            "contentRef"
+          ]
+        }
+      }
+    ],
+    "events": [
+      {
+        "name": "presented",
+        "payload": {
+          "type": "object",
+          "properties": {
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "actionId": {
+              "type": "string"
+            },
+            "contentRef": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "actionId",
+            "contentRef"
+          ]
+        }
+      }
+    ]
+  },
+  "attributes": {
+    "width": 1920,
+    "height": 1080
+  }
+}

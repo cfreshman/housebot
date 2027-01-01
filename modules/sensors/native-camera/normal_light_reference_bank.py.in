@@ -1,0 +1,71 @@
+"""Measured normal-light depth reference inventory and independent per-view validation.
+No model inference, no world writes. Uses exact producing undistorted frame, K/E and common Sim(3).
+"""
+import json,hashlib,sys,math
+from pathlib import Path
+import numpy as np
+from scipy.spatial.transform import Rotation
+from scipy.ndimage import map_coordinates
+ROOT=Path("__HB_root_home_slash_7ed55b71a2f211__/state/calibration");BASE=ROOT/"normal-light-20261227-2212/scan";MODEL=BASE/"mapping-prior-resilient/exports/0";DEPTH=BASE/"dream-depth-504";IMG=BASE/"final-preparation/undistorted-2560/images"
+ALIGN=BASE/"final-preparation/new-to-old-sim3-joint.json"
+def sha(b):return hashlib.sha256(b).hexdigest()
+def records():
+ rows={};lines=(MODEL/"images.txt").read_text().splitlines();i=0
+ while i<len(lines):
+  l=lines[i]
+  if not l or l.startswith("#"):i+=1;continue
+  f=l.split();raw=lines[i+1].split();i+=2
+  R=Rotation.from_quat([float(f[k]) for k in (2,3,4,1)]).as_matrix();T=np.array(f[5:8],float)
+  rows[f[9]]={"imageId":int(f[0]),"R":R,"t":T,"pointIds":set(int(x) for x in raw[2::3] if x!="-1")}
+ return rows
+def points():
+ x={}
+ for l in (MODEL/"points3D.txt").read_text().splitlines():
+  if not l or l.startswith("#"):continue
+  f=l.split()
+  if len(f[8:])>=6 and float(f[7])<2.5:x[int(f[0])]=list(map(float,f[1:4]))
+ return x
+def catalog():
+ R=records();bank={};a=json.loads(ALIGN.read_text());assert a["inliers"]>=8 and a["position_p90"]<.02*a["old_camera_extent"] and a["angle_p90_deg"]<2
+ for p in DEPTH.glob("batch-*.json"):
+  q=json.loads(p.read_text());data=p.with_suffix(".npz")
+  if not q.get("eligible") or not data.exists():continue
+  for name in q.get("views",[]):
+   if name not in R or not (IMG/name).is_file():continue
+   v=bank.setdefault(name,{"referenceId":"normal-light:"+str(R[name]["imageId"]),"scanView":R[name]["imageId"],"name":name,"depthBatches":[]})
+   v["depthBatches"].append({"name":p.name,"heldoutCount":q["scaleAdjusted"]["count"],"medianRelativeError":min(q["raw"]["medianAbsRel"],q["scaleAdjusted"]["medianAbsRel"])})
+ for v in bank.values():v["depthBatches"].sort(key=lambda x:(x["medianRelativeError"],-x["heldoutCount"]))
+ return bank,R,a
+def validate(name,bank=None,rec=None,pts=None):
+ if bank is None:bank,rec,_=catalog()
+ if pts is None:pts=points()
+ rr=rec[name];rows=[];M=json.loads(ALIGN.read_text());A=np.array(M["matrix_column_transform"],float)
+ for q in bank[name]["depthBatches"][:3]:
+  path=DEPTH/q["name"];meta=json.loads(path.read_text())
+  with np.load(path.with_suffix(".npz"),allow_pickle=False) as b:
+   idx=list(b["names"]).index(name);d=b["depth"][idx].copy();conf=b["confidence"][idx].copy();K=b["K"][idx].astype(float);E=b["E"][idx].astype(float)
+  # Verify model output aligned to known input pose; use exact stored K and E only after validation.
+  R=rr["R"];t=rr["t"];Rt=E[:3,:3];tt=E[:3,3]
+  angle=float(np.degrees(np.arccos(np.clip((np.trace(Rt@R.T)-1)/2,-1,1))))
+  C0=-R.T@t;C1=-Rt.T@tt;center_err=float(np.linalg.norm(C0-C1))
+  ids=np.array(sorted(rr["pointIds"]&pts.keys()));X=np.asarray([pts[i] for i in ids],float);Q=X@Rt.T+tt;z=Q[:,2];uv=Q@K.T;uv=uv[:,:2]/np.maximum(uv[:,2:],1e-8);h,w=d.shape
+  good=(z>0)&(uv[:,0]>=1)&(uv[:,0]<w-2)&(uv[:,1]>=1)&(uv[:,1]<h-2)
+  ids=ids[good];z=z[good];uv=uv[good];pred=map_coordinates(d,uv.T[::-1],order=1,mode="constant",cval=np.nan)
+  c=map_coordinates(conf,uv.T[::-1],order=1,mode="constant",cval=np.nan);ok=np.isfinite(pred)&(pred>0)&np.isfinite(c);ids=ids[ok];z=z[ok];pred=pred[ok]
+  # Producer already fitted scale on id%5!=0. Never refit validation identities.
+  hld=ids%5==0;err=np.abs(pred-z)/z
+  med=float(np.median(err[hld])) if hld.any() else None;p90=float(np.quantile(err[hld],.9)) if hld.any() else None
+  passed=bool(int(hld.sum())>=8 and med is not None and med<=.08 and p90<=.20 and center_err<.02 and angle<1)
+  result={"referenceBank":"normal-light","referenceId":bank[name]["referenceId"],"scanView":rr["imageId"],"name":name,"batch":path.name,"trainCount":int((~hld).sum()),"heldoutCount":int(hld.sum()),"heldoutMedianRelativeDepthError":med,"heldoutP90RelativeDepthError":p90,"depthMapSize":[w,h],"inputVsOutputCenterMapUnits":center_err,"inputVsOutputOrientationDegrees":angle,"eligibleForDenseTransfer":passed,"alignmentSha256":sha(ALIGN.read_bytes()),"mapFrameSha256":sha((ROOT/"reference-display-transform.json").read_bytes()),"referenceSha256":sha((IMG/name).read_bytes()),"method":"normal-light exact undistorted frame + saved depth K/E, producer-disjoint sparse landmark validation, common old-frame Sim(3)"}
+  rows.append(result)
+  if passed:return result,(d,conf,K,E,A)
+ return max(rows,key=lambda q:(q["heldoutCount"],-(q["heldoutMedianRelativeDepthError"] or 99))),None
+def main():
+ bank,rec,a=catalog();print(json.dumps({"newEligibleBatchReferenceCount":len(bank),"alignmentInliers":a["inliers"],"alignmentMedianPosition":a["position_median"],"alignmentMedianDegrees":a["angle_median_deg"]}),flush=True)
+ if len(sys.argv)>1:
+  p=points()
+  names=sys.argv[1:] if sys.argv[1]!="--proof" else [q["name"] for q in sorted(bank.values(),key=lambda q:(q["depthBatches"][0]["medianRelativeError"],-q["depthBatches"][0]["heldoutCount"]))[:3]]
+  for n in names:
+   info,_=validate(n,bank,rec,p);print(json.dumps(info,allow_nan=False),flush=True)
+if __name__=="__main__":main()
+

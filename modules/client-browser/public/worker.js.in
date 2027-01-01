@@ -1,0 +1,194 @@
+(() => {
+  // work/dot-realtime-v1/production-package/site/public/keys.mjs
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder("utf-8", { fatal: true });
+  var subtle = globalThis.crypto.subtle;
+  var ec = { name: "ECDH", namedCurve: "P-256" };
+  var text = (v) => encoder.encode(v);
+  function encode(bytes) {
+    let s = "";
+    for (const n of new Uint8Array(bytes)) s += String.fromCharCode(n);
+    return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  }
+  function decode(v) {
+    if (typeof v !== "string" || !/^[\w-]+$/.test(v)) throw Error("Invalid binary value.");
+    const raw = atob(v.replaceAll("-", "+").replaceAll("_", "/"));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+  var random = (n) => encode(crypto.getRandomValues(new Uint8Array(n)));
+  async function publicKey(pk) {
+    return subtle.importKey("raw", decode(pk), ec, false, []);
+  }
+  async function agreement(self2, peer) {
+    const pub = await publicKey(peer);
+    return subtle.deriveBits({ name: "ECDH", public: pub }, self2.privateKey, 256);
+  }
+  async function channel(self2, peer, side, device) {
+    return derive(await agreement(self2, peer), side, device);
+  }
+  async function derive(seed, side, device) {
+    const master = await subtle.importKey("raw", seed, "HKDF", false, ["deriveKey"]);
+    new Uint8Array(seed).fill(0);
+    const keys = {};
+    for (const name of ["pc", "phone"]) {
+      keys[name] = await subtle.deriveKey({
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: text("__HB_host_1c2e468f1c64dd__/device/" + device),
+        info: text("turtle-hares/v1/" + name)
+      }, master, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    }
+    const options = (from, id, iv) => ({ name: "AES-GCM", iv: decode(iv), additionalData: text(["th1", device, from, id].join("|")), tagLength: 128 });
+    return {
+      async photoSeal(plain, id, kind = "photo") {
+        if (plain.byteLength > (kind === "dictation" ? 578e5 : kind === "picture" ? 5e6 : kind === "voice" || kind === "album" || kind === "note" ? 192e5 : 31e5)) throw Error("Photo is too large.");
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const body = new Uint8Array(await subtle.encrypt(options(side, kind + ":" + id, encode(iv)), keys[side], plain));
+        const box = new Uint8Array(12 + body.byteLength);
+        box.set(iv);
+        box.set(body, 12);
+        return box;
+      },
+      async photoOpen(box, id, from = "phone", kind = "photo") {
+        const bytes = new Uint8Array(box);
+        if (bytes.length < 32 || bytes.length > (kind === "dictation" ? 57800028 : kind === "picture" ? 5000028 : kind === "voice" || kind === "album" || kind === "note" ? 19200028 : 3100028)) throw Error("Invalid photo size.");
+        const result = new Uint8Array(await subtle.decrypt(options(from, kind + ":" + id, encode(bytes.subarray(0, 12))), keys[from], bytes.subarray(12)));
+        if (kind === "photo" && (result[0] !== 255 || result[1] !== 216 || result[2] !== 255 || result.at(-2) !== 255 || result.at(-1) !== 217)) throw Error("Unsupported photo.");
+        return result;
+      },
+      async seal(payload, id = crypto.randomUUID()) {
+        const raw = text(JSON.stringify(payload));
+        if (raw.byteLength > 24e3) throw Error("Message is too long. Split it into smaller parts.");
+        const data = new Uint8Array(Math.ceil(raw.length / 256) * 256).fill(32);
+        data.set(raw);
+        const iv = random(12);
+        return { id, device, from: side, iv, box: encode(await subtle.encrypt(options(side, id, iv), keys[side], data)) };
+      },
+      async open(item) {
+        if (item.device !== device || !["pc", "phone"].includes(item.from)) throw Error("Unexpected device.");
+        const plain = await subtle.decrypt(options(item.from, item.id, item.iv), keys[item.from], decode(item.box));
+        const msg = JSON.parse(decoder.decode(plain));
+        if (!msg || typeof msg.body !== "string" || !msg.body.trim()) throw Error("Invalid message.");
+        const voice = item.from === "pc" && msg.origin === "pc-voice" && msg.to === "auto" && msg.dictated === true && !msg.kind && typeof msg.voiceRequest === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(msg.voiceRequest) && Number.isSafeInteger(msg.voiceCapturedAt);
+        return {
+          ...msg,
+          author: item.from === "phone" || voice ? "you" : ["codex", "luna", "terra", "sol", "astra", "spark4", "qwen4", "system"].includes(msg.author) ? msg.author : "system",
+          id: item.id,
+          seq: item.seq,
+          at: item.at
+        };
+      }
+    };
+  }
+
+  // work/dot-realtime-v1/production-package/site/worker/push-entry.js
+  var TH_OPEN = (d) => channel(d, d.desk, "phone", d.code);
+  var cache = "th-shell-240";
+  var assets = ["/", "/app.mjs", "/recall.mjs", "/app.css", "/store.mjs", "/photo.mjs", "/speech.mjs", "/keys.mjs", "/icons.svg", "/icon-40.png", "/icon-192.png", "/icon-180.png", "/app.webmanifest", "/noto-sans-mono.ttf"];
+  self.addEventListener("install", (e) => e.waitUntil(caches.open(cache).then((c) => c.addAll(assets)).catch(() => {
+  }).then(() => self.skipWaiting())));
+  assets.push("/ingress-safety.mjs", "/dot-rococo-avatar.jpg");
+  assets.push("/panels.mjs", "/usage.mjs", "/outputs.mjs", "/reader101.mjs", "/v1/reader-frame", "/board.mjs", "/board.css", "/board-data.mjs", "/table-data.mjs", "/table-wire.mjs", "/table-pane.mjs", "/table-pane.css", "/table-compose.css", "/table-refs.mjs", "/app-permissions.mjs", "/bloom.mjs", "/ripple.mjs", "/markdown-it.min.js", "/scanner.mjs", "/jsQR.js", "/pcm.js", "/pictures.mjs", "/render-codec.mjs");
+  assets.push("/settings-health.mjs", "/hibernate.mjs", "/settings-health.css", "/public-tool-panel.mjs");
+  assets.push("/station-mirror-panel.mjs", "/station-mirror-client.mjs", "/station-mirror.css", "/manual-recipient.mjs", "/socket-client.mjs", "/fast-final.mjs", "/now-playing.mjs", "/now-playing.css", "/documents.mjs", "/readings.mjs", "/score-history.mjs", "/pca.mjs", "/readings.css", "/finish.css", "/character.mjs", "/audio-notes.mjs", "/recording-data.mjs", "/recordings.mjs", "/animated-note.mjs", "/voice-format.mjs", "/voice-paint.mjs", "/agents.mjs");
+  self.addEventListener("activate", (e) => e.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith("th-shell-") && name !== cache) await caches.delete(name);
+    await self.clients.claim();
+  })()));
+  // Public cover bytes only; never cache stream audio, credentials or media state.
+const radioArtCache='th-radio-art-v1'
+function radioArtUrl(input){try{const u=new URL(input);return u.protocol==='https:'&&!u.username&&!u.password&&((u.hostname==='coverartarchive.org'&&/^\/release(?:-group)?\/[a-f0-9-]{36}\/front-500$/i.test(u.pathname))||(u.hostname.endsWith('.mzstatic.com')&&u.pathname.startsWith('/image/thumb/')))}catch{return false}}
+function createRadioArtCache({storage=caches,fetcher=fetch,eligible=radioArtUrl}={}){
+ const pending=new Map()
+ async function load(request){let cache;try{cache=await storage.open(radioArtCache);const hit=await cache.match(request);if(hit)return hit}catch{}
+ const response=await fetcher(request)
+ // Opaque is normal for public cross-origin image requests. The image
+ // element explicitly invalidates a response that cannot decode.
+ if(cache&&(response.ok||response.type==='opaque'))try{await cache.put(request,response.clone())}catch{
+   // Browser quota is authoritative; evict one old cover opportunistically.
+   try{const keys=await cache.keys();if(keys.length){await cache.delete(keys[0]);await cache.put(request,response.clone())}}catch{}
+ }
+ return response
+ }
+ function get(request){const key=request.url;if(!pending.has(key)){const work=load(request);pending.set(key,work);void work.finally(()=>pending.delete(key)).catch(()=>{})}return pending.get(key).then(response=>response.clone())}
+ async function invalidate(url){if(!eligible(url))return;try{await pending.get(url);const cache=await storage.open(radioArtCache);await cache.delete(url)}catch{}}
+ return {matches:r=>r.method==='GET'&&r.destination==='image'&&eligible(r.url),get,invalidate}
+}
+
+const radioArt=createRadioArtCache();
+self.addEventListener("message",e=>{if(e.data?.type==="radio-art-invalid")e.waitUntil(radioArt.invalidate(e.data.url))});
+self.addEventListener("fetch", (e) => {
+    if(radioArt.matches(e.request)){e.respondWith(radioArt.get(e.request));return}
+    const u = new URL(e.request.url);
+    if (e.request.method !== "GET" || u.origin !== location.origin || !assets.includes(u.pathname)) return;
+    e.respondWith(fetch(e.request).catch(() => caches.match(u.pathname)));
+  });
+  var setting = (name) => new Promise((resolve) => {
+    const open = indexedDB.open("th-messages-v1", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("state");
+    open.onerror = () => resolve(false);
+    open.onsuccess = () => {
+      try {
+        const r = open.result.transaction("state").objectStore("state").get(name);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    };
+  });
+  self.addEventListener("push", (event) => {
+    event.waitUntil((async () => {
+      let title = "New message", body = "Tap to open the conversation.", id, cards = false;
+      try {
+        const data = event.data.json(), m = data.envelope;
+        if (data.type === "test") {
+          title = "Notifications are on";
+          body = "Your PC can reach this phone.";
+        }
+        if (data.type === "approval") {
+          title = "Computer Use";
+          body = "Review a request in Cards.";
+          id = data.id;
+          cards = true;
+        }
+        if (m && m.from === "pc") {
+          id = m.id;
+          const d = await setting("device");
+          if (d && d.code === m.device) {
+            const msg = await (await TH_OPEN(d)).open(m);
+            title = { codex: "Astra", luna: "Luna", terra: "Terra", sol: "Sol", astra: "Astra", spark4: "Spark", qwen4: "Qwen4", system: "PC status" }[msg.author] || title;
+            body = msg.ask ? "Your input is needed." : "New message";
+            if (await setting("previews")) body = (msg.title || msg.body).slice(0, 160);
+          }
+        }
+      } catch {
+      }
+      await self.registration.showNotification(title, { body, icon: "/icon-192.png?v=10", badge: "/icon-192.png?v=10", data: { id, cards }, ...id ? { tag: "message-" + id } : {} });
+      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      clients.forEach((c) => c.postMessage("refresh"));
+    })());
+  });
+  self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    event.waitUntil((async () => {
+      try {
+        if (self.registration.getNotifications) for (const n of await self.registration.getNotifications()) try {
+          n.close();
+        } catch {
+        }
+        await self.navigator.clearAppBadge?.();
+      } catch {
+      }
+      const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const cards = event.notification.data?.cards;
+      for (const t of tabs) if ("focus" in t) {
+        await t.focus();
+        t.postMessage(cards ? "openCards" : "refresh");
+        return;
+      }
+      await self.clients.openWindow(cards ? "/#cards" : "/");
+    })());
+  });
+})();
+

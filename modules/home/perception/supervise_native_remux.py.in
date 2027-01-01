@@ -1,0 +1,17 @@
+"""Loopback H264 stream-copy relay; no raw media or camera control."""
+import argparse,subprocess,time
+from pathlib import Path
+p=argparse.ArgumentParser();p.add_argument('source',choices=['kitchen','living']);a=p.parse_args()
+port=19554 if a.source=='kitchen' else 19555
+ff=r'__HB_home_directory_8cf76a5b97a79d__\dev\ffmpeg\bin\ffmpeg.exe'
+args=[ff,'-hide_banner','-loglevel','warning','-nostats','-nostdin','-fflags','nobuffer','-flags','low_delay','-analyzeduration','3000000','-probesize','3000000','-f','mpegts','-i',f'udp://127.0.0.1:{port}?localaddr=127.0.0.1&sources=127.0.0.1&fifo_size=8192&overrun_nonfatal=1','-map','0:v:0','-an','-sn','-dn','-c:v','copy','-muxdelay','0','-muxpreload','0','-f','mpegts',f'udp://127.0.0.1:{port+100}?pkt_size=1316']
+delay=1
+while True:
+    began=time.monotonic();print(a.source,'video remux starting',flush=True)
+    try:
+        cp=subprocess.run(args,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        print(a.source,'video remux exited',cp.returncode,flush=True)
+    except OSError as e:print(a.source,'video remux launch error',type(e).__name__,flush=True)
+    if time.monotonic()-began>15:delay=1
+    else:delay=min(10,max(1,delay*2))
+    time.sleep(delay)

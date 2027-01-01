@@ -1,0 +1,184 @@
+"""Versioned audio tap. Legacy raw fixed protocol stays available; acquisition-aware raw uses explicit metadata.
+No blocking microphone reads; processing quality accompanies every retained clean window.
+"""
+import hashlib,json,queue,struct,subprocess,sys,threading,time
+from pathlib import Path
+from collections import deque
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"housebot"/"src"))
+from housebot.runtime.observation import pcm_observation
+FRAME=1280;WIN=15600
+# Archive-only bound; no wait or changes to the shared capture/RTC path.
+ARCHIVE_BACKLOG_WINDOWS=8
+ARCHIVE_MAX_AGE_MS=4000
+class WindowDiagnostics:
+ def __init__(self,clock=time.time):
+  self.clock=clock;self.counts={};self.events=deque(maxlen=48);self.lock=threading.Lock()
+ def mark(self,kind,frame_at=None,**fields):
+  event={'kind':kind,'observedAtMs':round(self.clock()*1000),'frameEndMs':frame_at,**fields}
+  with self.lock:
+   self.counts[kind]=self.counts.get(kind,0)+1;self.events.append(event)
+ def snapshot(self):
+  with self.lock:return {'counts':dict(self.counts),'recent':list(self.events)}
+
+
+def window_quality(frames):
+    if len(frames)!=13:raise ValueError('one 975ms clean window expected')
+    totals={'cancelledSamples':0,'verifiedSilentSamples':0,'passthroughSamples':0,'partialCoverageSamples':0};modes={};missing=set()
+    for i,(_,_,q) in enumerate(frames):
+        n=FRAME if i else WIN-12*FRAME;mode=q.get('mode','unverified');coverage=q.get('referenceCoverage','unknown');modes[mode]=modes.get(mode,0)+n
+        if mode=='cancelled' and q.get('processed') is True:totals['cancelledSamples']+=n
+        elif mode=='silent-reference' and coverage=='complete' and q.get('processed') is True:totals['verifiedSilentSamples']+=n
+        else:totals['passthroughSamples']+=n
+        if coverage!='complete':totals['partialCoverageSamples']+=n
+        missing.update(str(v) for v in q.get('unavailableSources',[])[:16])
+    return {'schema':1,'sampleCount':WIN,**totals,'modes':modes,'unavailableSources':sorted(missing)[:16],
+            'fullyVerified':totals['partialCoverageSamples']==0 and totals['passthroughSamples']==0,
+            'source':'output of AEC processing; passthrough is unverified, not noise-cancelled'}
+
+def postgain_window_quality(frames):
+    """Derived room microphone samples already accepted by the shared pink gate.
+    No substitution, invented silence, guest track, or forwarded-call claim.
+    """
+    if len(frames)!=13:raise ValueError('one contiguous postgain window required')
+    q=[row[2] for row in frames];epoch=q[0].get('captureEpoch');indices=[x.get('captureSampleEnd') for x in q]
+    if not isinstance(epoch,str) or not epoch or any(x.get('captureEpoch')!=epoch or x.get('voiceInputEligible') is not True or x.get('processed') is not True or x.get('referenceCoverage') not in ('complete','rain-only') or x.get('mode') not in ('cancelled','silent-reference') or x.get('unavailableSources') for x in q):raise ValueError('unverified postgain window')
+    if any(type(x) is not int for x in indices) or any(b-a!=FRAME for a,b in zip(indices,indices[1:])):raise ValueError('postgain capture discontinuity')
+    sequence=q[-1].get('captureWindowSequence')
+    if type(sequence) is not int or sequence<0:raise ValueError('exact archive window sequence required')
+    modes={};gain=[]
+    for i,x in enumerate(q):
+        count=FRAME if i else WIN-12*FRAME;mode=x['mode'];modes[mode]=modes.get(mode,0)+count
+        gain.append({'samples':count,'startDb':x.get('gainStartDb'),'endDb':x.get('gainEndDb'),'mode':x.get('gainMode')})
+    return {'schema':1,'sampleCount':WIN,'cancelledSamples':modes.get('cancelled',0),'verifiedSilentSamples':modes.get('silent-reference',0),'passthroughSamples':0,'partialCoverageSamples':0,'modes':modes,'unavailableSources':[],'fullyVerified':True,'voiceInputEligibleSamples':WIN,'source':'actual verified-pink shared microphone after gain; pre-send, consumer may gate or queue','processingStage':'shared-mic-postgain','captureEpoch':epoch,'captureSampleEnd':indices[-1],'captureWindowSequence':sequence,'gainFrames':gain}
+
+def frame_acquisition(anchor,pcm):
+ """Adapt the existing capture anchor into the canonical observation contract."""
+ if anchor is None:return None
+ session=getattr(anchor,'session',None);epoch=getattr(anchor,'epoch',None);arrival=getattr(anchor,'arrivalUtcNs',None)
+ if not isinstance(session,str) or type(epoch)is not int or type(arrival)is not int:return None
+ if hasattr(anchor,'outputSampleStart'):
+  start=anchor.outputSampleStart;end=start+FRAME
+  raw={'basis':'WASAPI native device positions and resampled output QPC endpoint; not calibrated UTC capture',
+       'sourceClockDomainId':'same-box-qpc','qpcEndNs':anchor.qpcEndNs,'nativeSampleDomainId':'wasapi-device-position:'+session,'nativeSampleStart':anchor.nativeSampleStart,
+       'nativeSampleEnd':anchor.nativeSampleEnd,'nativeRate':anchor.nativeRate,'filterDelayNs':anchor.filterDelayNs,
+       'arrivalQpcNs':anchor.arrivalQpcNs,'arrivalQpcDomainId':'same-box-qpc','clockQualified':anchor.valid,'nativePacketCount':anchor.nativePacketCount,
+       'sourceTimestampErrorPackets':anchor.sourceTimestampErrorPackets,'sourceClockFlagPackets':anchor.sourceClockFlagPackets}
+ else:
+  start=anchor.sampleStart;end=start+anchor.samples
+  raw={'basis':'PortAudio reported ADC and callback clock; absolute phase uncertainty unbounded',
+       'sourceClockDomainId':'portaudio:'+session,'adcStartNs':anchor.adcStartNs,'paCurrentNs':anchor.paCurrentNs,
+       'arrivalQpcNs':anchor.qpcEntryNs,'arrivalQpcDomainId':'same-box-qpc','clockQualified':True}
+ if type(start)is not int or type(end)is not int or end-start!=FRAME:return None
+ raw.update(streamId=session,captureEpoch=str(epoch),sampleStart=start,sampleEnd=end,sampleRate=16000,
+            arrivalUtcNs=arrival,arrivalDomainId='box-utc-observed',capturePhaseCalibrated=False)
+ source_domain='pc-mic:'+session+':pcm16-samples'
+ try:
+  obs=pcm_observation('pc-mic',session+':pc-mic',str(epoch),start,end,16000,
+    source_domain_id=source_domain,arrival_ns=arrival,arrival_domain_id='box-utc-observed',
+    evidence_id='sha256:'+hashlib.sha256(pcm).hexdigest(),capture_time=None,
+    quality={'rawCaptureClock':raw,'evidenceRetention':'transient-shared-capture-frame','processingStage':'pre-aec'})
+ except (ValueError,TypeError,AttributeError):return None
+ return {'captureClock':raw,'observation':obs,'sourceDomainId':source_domain}
+def window_acquisition(frames,source,raw):
+ """Project the existing contiguous capture anchors onto the real retained window."""
+ rows=[q.get('acquisition') for _,_,q in frames]
+ if any(not isinstance(r,dict) for r in rows):return None
+ c=[r['captureClock'] for r in rows];first,last=c[0],c[-1]
+ if any(x.get('streamId')!=first.get('streamId') or x.get('captureEpoch')!=first.get('captureEpoch') for x in c):return None
+ if any(a['sampleEnd']!=b['sampleStart'] for a,b in zip(c,c[1:])):return None
+ start=last['sampleEnd']-WIN
+ if not first['sampleStart']<=start<first['sampleEnd']:return None
+ clock={**last,'sampleStart':start,'sampleEnd':last['sampleEnd'],'sampleRate':16000,
+        'firstFrameSampleStart':first['sampleStart'],'lastFrameSampleEnd':last['sampleEnd'],
+        'nativeSampleStart':None,'firstFrameNativeSampleStart':first.get('nativeSampleStart'),
+        'clockQualified':all(x.get('clockQualified') is True for x in c),
+        'frameCount':len(c),'firstFrameObservationId':rows[0]['observation']['observationId'],
+        'lastFrameObservationId':rows[-1]['observation']['observationId'],
+        'capturePhaseCalibrated':False}
+ # First overlapping frame is sliced; never fabricate an exact native start
+ # for that partial resampled block. Its original frame bounds remain attached.
+ evidence='sha256:'+hashlib.sha256(raw).hexdigest()
+ try:
+  obs=pcm_observation('pc-mic',last['streamId']+':'+source,last['captureEpoch'],start,last['sampleEnd'],16000,
+    source_domain_id=rows[-1]['sourceDomainId'],arrival_ns=last['arrivalUtcNs'],arrival_domain_id=last['arrivalDomainId'],
+    evidence_id=evidence,capture_time=None,
+    quality={'clockQualified':clock['clockQualified'],'capturePhaseCalibrated':False,'processingStream':source,'evidenceRetention':'existing-rolling-audio-window'})
+ except (ValueError,TypeError,AttributeError):return None
+ return {'captureClock':clock,'observation':obs}
+
+class AudioEventTap:
+ def __init__(self,source='pc-mic',*,clock=time.time,start_worker=True,acquisition=False):
+  self.source=source;self.acquisition=acquisition;self.annotated=acquisition or source in ('pc-mic-echo-cancelled','pc-mic-postgain');self.q=queue.Queue(maxsize=ARCHIVE_BACKLOG_WINDOWS);self.ring=deque(maxlen=13);self.n=0;self.closed=False
+  self.clock=clock;self.diagnostics=WindowDiagnostics(clock);self.t=None
+  if start_worker:self.t=threading.Thread(target=self._run,daemon=True,name='audio-event-tap');self.t.start()
+ def telemetry(self):return {'source':self.source,'queueDepth':self.q.qsize(),**self.diagnostics.snapshot()}
+ def _next_payload(self,timeout=None):
+  payload=self.q.get_nowait() if timeout is None else self.q.get(timeout=timeout);at=struct.unpack('<Q',payload[:8])[0];age=self.clock()*1000-at
+  if age>ARCHIVE_MAX_AGE_MS:self.diagnostics.mark('tap-stale',at,ageMs=round(age));return None
+  return payload
+ def gap(self,reason='tap-explicit-gap',frame_at=None,**extra):
+  if self.ring:self.diagnostics.mark(reason,frame_at,discardedFrames=len(self.ring),**extra)
+  self.ring.clear();self.n=0
+ def offer(self,pcm,at,quality=None,*,emit=None,acquisition=None):
+  if self.closed:return False
+  if len(pcm)!=2560:self.diagnostics.mark('tap-frame-size',at,size=len(pcm));return False
+  if self.ring and not 40<=at-self.ring[-1][1]<=120:
+   prior=self.ring[-1][1];self.gap('tap-timestamp-discontinuity',at,previousFrameEndMs=prior,deltaMs=at-prior)
+  if self.source=='pc-mic-postgain' and (not quality or quality.get('voiceInputEligible') is not True):self.gap('tap-pink-unavailable',at);return False
+  if self.ring and acquisition:
+   prev=self.ring[-1][2].get('acquisition')
+   if prev:
+    a,b=prev['captureClock'],acquisition['captureClock']
+    if a.get('streamId')!=b.get('streamId') or a.get('captureEpoch')!=b.get('captureEpoch') or a.get('sampleEnd')!=b.get('sampleStart'):
+     self.gap('tap-acquisition-discontinuity',at)
+  q=dict(quality or {})
+  if acquisition:q['acquisition']=acquisition
+  self.ring.append((pcm,at,q));self.n+=1
+  # Raw tap drives the exact same publication tick for the derived source.
+  if len(self.ring)<13 or (self.n<6 if emit is None else not emit):return False
+  self.n=0;raw=b''.join(p for p,_,_ in self.ring)[-31200:]
+  if self.annotated:
+   try:
+    metadata=({'schema':1,'sampleCount':WIN} if self.source=='pc-mic' else postgain_window_quality(list(self.ring)) if self.source=='pc-mic-postgain' else window_quality(list(self.ring)))
+    if self.acquisition:
+     receipt=window_acquisition(list(self.ring),self.source,raw)
+     if receipt is not None:metadata['acquisition']=receipt
+   except ValueError:self.gap('tap-quality-rejected',at);return False
+   meta=json.dumps(metadata,separators=(',',':'),allow_nan=False).encode('utf-8');payload=struct.pack('<QI',at,len(meta))+meta+raw
+  else:payload=struct.pack('<Q',at)+raw
+  try:self.q.put_nowait(payload)
+  except queue.Full:
+   try:
+    old=self.q.get_nowait();self.diagnostics.mark('tap-replaced',struct.unpack('<Q',old[:8])[0],replacementEndMs=at)
+   except queue.Empty:pass
+   try:self.q.put_nowait(payload)
+   except queue.Full:self.diagnostics.mark('tap-drop-full',at)
+  return True
+ def _run(self):
+  py=Path(r'__HB_root_home_windows_23622f586946a3__\.venv\Scripts\python.exe');script=Path(r'__HB_root_home_windows_23622f586946a3__\src\housebot\perception')/('audio_events_quality_candidate.py' if self.annotated else 'audio_events.py')
+  while not self.closed:
+   proc=None
+   try:
+    proc=subprocess.Popen([str(py),'-u',str(script),'--source',self.source]+(['--acquisition-json'] if self.acquisition else []),stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0),bufsize=0)
+    while not self.closed and proc.poll() is None:
+     try:payload=self._next_payload(timeout=.5)
+     except queue.Empty:continue
+     if payload is None:continue
+     at=struct.unpack('<Q',payload[:8])[0]
+     while payload:
+      n=proc.stdin.write(payload)
+      if not n:raise BrokenPipeError()
+      payload=payload[n:]
+   except (OSError,ValueError):self.diagnostics.mark('tap-writer-pipe-error',locals().get('at'))
+   finally:
+    if proc is not None:
+     try:proc.stdin.close();proc.wait(timeout=2)
+     except (OSError,subprocess.TimeoutExpired):
+      try:proc.kill();proc.wait(timeout=2)
+      except (OSError,subprocess.TimeoutExpired):pass
+   if not self.closed:
+    self.diagnostics.mark('tap-writer-restart');time.sleep(2.)
+ def close(self):self.closed=True
+
+if __name__=='__main__':
+ q=[(bytes(2560),i*80,{'mode':'cancelled','referenceCoverage':'complete','processed':True})for i in range(13)];q[0]=(q[0][0],q[0][1],{'mode':'passthrough','referenceCoverage':'partial','unavailableSources':['__HB_installation_label_081a2c2dde42a4__-speaker']});v=window_quality(q);assert v['sampleCount']==15600 and v['passthroughSamples']==240 and v['cancelledSamples']==15360 and not v['fullyVerified'];print(v)

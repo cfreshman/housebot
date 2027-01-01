@@ -1,0 +1,72 @@
+import asyncio,sys,json,pathlib,time,subprocess,ipaddress,os
+root=pathlib.Path("__HB_root_home_slash_7ed55b71a2f211__");state=root/"state";stage=pathlib.Path(__file__).resolve().parent
+sys.path.insert(0,str(root/"src/housebot/perception"))
+from cohn_reconnect_ble import Commands,BleakClient,BleakScanner,GoProUUID,FeatureId,ActionId,CmdId,proto,log
+from direct_gopro import DirectGoPro
+p=json.loads((state/"camera-recovery-living-profile.json").read_text());config=json.loads((stage/"trial-config-private.json").read_text())
+lease=json.loads((state/"camera-recovery-living-maintenance.json").read_text())
+assert lease["lease"]=="acd4fd5df3704236a4a720cdba536238" and config["source"]=="living"
+from urllib.parse import urlsplit
+url=config["publishURL"];assert urlsplit(url).scheme=="rtmp" and ipaddress.ip_address(urlsplit(url).hostname).is_private
+c=DirectGoPro(state/p["config"])
+def query_hs():return c.get("/gopro/camera/state").get("settings",{}).get("135")
+def hs(v):return c.get("/gopro/camera/setting",{"setting":135,"option":v})
+async def main():
+ prior=query_hs();log("camera-prior-hypersmooth",value=prior)
+ d=await BleakScanner.find_device_by_filter(lambda d,a:(a.local_name or d.name or "")=="GoPro "+p["bleSerialSuffix"],timeout=10)
+ if not d:raise RuntimeError("exact camera not advertising")
+ async with BleakClient(d,timeout=12) as ble:
+  cmd=Commands(ble);await cmd.notify(GoProUUID.CQ_QUERY_RESP);await cmd.notify(GoProUUID.CQ_COMMAND_RESP)
+  configured=False;started=False;changed=False
+  async def get_status():
+   await cmd.send(GoProUUID.CQ_QUERY,FeatureId.QUERY,ActionId.GET_LIVESTREAM_STATUS,proto.RequestGetLiveStreamStatus())
+   z=await cmd.wait(proto.NotifyLiveStreamStatus,timeout=8)
+   log("live-status",liveState=proto.EnumLiveStreamStatus.Name(z.live_stream_status),error=proto.EnumLiveStreamError.Name(z.live_stream_error),supportedResolution=list(z.live_stream_window_size_supported_array),supportedLens=list(z.live_stream_lens_supported_array),minBitrate=z.live_stream_minimum_stream_bitrate,maxBitrate=z.live_stream_maximum_stream_bitrate,proTune=z.live_stream_protune_supported)
+   return z
+  async def mode(value):
+   await cmd.send(GoProUUID.CQ_COMMAND,FeatureId.COMMAND,ActionId.SET_LIVESTREAM_MODE,value)
+   q=await cmd.wait(proto.ResponseGeneric,timeout=8);return q.result==proto.EnumResultGeneric.RESULT_SUCCESS
+  async def shutter(v):
+   await cmd.classic(GoProUUID.CQ_COMMAND,bytes([CmdId.SET_SHUTTER.value,1,v]));q=await cmd.response(CmdId.SET_SHUTTER,5)
+   log("shutter-ack",value=v,ok=q.ok);return q.ok
+  try:
+   low=800;high=8000
+   assert low<=high
+   configured=True
+   if not await mode(proto.RequestSetLiveStreamMode(url=url,encode=False,window_size=12,lens=3,minimum_bitrate=low,maximum_bitrate=high,starting_bitrate=min(high,max(low,6000)))):raise RuntimeError("live mode rejected")
+   deadline=time.monotonic()+20
+   while time.monotonic()<deadline:
+    z=await get_status()
+    if z.live_stream_status==proto.EnumLiveStreamStatus.LIVE_STREAM_STATE_READY:break
+    if z.live_stream_error!=0:raise RuntimeError("live mode camera error")
+    await asyncio.sleep(.4)
+   else:raise RuntimeError("live mode did not become ready")
+   current=query_hs();log("live-hypersmooth-before",value=current)
+   if current is None:raise RuntimeError("live stabilization readback unavailable")
+   if current!=0:
+    changed=True;hs(0)
+   if query_hs()!=0:raise RuntimeError("no unstabilized readback")
+   log("live-hypersmooth-verified-off")
+   started=True
+   if not await shutter(1):raise RuntimeError("shutter rejected")
+   await asyncio.sleep(2)
+   proc=await asyncio.create_subprocess_exec(str(root/".venv/Scripts/python.exe"),"-B",str(stage/"rtmp_trial.py"),"measure","--source","living","--ffprobe","__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffprobe.exe",stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
+   try:out,err=await asyncio.wait_for(proc.communicate(),17)
+   except asyncio.TimeoutError:proc.kill();await proc.wait();raise
+   if proc.returncode:raise RuntimeError("local RTMP receiver measurement failed")
+   result=json.loads(out);result["stabilizationVerifiedOff"]=True;result["receiptAt"]=time.time()
+   (stage/"actual-rtmp-measurement.json").write_text(json.dumps(result,indent=2));log("local-rtmp-measurement",result=result)
+  finally:
+   if started:
+    try:await shutter(0)
+    except Exception as e:log("shutter-stop-failed",error=type(e).__name__)
+   if configured:
+    try:log("live-cancel-ack",ok=await mode(proto.RequestSetLiveStreamMode(url="",encode=False)))
+    except Exception as e:log("live-cancel-failed",error=type(e).__name__)
+   if changed and prior is not None:
+    try:hs(prior);log("original-hypersmooth-restore",verified=query_hs()==prior)
+    except Exception as e:log("original-hypersmooth-restore-failed",error=type(e).__name__)
+try:
+ asyncio.run(asyncio.wait_for(main(),90))
+except Exception as e:log("trial-failed",error=type(e).__name__,reason=str(e) if isinstance(e,RuntimeError) and "camera" not in str(e) else None)
+

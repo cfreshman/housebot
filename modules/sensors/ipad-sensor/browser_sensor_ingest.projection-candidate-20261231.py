@@ -1,0 +1,291 @@
+"""PC-local browser sensor ingress. Called only by authenticated E2E sensor provider."""
+import base64,hashlib,json,math,os,re,sqlite3,sys,time,io,threading
+from pathlib import Path
+from datetime import datetime,timezone
+def worker_startup(stage):
+    if __name__=="__main__":
+        print(json.dumps({"type":"worker-startup","stage":stage,"elapsedMs":round((time.monotonic()-_worker_start)*1000)},separators=(",",":")),flush=True)
+_worker_start=time.monotonic()
+worker_startup("imports")
+from PIL import Image
+import numpy as np
+import audioop
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'question-loop-stage'))
+import sensor_archive as archive
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'question-loop-stage'/'remote-microphones'))
+import ingress_spool
+from browser_archive_outbox import ArchiveOutbox
+worker_startup("imports-complete")
+UUID=re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+KEY=re.compile(r'^[a-z][a-z0-9-]{0,31}$')
+def utc(t):return datetime.fromtimestamp(t,timezone.utc).isoformat()
+def sha(b):return hashlib.sha256(b).hexdigest()
+def canon(x):return json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()
+def validnum(x,lo,hi):return type(x) in (int,float) and math.isfinite(x) and lo<=x<=hi
+def integer(x,lo,hi):return type(x) is int and lo<=x<=hi
+def atomic(p,x):
+    tmp=p.with_name(p.name+'.'+str(os.getpid())+'.tmp');tmp.write_text(json.dumps(x,sort_keys=True,separators=(',',':')),encoding='utf8');os.replace(tmp,p)
+class Ingest:
+    def __init__(self,state):
+        worker_startup("archive-policy")
+        self.state=Path(state);self.cold=archive.policy(self.state);self.hot=archive.spool_policy(self.state)
+        if self.cold is None or self.hot is None:raise ValueError('Seven-day durable storage policy unavailable')
+        worker_startup("receipt-db")
+        self.hot[0].mkdir(parents=True,exist_ok=True);self.d=sqlite3.connect(self.hot[0]/'browser-sensor-receipts.sqlite',check_same_thread=False,timeout=10)
+        self.d.executescript("""PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;
+        CREATE TABLE IF NOT EXISTS source(id TEXT PRIMARY KEY,ownerHash TEXT NOT NULL,key TEXT NOT NULL,kind TEXT NOT NULL,doc TEXT NOT NULL,last REAL);
+        CREATE TABLE IF NOT EXISTS packet(id TEXT PRIMARY KEY,source TEXT NOT NULL,sha TEXT NOT NULL,t REAL NOT NULL,observed_ns INTEGER NOT NULL,accepted INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS packet_time ON packet(source,t);
+        CREATE TABLE IF NOT EXISTS audio_checkpoint(source TEXT PRIMARY KEY,doc TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS diagnostic(id INTEGER PRIMARY KEY,ownerHash TEXT NOT NULL,source TEXT,kind TEXT NOT NULL,received REAL NOT NULL,doc TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS diagnostic_time ON diagnostic(received);""")
+        self.lock=threading.RLock();self.registry_lock=threading.RLock();self.last_prune=0;self.last_registry=0;self.capacity_snapshot=None;self.capacity_at=0
+        worker_startup("archive-outbox")
+        self.outbox=ArchiveOutbox(self,archive)
+        worker_startup("video-bridge")
+        self.projection_lock=threading.Lock();self.projection_stop=threading.Event();self.projection_wake=threading.Event()
+        self.latest_previews={};self.registry_dirty=False;self.diagnostics_dirty=False
+        self.video=None
+        try:
+            cfg=json.loads((self.state/'browser-video-transport.json').read_text(encoding='utf8'))
+            if cfg.get('enabled') is True:
+                sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'browser-full-rate-stage'))
+                from browser_video_bridge import BrowserVideoBridge
+                self.video=BrowserVideoBridge(self,cfg)
+        except FileNotFoundError:pass
+        self.projection_thread=threading.Thread(target=self.run_projections,name="browser-sensor-projection",daemon=True);self.projection_thread.start()
+    def registry(self,force=False,db=None):
+        with self.registry_lock:
+            if not force and time.time()-self.last_registry<1:return
+            self.last_registry=time.time()
+            out=[]
+            for src,doc,last in (db if db is not None else self.d).execute('SELECT id,doc,last FROM source ORDER BY id'):
+                x=json.loads(doc);out.append({**x,'id':src,'lastReceivedAt':utc(last) if last else None,'status':'live' if last and time.time()-last<=5 else 'stale' if last else 'registered-no-media'})
+            try:
+                atomic(self.state/'browser-sensors.json',{'schema':1,'sources':out,'observedAt':utc(time.time())})
+                self.outbox.registry_error=None
+            except OSError as exc:
+                # The registry is a projection, not the durable sample receipt.
+                # Keep the old complete file; re-publish on the next registry
+                # update. Never extend or synthesize verified freshness.
+                self.last_registry=0
+                self.outbox.registry_error=type(exc).__name__
+                self.outbox.registry_failures+=1
+            return out
+    def queue_projection(self,preview=None,diagnostic=False):
+        # Only UI projections are coalesced; every admitted packet still has its
+        # exact immutable identity and full bytes in the existing durable outbox.
+        with self.projection_lock:
+            if preview is not None:self.latest_previews[preview[0]]=preview
+            self.registry_dirty=True
+            if diagnostic:self.diagnostics_dirty=True
+        self.projection_wake.set()
+    def run_projections(self):
+        # Use a separate read connection, so a slow JSON reader/rename or
+        # diagnostic projection cannot hold the ingestion transaction open.
+        db=sqlite3.connect(self.hot[0]/'browser-sensor-receipts.sqlite',timeout=3)
+        try:
+            while not self.projection_stop.is_set():
+                self.projection_wake.wait(.5);self.projection_wake.clear()
+                with self.projection_lock:
+                    previews=self.latest_previews;self.latest_previews={}
+                    registry=self.registry_dirty;self.registry_dirty=False
+                    diagnostics=self.diagnostics_dirty;self.diagnostics_dirty=False
+                for src,preview in previews.items():
+                    try:
+                        if self.video is not None:self.video.sampled_preview(*preview)
+                    except (OSError,ValueError,KeyError,TypeError,sqlite3.Error):
+                        # If a newer committed frame exists it replaces the old
+                        # projection; original accepted archive rows never change.
+                        with self.projection_lock:self.latest_previews.setdefault(src,preview)
+                if diagnostics:
+                    try:
+                        recent=[json.loads(x[0]) for x in db.execute('SELECT doc FROM diagnostic ORDER BY received DESC LIMIT 64')]
+                        atomic(self.state/'browser-sensor-diagnostics.json',{'schema':1,'observedAt':utc(time.time()),'events':recent})
+                    except (OSError,sqlite3.Error):
+                        with self.projection_lock:self.diagnostics_dirty=True
+                if registry or previews or self.outbox.registry_error:
+                    try:
+                        if self.registry(db=db) is None:
+                            with self.projection_lock:self.registry_dirty=True
+                    except (OSError,sqlite3.Error):
+                        with self.projection_lock:self.registry_dirty=True
+        finally:db.close()
+
+    def register(self,viewer,caps):
+        if not isinstance(caps,list) or not 1<=len(caps)<=8:raise ValueError('Select one to eight real capability descriptors')
+        owner=sha(viewer.encode());result=[];keys=set()
+        with self.d:
+            for c in caps:
+                key=c.get('key');kind=c.get('kind')
+                if not isinstance(key,str) or not KEY.fullmatch(key) or key in keys or kind not in ('camera','microphone','display','speaker'):raise ValueError('Invalid capability')
+                keys.add(key);src='browser-'+sha((viewer+'\0'+key).encode())[:24]
+                doc={'key':key,'kind':kind,'transport':'paired-browser-e2e','clockSynchronization':'unverified','worldGeometryEligible':False}
+                if kind=='camera':
+                    if integer(c.get('width'),1,4096):doc['width']=c['width']
+                    if integer(c.get('height'),1,4096):doc['height']=c['height']
+                    if c.get('facingMode') in ('user','environment','left','right'):doc['facingMode']=c['facingMode']
+                if kind=='microphone':
+                    if integer(c.get('sampleRate'),8000,192000):doc['reportedSampleRate']=c['sampleRate']
+                    if integer(c.get('channels'),1,8):doc['reportedChannels']=c['channels']
+                    doc.update(sampleFormat='f32le',layout='interleaved',formatVerified=False)
+                prior=self.d.execute('SELECT ownerHash,kind,doc FROM source WHERE id=?',(src,)).fetchone()
+                if prior and prior[:2]!=(owner,kind):raise ValueError('Capability identity changed')
+                if prior:
+                    old=json.loads(prior[2])
+                    if kind=='microphone' and old.get('formatVerified') is True:
+                        doc.update({k:old[k] for k in ('sampleRate','channels','formatEpoch','formatVerified') if k in old})
+                    if 'lastDiagnostic' in old:doc['lastDiagnostic']=old['lastDiagnostic']
+                    if kind=='display' and 'surfaceRenderReceipt' in old:doc['surfaceRenderReceipt']=old['surfaceRenderReceipt']
+                self.d.execute('INSERT INTO source VALUES(?,?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET doc=excluded.doc',(src,owner,key,kind,json.dumps(doc)))
+                result.append({**doc,'sourceId':src})
+        self.registry(force=True);return {'ok':True,'type':'registered','sources':result,'status':'registered-no-media'}
+    def derivative(self,src,m,body,t,observed,pid):
+        rate,ch,n,offset=(m[x] for x in ('sampleRate','channels','sampleCount','sampleTime'))
+        epoch=m['epoch'];seq=m['sequence'];prior=self.d.execute('SELECT doc FROM audio_checkpoint WHERE source=?',(src,)).fetchone();prior=json.loads(prior[0]) if prior else None
+        contiguous=prior and prior['epoch']==epoch and prior['nextNative']==offset and prior['sequence']+1==seq and prior['rate']==rate and prior['channels']==ch
+        state=prior if contiguous else {'epoch':epoch,'generation':epoch+':'+str(seq),'sequence':seq-1,'nextNative':offset,'rate':rate,'channels':ch,'count':0,'nextEmit':15600,'derivedSeq':0,'rolling':'','resampler':None}
+        raw=np.frombuffer(body,dtype='<f4').reshape(n,ch).mean(axis=1);mono=(np.clip(raw,-1,32767/32768)*32768).astype('<i2').tobytes()
+        cv=state['resampler']
+        if cv is not None:cv=(cv[0],tuple(tuple(x) for x in cv[1]))
+        resampled,cv=audioop.ratecv(mono,2,1,rate,16000,cv)
+        rolling=base64.b64decode(state['rolling']);data=rolling+resampled;start=state['count']-len(rolling)//2;end=state['count']+len(resampled)//2
+        rows=[];next_emit=state['nextEmit'];derived_seq=state['derivedSeq'];stamp=observed/1e9;index=t
+        while next_emit<=end:
+            right=next_emit-start;window=data[(right-15600)*2:right*2]
+            if len(window)!=31200:raise ValueError('Derived audio checkpoint inconsistent')
+            index=math.nextafter(index,math.inf)
+            meta={'source':src,'mediaType':'audio-window','observedAt':utc(stamp),'startAt':utc(stamp-15600/16000),'endAt':utc(stamp),'sampleRate':16000,'channels':1,'sampleFormat':'s16le','sampleCount':15600,'sha256':sha(window),'streamEpoch':state['generation'],'packetIdentity':pid+':derived:'+str(derived_seq),'archiveIndexUtc':index,'captureClock':{'streamEpoch':epoch,'sequence':derived_seq,'sampleEnd':next_emit,'nativeSampleEnd':offset+n,'receivedUtcNs':observed},'timeBasis':'Stateful continuous local 16 kHz mono derivative from original browser native PCM; exact derivative overlap counters; unsynchronized PC receipt anchor.'}
+            rows.append((index,meta,window));next_emit+=7680;derived_seq+=1
+        state.update(sequence=seq,nextNative=offset+n,count=end,nextEmit=next_emit,derivedSeq=derived_seq,rolling=base64.b64encode(data[-31200:]).decode(),resampler=cv)
+        return rows,state
+    def sample(self,viewer,m,body):
+        src=m.get('sourceId');epoch=m.get('epoch');seq=m.get('sequence')
+        if not isinstance(src,str) or not isinstance(epoch,str) or not UUID.fullmatch(epoch) or not integer(seq,0,2**53-1):raise ValueError('Invalid source stream identity')
+        row=self.d.execute('SELECT ownerHash,kind,doc,last FROM source WHERE id=?',(src,)).fetchone()
+        if not row or row[0]!=sha(viewer.encode()):raise ValueError('Source does not belong to this paired device')
+        kind=row[1];doc=json.loads(row[2]);fmt=m.get('format');size=len(body)
+        if not 0<size<=1_000_000 or not validnum(m.get('observedAtMs'),0,2**53-1) or not validnum(m.get('monotonicMs'),0,2**53-1):raise ValueError('Invalid capture receipt')
+        if kind=='camera' and fmt=='jpeg':
+            w,h=m.get('width'),m.get('height')
+            if not integer(w,1,4096) or not integer(h,1,4096) or w*h>12_000_000:raise ValueError('Invalid image dimensions')
+            with Image.open(io.BytesIO(body)) as im:
+                if im.format!='JPEG' or im.size!=(w,h):raise ValueError('JPEG metadata mismatch')
+                im.verify()
+            media='video-frame';duration=0
+            doc.update(width=w,height=h)
+            if not doc.get('encodedVideo',{}).get('ready'):doc['transport']='paired-browser-e2e'
+            extra={'width':w,'height':h,'sourceFrameWidth':w,'sourceFrameHeight':h,'input':'Unannotated browser camera JPEG; unregistered geometry'}
+        elif kind=='microphone' and fmt=='f32le':
+            rate,ch,count,offset=(m.get(x) for x in ('sampleRate','channels','sampleCount','sampleTime'))
+            if not integer(rate,8000,192000) or not integer(ch,1,8) or not integer(count,1,32768) or not integer(offset,0,2**53-1) or len(body)!=4*count*ch:raise ValueError('PCM format mismatch')
+            if not np.isfinite(np.frombuffer(body,dtype='<f4')).all():raise ValueError('Invalid native PCM')
+            if doc.get('formatEpoch')==epoch and (doc.get('sampleRate')!=rate or doc.get('channels')!=ch):raise ValueError('Audio format changed within an epoch')
+            doc.update(sampleRate=rate,channels=ch,formatEpoch=epoch,formatVerified=True)
+            media='audio-native';duration=count/rate
+            extra={'sampleRate':rate,'channels':ch,'sampleCount':count,'sampleFormat':'f32le','layout':'interleaved'}
+        else:raise ValueError('This capability has no supported media ingress')
+        pid=sha(canon([src,epoch,seq]));digest=sha(canon(m)+body)
+        with self.d:
+            # Read archived and pending in the same SQLite snapshot. A concurrent
+            # archive commit must not turn an ACK retry into another derivative.
+            previous=self.d.execute('SELECT sha,t,observed_ns,accepted,EXISTS(SELECT 1 FROM browser_outbox o WHERE o.id=packet.id) FROM packet WHERE id=?',(pid,)).fetchone()
+            if previous:
+                if previous[0]!=digest:raise ValueError('Immutable sample identity conflict')
+                t,observed,accepted,pending=previous[1:]
+                if accepted or pending:
+                    if self.outbox.registry_error:self.queue_projection()
+                    return {'registryPending':self.outbox.registry_error is not None,'durability':'archive' if accepted else 'durable-ingress','archivePending':not bool(accepted),'ok':True,'type':'sample-receipt','sourceId':src,'epoch':epoch,'sequence':seq,'packetId':pid,'sha256':sha(body),'receivedAt':utc(observed/1e9),'duplicate':True}
+            else:
+                observed=time.time_ns();prior=self.d.execute('SELECT max(t) FROM packet WHERE source=?',(src,)).fetchone()[0]
+                t=observed/1e9 if prior is None else max(observed/1e9,math.nextafter(prior,math.inf))
+                self.d.execute('INSERT INTO packet VALUES(?,?,?,?,?,0)',(pid,src,digest,t,observed))
+        if t<time.time()-archive.WEEK:raise ValueError('Pending sample is older than retention')
+        if self.capacity_snapshot is None or time.time()-self.capacity_at>5:
+            self.capacity_snapshot=ingress_spool.capacity(*self.hot);self.capacity_at=time.time()
+        if self.capacity_snapshot['blocked']:
+            self.outbox.capacity_error='configured-ingress-capacity'
+            raise ValueError('Durable ingress capacity blocked')
+        instant=observed/1e9;clock={'streamEpoch':epoch,'sequence':seq,'browserObservedAtMs':m['observedAtMs'],'browserMonotonicMs':m['monotonicMs'],'receivedUtcNs':observed}
+        if kind=='microphone':clock['sampleTime']=offset
+        meta={**extra,'source':src,'mediaType':media,'observedAt':utc(instant),'startAt':utc(instant-duration),'endAt':utc(instant),'sha256':sha(body),'captureClock':clock,'archiveIndexUtc':t,'packetIdentity':pid,'worldGeometryEligible':False,'timeBasis':'Browser monotonic/UTC estimates and actual PC receipt preserved separately; no synchronized exposure or acoustic claim.'}
+        derived,state=self.derivative(src,m,body,t,observed,pid) if kind=='microphone' else ([],None)
+        rows=[(t,meta,body),*derived]
+        with self.d:
+            self.d.execute('BEGIN IMMEDIATE')
+            self.outbox.put(pid,src,t,rows,self.capacity_snapshot)
+            if state:self.d.execute('INSERT OR REPLACE INTO audio_checkpoint VALUES(?,?)',(src,json.dumps(state)))
+            self.d.execute('UPDATE source SET last=?,doc=? WHERE id=?',(instant,json.dumps(doc),src))
+        self.outbox.wake.set()
+        self.queue_projection((src,meta,body) if kind=='camera' and self.video is not None else None)
+        return {'ok':True,'type':'sample-receipt','sourceId':src,'epoch':epoch,'sequence':seq,'packetId':pid,'sha256':sha(body),'receivedAt':utc(instant),'duplicate':False,'durability':'durable-ingress','archivePending':True,'registryPending':True,'archiveError':self.outbox.last_error,'derivedWindows':len(derived)}
+    def diagnostic(self,viewer,m,body):
+        if body:raise ValueError('Diagnostics metadata only')
+        owner=sha(viewer.encode());src=m.get('sourceId');kind=m.get('kind');event=m.get('event');capture=m.get('captureId')
+        events={'capture-request','capture-granted','track-ended','track-muted','track-unmuted','capture-error','media-ack','transport-error','capture-first','format-change','capture-gap','capture-stopped','capture-reconnect','sharing-started'}
+        if kind not in ('camera','microphone') or event not in events or (capture is not None and (not isinstance(capture,str) or not UUID.fullmatch(capture))):raise ValueError('Invalid diagnostic identity')
+        row=None
+        if src is not None:
+            row=self.d.execute('SELECT ownerHash,kind,doc FROM source WHERE id=?',(src,)).fetchone()
+            if not row or row[:2]!=(owner,kind):raise ValueError('Diagnostic source does not belong to paired device')
+        doc={'sourceId':src,'kind':kind,'event':event,'captureId':capture,'receivedAt':utc(time.time()),'basis':'Authenticated browser-reported status; no raw media or device ID'}
+        if validnum(m.get('observedAtMs'),0,2**53-1):doc['browserObservedAtMs']=m['observedAtMs']
+        for k in ('trackEnabled','trackMuted'):
+            if type(m.get(k)) is bool:doc[k]=m[k]
+        for k,values in {'trackState':('live','ended'),'contextState':('running','suspended','closed','interrupted'),'errorName':('NotAllowedError','NotReadableError','NotFoundError','OverconstrainedError','AbortError','NotSupportedError','SecurityError','TypeError','Error'),'reason':('Permission declined','Capture device unavailable or busy','No matching capture device','Requested capture settings unavailable','Capture aborted','Capture feature unsupported','Audio transport backlog','Sensor receipt unavailable','Transport unavailable','Capture or transport error')}.items():
+            if m.get(k) in values:doc[k]=m[k]
+        for k in ('capturedFrames','acceptedFrames','callbackCount','pendingBatches','pendingFrames','unconfirmedFrames','gapFrames','droppedFrames','lastCallbackAt','lastAckAt','ackLatencyMs'):
+            if validnum(m.get(k),0,2**53-1):doc[k]=m[k]
+        if integer(m.get('sampleRate'),8000,192000):doc['sampleRate']=m['sampleRate']
+        if integer(m.get('channels'),1,8):doc['channels']=m['channels']
+        instant=time.time()
+        with self.d:
+            self.d.execute('INSERT INTO diagnostic(ownerHash,source,kind,received,doc) VALUES(?,?,?,?,?)',(owner,src,kind,instant,json.dumps(doc)))
+            if row:
+                previous=json.loads(row[2]);previous['lastDiagnostic']=doc;self.d.execute('UPDATE source SET doc=? WHERE id=?',(json.dumps(previous),src))
+        self.queue_projection(diagnostic=True)
+        return {'ok':True,'type':'sensor-diagnostic-ack','sourceId':src,'event':event,'receivedAt':doc['receivedAt']}
+    def execute(self,viewer,m,body):
+        if not isinstance(viewer,str) or not UUID.fullmatch(viewer) or not isinstance(m,dict):raise ValueError('Invalid paired identity')
+        if m.get('type') in ('video-capabilities','video-offer','video-status','video-stop','read-video-capabilities','read-video-offer','read-video-status','read-video-stop','surface-render-receipt'):
+            if self.video is not None:return self.video.execute(viewer,m,body)
+            if m.get('type')=='read-video-capabilities' and not body:return {'ok':True,'type':'read-video-capabilities','available':False}
+            if m.get('type')=='video-capabilities' and not body:return {'ok':True,'type':'video-capabilities','webRtcVideo':False,'audioTransport':'paired-browser-native-pcm'}
+            raise ValueError('Full-rate browser media not enabled')
+        with self.lock:
+            if m.get('type')=='sensor-diagnostic':return self.diagnostic(viewer,m,body)
+            if m.get('type')=='register' and not body:return self.register(viewer,m.get('capabilities'))
+            if m.get('type')=='sample':return self.sample(viewer,m,body)
+            raise ValueError('Unsupported sensor operation')
+    def migrate(self):
+        while True:
+            with self.lock:sources=[x[0] for x in self.d.execute('SELECT id FROM source')]
+            for src in sources:
+                try:
+                    with self.lock:earliest=self.outbox.oldest(src)
+                    # Earlier pending hours must not be copied out from under
+                    # the writer. Older verified hours may still migrate.
+                    ingress_spool.migrate_one(self.state,src,now=min(time.time(),earliest) if earliest else None)
+                    cold=archive.source_shard(self.cold,src);archive.expire(cold/'cold-ingress',time.time())
+                except (OSError,ValueError,sqlite3.Error):pass
+            with self.lock,self.d:
+                self.d.execute('DELETE FROM packet WHERE accepted=1 AND t<?',(time.time()-archive.WEEK,))
+                self.d.execute('DELETE FROM diagnostic WHERE received<?',(time.time()-archive.WEEK,))
+            time.sleep(60)
+    def close(self):
+        self.projection_stop.set();self.projection_wake.set();self.projection_thread.join(timeout=2)
+        if self.video:self.video.close()
+        self.outbox.close();self.d.close()
+def main():
+    state=Path(sys.argv[1]);engine=Ingest(state);threading.Thread(target=engine.migrate,daemon=True).start()
+    print(json.dumps({"type":"worker-ready","version":1},separators=(",",":")),flush=True)
+    for line in sys.stdin.buffer:
+        try:
+            if len(line)>1_400_000:raise ValueError('Request too large')
+            req=json.loads(line);body=base64.b64decode(req.get('body',''),validate=True);reply=engine.execute(req['viewerId'],req['meta'],body)
+        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as e:reply={'ok':False,'error':str(e)[:160]}
+        print(json.dumps(reply,separators=(',',':')),flush=True)
+if __name__=='__main__':main()
+
+
+

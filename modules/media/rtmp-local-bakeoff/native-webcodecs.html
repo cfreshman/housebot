@@ -1,0 +1,26 @@
+<!doctype html><meta charset=utf-8><canvas id="v" width="960" height="540"></canvas><script>
+window.result=null;
+(async()=>{
+const pref=new URL(location.href).searchParams.get('pref')||'prefer-hardware';
+const cfg={codec:'avc1.64002a',codedWidth:1920,codedHeight:1080,hardwareAcceleration:pref,optimizeForLatency:true};
+let packets=0,decoded=0,drops=0,first=0,last=0,errors=[],queueMax=0,keys=0,gaps=0,prev=null,decoder;
+try{
+ const support=await VideoDecoder.isConfigSupported(cfg);
+ if(!support.supported)throw Error('Unsupported '+JSON.stringify(support));
+ const t0=performance.now(),ctx=document.querySelector('canvas').getContext('2d');
+ decoder=new VideoDecoder({output:f=>{let t=performance.now();if(!first)first=t;last=t;decoded++;ctx.drawImage(f,0,0,960,540);f.close();},error:e=>errors.push(String(e))});decoder.configure(cfg);
+ const reader=(await fetch('/sample?once=1',{cache:'no-store'})).body.getReader();let pending=new Uint8Array(0);
+ while(true){
+  const {done,value}=await reader.read();if(done)break;
+  const b=new Uint8Array(pending.length+value.length);b.set(pending);b.set(value,pending.length);let off=0;
+  while(b.length-off>=13){
+   const d=new DataView(b.buffer,off,13),size=d.getUint32(0),timestamp=Number(d.getBigInt64(4)),key=d.getUint8(12);
+   if(b.length-off<13+size)break;
+   if(prev!==null&&timestamp-prev>35000)gaps++;prev=timestamp;keys+=key;
+   decoder.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp,data:b.subarray(off+13,off+13+size)}));packets++;queueMax=Math.max(queueMax,decoder.decodeQueueSize);off+=13+size;
+  }pending=b.slice(off);
+ }
+ await decoder.flush();decoder.close();window.result={pref,packets,decoded,keys,gaps,queueMax,errors,elapsedMs:performance.now()-t0,outputFps:(decoded-1)*1000/(last-first),firstOutputMs:first-t0,supported:support.supported};
+}catch(e){window.result={pref,packets,decoded,errors:[...errors,String(e)],queueMax};}
+})()
+</script>

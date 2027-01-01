@@ -1,0 +1,6 @@
+from pathlib import Path
+p=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/browser-fixture.mjs')
+s=p.read_text(encoding='utf-8-sig')
+s=s.replace("if(op==='room')return room","if(op==='room')return room\n if(op==='camera.snapshot')return {jpeg:(await readFile(new URL('./fixture-camera.jpg',import.meta.url))).toString('base64'),observedAt:new Date().toISOString(),frameVersion:'fixture'}")
+s=s.replace("await page.waitForFunction(()=>document.getElementById('notice').textContent.startsWith('Private'))}","await page.waitForFunction(()=>document.getElementById('notice').textContent.startsWith('Private'));if(tab==='Cameras'){await page.getByRole('button',{name:'Get current frame'}).first().click();await page.waitForFunction(()=>document.querySelector('img.camera')?.naturalWidth===320)}}")
+p.write_text(s,encoding='utf-8')

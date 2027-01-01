@@ -1,0 +1,43 @@
+import {pairedDisplayBridgeSecret,pairedDisplayPipe} from './paired-display-delegation.mjs';
+import {progressiveRoomAssets} from 'file:///__HB_root_home_slash_7ed55b71a2f211__/research/guest-progressive-map-stage/progressive-room-assets.mjs';
+import {createOwnerLiveKitRuntime} from './owner-livekit-runtime.candidate.mjs';
+import {publishingSupport} from './guest-publishing-support.mjs';
+import {createCameraOffReader} from './camera-off-receipt.mjs';
+import {createWorkPool} from './guest-work-pool.candidate.mjs';
+import {loadDesk} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/credentials.mjs';
+import {link} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/link.mjs';
+import {createLocalHousebotProvider} from 'file:///__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/housebot-provider.mjs';
+import {createRoomAssetProvider} from 'file:///__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/room-asset-provider.mjs';
+import {createSourceResolver,readRegisteredSnapshot} from './source-resolver.mjs';
+import {createCameraStreamProvider} from './camera-stream-live-edge.candidate.mjs';
+import {scopedReader,sealRead} from './real-reader.progressive-candidate.mjs';
+import {createWebmProvider} from './webm-live-edge.candidate.mjs';
+import {join} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+if(!process.argv.includes('--approved-__HB_installation_label_d0b4bbc92bb102__-real-guest-test'))throw Error('Explicit activation required');
+const origin='https://__HB_host_1c2e468f1c64dd__',root=join(process.env.LOCALAPPDATA,'OrbitLocal'),post=link(origin);
+const legacyProvider=createLocalHousebotProvider({origin:'http://127.0.0.1:18773'}),provider=async req=>{if(req.op!=='room')return legacyProvider(req);const response=await fetch('http://127.0.0.1:18773/api/housebot',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Room unavailable');const raw=await response.arrayBuffer();if(raw.byteLength>2700000)throw Error('Room too large');return JSON.parse(Buffer.from(raw).toString('utf8'))},registry=JSON.parse(readFileSync(new URL('./guest-native-source-routes.json',import.meta.url),'utf8'));const resolveSource=createSourceResolver({nativeRoutes:registry.sourceRoutes});const assets=progressiveRoomAssets(createRoomAssetProvider({state:'__HB_root_home_slash_7ed55b71a2f211__/state'}),{previewDir:'__HB_root_home_slash_7ed55b71a2f211__/research/guest-progressive-map-stage/precomputed'});const onQueueStats=x=>console.log(JSON.stringify({phase:"media-queue",at:Date.now(),...x}));const copy=createCameraStreamProvider({onQueueStats,ffmpeg:'__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe',enabled:true,externalStream:async id=>{if(!id.startsWith('guest-'))return null;const r=await resolveSource(id.slice(6));return r?.codec==='h264'?{rtspPort:r.rtspPort,path:r.path}:null}});const webm=createWebmProvider({onQueueStats,ffmpeg:'__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe',resolveSource}),providers=new Map();const media={async open(source){const r=await resolveSource(source);if(!r)throw Error('Source unavailable');const p=r.codec==='h264'?copy:webm,opened=await p.open(r.codec==='h264'?'guest-'+source:source);providers.set(opened.id,p);return opened},async pull(id){const p=providers.get(id);if(!p)throw Error('Camera session ended');return p.pull(id)},close(id){const p=providers.get(id);providers.delete(id);return p?p.close(id):{closed:true}}};
+const cameraOff=createCameraOffReader({state:'__HB_root_home_slash_7ed55b71a2f211__/state'});
+const reader=scopedReader({provider,media,assets,resolveSource,snapshot:id=>readRegisteredSnapshot(id,provider)});let stopped=false,lastLog=0;
+async function request(path,data,token,device){const r=await fetch(origin+'/v1/housebot-guest/'+path,{method:'POST',headers:{'Content-Type':'application/json','Origin':origin,'x-th-key':token},body:JSON.stringify({...data,device}),signal:AbortSignal.timeout(path==="owner-read-video-lease"?3200:13000),redirect:'error'});if(!r.ok)throw Object.assign(Error('Guest broker unavailable'),{authorityDenied:r.status===401||r.status===403});const x=await r.json();if(!x.ok)throw Object.assign(Error('Guest broker refused'),{authorityDenied:true});return x.result}
+function close(){stopped=true;reader.close()}process.on('SIGINT',close);process.on('SIGTERM',close);
+while(!stopped){try{
+ const desk=await loadDesk(root);if(!desk)throw Error('Owner unavailable');const peer=await post('status',{},desk.token);if(!peer.paired||!peer.code)throw Error('Owner unavailable');
+ const runtimeConfig=process.argv.includes('--approved-owner-livekit-camera')?JSON.parse(readFileSync(join(root,'owner-livekit-camera-config.json'),'utf8')):null;
+ const leaseLogAt=new Map();const leaseDiagnostic=x=>{const key=x.source+":"+x.layer,now=Date.now();if(x.reason==="lease-renewed"&&(x.elapsedMs??0)<500&&now-(leaseLogAt.get(key)||0)<10000)return;leaseLogAt.set(key,now);console.log(JSON.stringify({phase:"native-video-lease",at:now,...x}))};
+ const livekit=runtimeConfig?createOwnerLiveKitRuntime({config:runtimeConfig,nativeRoutes:registry.sourceRoutes,pairedDisplay:runtimeConfig.pairedBrowserEnabled===true?{path:pairedDisplayPipe(peer.code,process.platform,root),secret:pairedDisplayBridgeSecret(desk.token)}:null,ownerRequest:(route,input)=>request(route,input,desk.token,peer.code),onDiagnostic:leaseDiagnostic}):null;
+ if(livekit)await livekit.recover();
+ const pool=createWorkPool({capacity:8,execute:async j=>{if(stopped)return;const started=Date.now(),queuedMs=Math.max(0,started-(j.expires-9000));try{if(started>=j.expires)throw Error('Job expired');const data=await (j.action==='livekit-support'?await publishingSupport(j,{livekit,resolveSource,cameraOff}):j.action==='livekit-open'||j.action==='livekit-close'?(livekit?.call(j)??Promise.reject(Error('LiveKit unavailable'))):reader.call(j)),envelope=await sealRead(data,j.recipientKey,j.challengeId);await request('owner-read-complete',{jobId:j.id,envelope},desk.token,peer.code);console.log(JSON.stringify({phase:'read-delivered',at:Date.now(),action:j.action,resource:j.resource,ciphertextBytes:envelope.ciphertext.length,queuedMs,serviceMs:Date.now()-started}))}catch{try{await request('owner-read-complete',{jobId:j.id,unavailable:true},desk.token,peer.code)}catch{}console.log(JSON.stringify({phase:'read-unavailable',at:Date.now(),action:j.action,resource:j.resource,queuedMs,serviceMs:Date.now()-started}))}}});
+ try{while(!stopped){
+  if(pool.free<2){await pool.changed();continue}
+  const p=await request('owner-read-poll',{},desk.token,peer.code);reader.reconcile(p.activeRealGrantIds||[]);if(livekit)await livekit.reconcile(p.activeRealGrantIds||[]);
+  if(Date.now()-lastLog>30000){lastLog=Date.now();console.log(JSON.stringify({phase:'owner-poll-ready',at:lastLog,activeGrants:(p.activeRealGrantIds||[]).length,inFlight:pool.size}));}
+  for(const j of p.jobs||[])pool.dispatch(j);
+ }}finally{await pool.drained();if(livekit)await livekit.shutdown()}
+ }catch(e){reader.reconcile([]);if(Date.now()-lastLog>10000){lastLog=Date.now();console.log(JSON.stringify({phase:'owner-poll-unavailable',at:lastLog,error:e.name}));}if(!stopped)await delay(1500)}}
+
+
+
+
+

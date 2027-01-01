@@ -1,0 +1,61 @@
+/* Installed workspace. The top holds global tools. The bottom selects one
+   of the four primary working areas. Sheets leave both available. */
+#shell.hb-harness {
+ --ink:var(--text);--paper:var(--surface);--sun:var(--accent);--ice:var(--field);
+ --mint:var(--field);--round:var(--card-radius);--thin:0 solid transparent;
+ --line:var(--border)
+}
+#shell.hb-harness .housebot-header {z-index:4}
+#shell.hb-harness #thread #tabs button {display:flex;align-items:center;justify-content:center;flex-direction:row;gap:5px;white-space:nowrap}
+#shell.hb-harness #thread #tabs svg {width:18px;height:18px}
+#shell.hb-harness dialog.bottomPanel.workspacePage[open] {
+ top:var(--page-top);height:calc(var(--page-bottom) - var(--page-top) - 6px);padding-top:0;
+ background:var(--workspace);color:var(--text);isolation:isolate;border-radius:0
+}
+#shell.hb-harness dialog.workspacePage[open]>.top,#shell.hb-harness dialog#preferences.workspacePage[open]>.top {
+ background:var(--workspace);min-height:43px;padding:6px 10px;gap:8px;border:0
+}
+#shell.hb-harness dialog.workspacePage[open]>.top :is(h2,h3) {font:680 19px/1.25 var(--mono);color:var(--text)}
+#shell.hb-harness #agentList {display:grid;grid-auto-rows:max-content;gap:8px;align-content:start;overflow:auto;padding:0 9px 8px}
+#shell.hb-harness #agents .agentGroup {border:0;box-shadow:none;display:grid;gap:7px;background:transparent;margin:0;align-items:stretch}
+#shell.hb-harness #agents :is(.agentEntry,.agentStopLine,.agentTask,.agentPublicRow) {
+ background:var(--surface);color:var(--text);box-shadow:none;border:none;
+ border-radius:var(--card-radius);padding:8px 9px;min-width:0
+}
+#shell.hb-harness #agents .agentStopLine .agentEntry {padding:0}
+#shell.hb-harness #agents .agentEntry .agentArt {border-radius:var(--control-radius)}
+#shell.hb-harness #agents :is(.agentState,.agentActivity,.agentHost,.agentMeta,.agentRole,small) {color:var(--secondary);overflow-wrap:anywhere}
+#shell.hb-harness #agents .busy .agentState {color:var(--state);background:none;padding:0}
+#shell.hb-harness #agents .agentPortraits {grid-template-columns:repeat(auto-fill,minmax(102px,1fr))}
+#shell.hb-harness #preferences .prefShortcuts {display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0;margin:0}
+#shell.hb-harness #preferences .prefShortcuts button {background:var(--surface);color:var(--text);border:0;min-height:42px;justify-content:center;border-radius:var(--card-radius)}
+#shell.hb-harness #preferences .prefGroup {margin:0;background:var(--surface);padding:12px;border:0;border-radius:var(--card-radius);overflow:hidden}
+#shell.hb-harness #preferences .prefGroup h3 {font:680 14px/1.4 var(--mono);margin:0 0 5px;color:var(--text)}
+#shell.hb-harness #preferences :is(.prefRows,.prefRows>*,.settingsRow,#mediaSourceSettings,#jarvisSettings,#automationSettings,#pcUsage,.opts,#mediaSourceRow) {
+ border:none;box-shadow:none;color:var(--text);background:none;padding-inline:0
+}
+#shell.hb-harness #preferences :is(p,small,.muted,.detail,.prefDescription) {color:var(--secondary)}
+#shell.hb-harness #preferences :is(#forget,#disconnect) {color:var(--alert)}
+#shell.hb-harness #preferences :is(button,input,select) {border-radius:var(--control-radius)}
+#shell.hb-harness #preferences .hb-pair {color:var(--action-ink);background:var(--accent);margin:0;padding:9px 12px}
+#shell.hb-harness .hb-workspace-options {display:grid;gap:8px;padding:0 9px 8px;align-items:start;align-content:start}
+#shell.hb-harness #workspace :is(.workTop,.workMode,#workStatus,.workFilters,#workBody) {border:0;box-shadow:none;background:none;color:var(--text)}
+#shell.hb-harness #workspace .workMode {display:flex;gap:3px;min-width:0;flex:1;padding:3px;background:var(--surface);border-radius:var(--card-radius)}
+#shell.hb-harness #workspace .workMode button {margin:0;box-sizing:border-box;min-width:0;border:0;background:none;color:var(--secondary);padding-inline:0;flex:1 1 0;font:600 11px/1.2 var(--mono);height:40px}
+#shell.hb-harness #workspace .workMode button[aria-pressed=true],#shell.hb-harness #workspace #workAdd {background:var(--accent);color:var(--action-ink);border:none}
+#shell.hb-harness #workspace :is(.workLane,.taskCard,.planCard,.tableHost,.planDetail,.workFooter) {background:var(--surface);color:var(--text);border-radius:var(--card-radius);border:0;box-shadow:none}
+#shell.hb-harness #workspace :is(.workLane,#workBody.plans) {padding:5px 0;background:none}
+#shell.hb-harness #workspace :is(.taskCard,.planCard) {margin-bottom:7px;padding:10px}
+#shell.hb-harness #workspace :is(.cardNotes,.cardInfo,.planGoal,.planFooter,.workState) {color:var(--secondary)}
+#shell.hb-harness #conversation article .bubble {background:var(--surface);color:var(--text);border:0;border-radius:var(--card-radius);box-shadow:none}
+#shell.hb-harness #conversation article:is(.me,.sent,.mine,.out) .bubble {background:var(--selected)}
+#shell.hb-harness #conversation .bubble :is(a,button) {color:var(--info)}
+#shell.hb-harness #conversation :is(.by,.sentAt,.stamp,.meta,small,time) {color:var(--secondary)}
+#shell.hb-harness #composer :is(.bar,.tools,.composerSurface,#route) {border:0;box-shadow:none;color:var(--text);border-radius:var(--card-radius)}
+#shell.hb-harness #composer #send:not([hidden]) {background:var(--accent);color:var(--action-ink)}
+@media(min-width:760px){
+ #shell.hb-harness .hb-workspace-options {grid-template-columns:1fr 1fr}
+ #shell.hb-harness .hb-workspace-options>.prefShortcuts {grid-column:1/-1}
+ #shell.hb-harness #agents .agentGroup:not(.agentPortraits) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:480px){#shell.hb-harness #thread #tabs button {font-size:11px;gap:3px}}

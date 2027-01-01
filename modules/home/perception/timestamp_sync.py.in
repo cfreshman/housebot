@@ -1,0 +1,43 @@
+"""Measure cross-camera audio lag in the actual decoded video clock domain."""
+import os, av, concurrent.futures, numpy as np, time, json
+from scipy import signal
+from pathlib import Path
+fs=8000
+def grab(var):
+    clips=[]; first=None;last=None;vfirst=None;vlast=None;arrivals=[]
+    with av.open(os.environ[var],mode='r',options={'rw_timeout':'10000000','threads':'1'},timeout=(8,12)) as c:
+        audio=c.streams.audio[0];video=c.streams.video[0]
+        res=av.AudioResampler(format='s16',layout='mono',rate=fs)
+        start=time.monotonic()
+        for packet in c.demux(audio,video):
+            if time.monotonic()-start>23:break
+            if packet.pts is None:continue
+            if packet.stream.type=='video':
+                pts=float(packet.pts*packet.time_base)
+                if vfirst is None:vfirst=pts
+                vlast=pts
+                arrivals.append((pts,time.monotonic()))
+                continue
+            for frame in packet.decode():
+                for a in res.resample(frame):
+                    if a.pts is None:continue
+                    pts=float(a.pts*a.time_base)
+                    if first is None:first=pts
+                    last=pts
+                    clips.append(a.to_ndarray().ravel().astype(np.float64))
+            if first is not None and last-first>=14:break
+    return {'data':np.concatenate(clips) if clips else np.array([]),'audio_first_pts':first,'audio_last_pts':last,'video_first_pts':vfirst,'video_last_pts':vlast,'samples':sum(map(len,clips)),'video_packets':len(arrivals)}
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as e:
+    a,b=e.map(grab,['HOUSEBOT_LIVING_URL','HOUSEBOT_KITCHEN_URL'])
+if min(a['samples'],b['samples'])<fs*5:raise RuntimeError('Insufficient timestamped audio')
+sos=signal.butter(4,[250,3200],btype='bandpass',fs=fs,output='sos')
+x=signal.sosfilt(sos,a['data']);y=signal.sosfilt(sos,b['data'])
+x-=x.mean();y-=y.mean()
+corr=signal.correlate(x,y,mode='full',method='fft');lags=signal.correlation_lags(len(x),len(y))
+mask=np.abs(lags)<=fs*5
+vals=corr[mask]/max(np.linalg.norm(x)*np.linalg.norm(y),1e-9);i=np.argmax(np.abs(vals));lag=float(lags[mask][i])/fs
+offset=a['audio_first_pts']-b['audio_first_pts']+lag
+result={'living':{k:v for k,v in a.items() if k!='data'},'kitchen':{k:v for k,v in b.items() if k!='data'},'correlation':abs(float(vals[i])),
+        'clip_lag_seconds':lag,'living_minus_kitchen_pts_seconds':offset,'numeric_only':True,'method':'audio correlation tied to demuxed video and audio PTS'}
+(Path(r'__HB_root_home_windows_23622f586946a3__\state\calibration')/'timestamp-sync.json').write_text(json.dumps(result,indent=2))
+print(json.dumps(result,indent=2))

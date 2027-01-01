@@ -1,0 +1,7 @@
+$ErrorActionPreference="Stop"
+$dir=$PSScriptRoot;$cfg=Join-Path $dir "__HB_installation_label_081a2c2dde42a4__-camera.json";$state="__HB_root_home_slash_7ed55b71a2f211__/state"
+$doc=Get-Content $cfg -Raw | ConvertFrom-Json
+$socket=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse($doc.bind),[int]$doc.port)
+try{$socket.Start();$socket.Stop()}catch{exit 0}
+$proc=Start-Process -FilePath "__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe" -ArgumentList @("-B",(Join-Path $dir "camera_ingest.py"),"--config",$cfg,"--state",$state) -WindowStyle Hidden -RedirectStandardOutput (Join-Path $dir "receiver.stdout.log") -RedirectStandardError (Join-Path $dir "receiver.stderr.log") -PassThru -Wait
+exit $proc.ExitCode

@@ -1,0 +1,58 @@
+import {randomUUID} from 'node:crypto';
+const deny=(m='Not available')=>{throw Object.assign(Error(m),{status:403})};
+export const realCaps=[
+ {op:'map.live.read',resource:'home-room',label:'Home map'},
+ {op:'camera.live.read',resource:'living',label:'Living camera'},
+ {op:'camera.live.read',resource:'kitchen',label:'Kitchen'},
+ {op:'camera.live.read',resource:'__HB_device_be2dd1348b66a8__',label:'Laptop'},
+ {op:'camera.live.read',resource:'__HB_device_ae32714830bb7b__',label:'iPad'},
+ {op:'kiosk.live.read',resource:'kiosk-surface',label:'Kiosk'}
+];
+export function validateRead(input){
+ const {op,resource,action,streamId,recipientKey,variant,key,offset,version}=input;
+ if(!realCaps.some(c=>c.op===op&&c.resource===resource))deny('Read scope refused');
+ if(op==='map.live.read'?!['map','asset-manifest','asset-chunk'].includes(action):op==='kiosk.live.read'?!['open','pull','close'].includes(action):!['snapshot','open','pull','close'].includes(action))deny('Read action refused');if(action==='asset-manifest'&&variant!=='hybrid')deny('Only hybrid room asset granted');if(action==='asset-chunk'&&(!/^(coarse|medium|full)\.(splat|mesh|orientation)$/.test(key||'')||!Number.isSafeInteger(offset)||offset<0||offset%1400000!==0||typeof version!=='string'||!/^\d+-\d+(?:\.\d+)?$/.test(version)))deny('Invalid room asset range');
+ if(['pull','close'].includes(action)?typeof streamId!=='string'||!/^[a-f0-9-]{36}$/.test(streamId):streamId!=null)deny('Bad stream identity');
+ if(!recipientKey||recipientKey.kty!=='EC'||recipientKey.crv!=='P-256'||recipientKey.d!==undefined||!['x','y'].every(k=>typeof recipientKey[k]==='string'&&/^[A-Za-z0-9_-]{43}$/.test(recipientKey[k])))deny('Bad encryption key');
+ return {op,resource,action,streamId:streamId??null,...(action==='asset-manifest'?{variant}:action==='asset-chunk'?{key,offset,version}:{}),recipientKey:{kty:'EC',crv:'P-256',x:recipientKey.x,y:recipientKey.y}}
+}
+export function createRealBroker({store,resolveOwner,origin,collect,send,now=Date.now}){
+ const pending=new Map(),waiters=new Map(),receipts=new Map();
+ function prune(){let bytes=0;for(const [id,r] of receipts){if(r.done&&r.expires<=now())receipts.delete(id);else bytes+=r.bytes||0}for(const [id,r] of receipts){if(receipts.size<=16&&bytes<=12000000)break;if(r.done){receipts.delete(id);bytes-=r.bytes||0}}}
+ const safe=(g,op,resource)=>g&&g.state==='accepted'&&['owner-test-home','owner-test-full-home'].includes(g.home)&&store.allows(g,op,resource);
+ const allowedRead=(g,r)=>safe(g,r.op,r.resource)&&(!['asset-manifest','asset-chunk'].includes(r.action)||g.home==='owner-test-full-home');
+ const current=id=>store.d.prepare('SELECT * FROM guest WHERE id=?').get(id);
+ function finish(id,value,error=null){const j=pending.get(id);if(!j)return;pending.delete(id);clearTimeout(j.timer);error?j.reject(error):j.resolve(value)}
+ function enqueue(g,read,challengeId){
+  if(pending.size>=12)throw Object.assign(Error('Read relay busy'),{status:503});
+  return new Promise((resolve,reject)=>{const id=randomUUID(),job={id,owner:g.owner,grantId:g.id,challengeId,...read,fullRoom:g.home==='owner-test-full-home',allowedCameraIds:JSON.parse(g.caps).filter(c=>c.op==='camera.live.read').map(c=>c.resource),expires:now()+9000,claimed:false,resolve,reject};job.timer=setTimeout(()=>finish(id,null,Object.assign(Error('Read relay timed out'),{status:503})),9000);pending.set(id,job);waiters.get(g.owner)?.()})
+ }
+ function active(owner){return store.d.prepare("SELECT id FROM guest WHERE owner=? AND home IN ('owner-test-home','owner-test-full-home') AND state='accepted'").all(owner).map(x=>x.id)}
+ function jobs(owner){const out=[];for(const j of pending.values()){if(j.owner!==owner||j.claimed)continue;if(!allowedRead(current(j.grantId),j)){finish(j.id,null,Object.assign(Error('Grant unavailable'),{status:403}));continue}j.claimed=true;const {timer,resolve,reject,claimed,...data}=j;out.push(data);if(out.length===2)break}return out}
+ async function poll(owner){let list=jobs(owner);if(!list.length)await new Promise(resolve=>{const old=waiters.get(owner);if(old)old();const done=()=>{clearTimeout(timer);if(waiters.get(owner)===done)waiters.delete(owner);resolve()};const timer=setTimeout(done,3500);waiters.set(owner,done)});return {jobs:list.length?list:jobs(owner),activeRealGrantIds:active(owner)}}
+ function verifyEnvelope(e){if(!e||!e.publicKey||e.publicKey.kty!=='EC'||e.publicKey.crv!=='P-256'||e.publicKey.d!==undefined||!['x','y'].every(k=>typeof e.publicKey[k]==='string'&&/^[A-Za-z0-9_-]{43}$/.test(e.publicKey[k]))||typeof e.iv!=='string'||!/^[A-Za-z0-9_-]{16}$/.test(e.iv)||typeof e.ciphertext!=='string'||e.ciphertext.length>3800000||!/^[A-Za-z0-9_-]+$/.test(e.ciphertext))deny('Invalid encrypted receipt');return {publicKey:{kty:'EC',crv:'P-256',x:e.publicKey.x,y:e.publicKey.y},iv:e.iv,ciphertext:e.ciphertext}}
+ return {async handle(req,res,path){
+  const route=path.slice('/v1/housebot-guest/'.length);if(!path.startsWith('/v1/housebot-guest/')||!['real-read-challenge','real-read','owner-read-poll','owner-read-complete'].includes(route))return false;
+  try{
+   if(req.method!=='POST'||req.headers.origin!==origin)deny('Origin refused');
+   const m=JSON.parse((await collect(req,route==='owner-read-complete'?4000000:16384)).toString());let result;
+   if(route==='real-read-challenge'){
+    const g=current(m.grantId),read=validateRead(m);if(!allowedRead(g,read))deny('Grant unavailable');
+    result=store.challenge(g.id,'real-read',read)
+   }else if(route==='real-read'){
+    prune();let entry=receipts.get(m.challengeId);
+    if(entry){if(entry.signature!==m.signature||!allowedRead(current(entry.grantId),entry))deny('Grant unavailable')}
+    else{const {g,read}=store.tx(()=>{const {c,payload}=store.take(m.challengeId,m.signature,'real-read'),g=current(c.subject),read=validateRead(payload);if(!safe(g,read.op,read.resource))deny('Grant unavailable');return {g,read}});entry={signature:m.signature,grantId:g.id,op:read.op,resource:read.resource,action:read.action,promise:enqueue(g,read,m.challengeId),expires:now()+15000,done:false,bytes:0};receipts.set(m.challengeId,entry);entry.promise.then(v=>{entry.done=true;entry.bytes=v.envelope.ciphertext.length;prune()},()=>{entry.done=true;prune()})}
+    result=await entry.promise;if(!safe(current(entry.grantId),entry.op,entry.resource))deny('Grant unavailable')
+   }else{
+    const owner=await resolveOwner(req,m);if(!owner)deny('Owner required');
+    if(route==='owner-read-poll')result=await poll(owner);
+    else{const j=pending.get(m.jobId);if(!j||!j.claimed||j.owner!==owner)deny('Read job unavailable');if(!safe(current(j.grantId),j.op,j.resource)){finish(j.id,null,Object.assign(Error('Grant unavailable'),{status:403}));deny('Grant unavailable')}
+     if(m.unavailable===true)finish(j.id,null,Object.assign(Error('Current source unavailable'),{status:503}));else finish(j.id,{envelope:verifyEnvelope(m.envelope)});result={ok:true}
+    }
+   }
+   send(res,200,JSON.stringify({ok:true,result}),{'Content-Type':'application/json','Referrer-Policy':'no-referrer'});
+  }catch(e){send(res,e.status||400,JSON.stringify({ok:false,error:e.status?e.message:'Invalid request'}),{'Content-Type':'application/json','Referrer-Policy':'no-referrer'})}
+  return true
+ },close(){for(const j of [...pending.values()])finish(j.id,null,Error('Relay stopped'));for(const f of waiters.values())f();waiters.clear();receipts.clear()}}
+}

@@ -1,0 +1,48 @@
+import os,sys,time,json,hashlib
+os.environ["OMP_NUM_THREADS"]="1";os.environ["OPENBLAS_NUM_THREADS"]="1"
+from pathlib import Path
+import cv2,numpy as np
+cv2.setNumThreads(1)
+sys.path.insert(0,'__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage')
+from external_camera_ring import latest
+from spatial_query import view,rays
+state=Path("__HB_root_home_slash_7ed55b71a2f211__/state");ext=latest("__HB_installation_label_081a2c2dde42a4__-camera",age=5)
+if not ext:raise SystemExit("no fresh native frame")
+def features(raw):
+ im=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_GRAYSCALE);h,w=im.shape
+ scale=max(1,1920/w);im=cv2.resize(im,(int(w*scale),int(h*scale)),interpolation=cv2.INTER_CUBIC)
+ kp,d=cv2.SIFT_create(nfeatures=5000,contrastThreshold=.018).detectAndCompute(im,None)
+ return np.asarray([k.pt for k in kp],dtype=np.float64)/[w*scale,h*scale],d
+lp,ld=features(ext[2])
+for s in ["living","kitchen"]:
+ try:
+  p=state/"segmentation-input"/f"{s}.json";m=json.loads(p.read_text());raw=p.with_suffix(".jpg").read_bytes()
+  if hashlib.sha256(raw).hexdigest()!=m.get("sha256"):continue
+  # calibration must independently correspond to the exact observation, and is read-only here.
+  _,_,B,_,reg,rec=view(state,s)
+  gp,gd=features(raw)
+  match=cv2.BFMatcher(cv2.NORM_L2)
+  fwd=match.knnMatch(ld,gd,k=2);rev=match.knnMatch(gd,ld,k=2)
+  back={a.queryIdx:a.trainIdx for a,b in rev if a.distance<.84*b.distance}
+  pairs=[(a.queryIdx,a.trainIdx) for a,b in fwd if a.distance<.84*b.distance and back.get(a.trainIdx)==a.queryIdx]
+  print(s,"candidate reciprocal",len(pairs),flush=True)
+  if len(pairs)<12:continue
+  uv=lp[[a for a,b in pairs]];gv=gp[[b for a,b in pairs]]
+  # convert measured GoPro normalized pixels to world bearing and then pinhole local normalized ray,
+  # removing its fisheye before the epipolar check.
+  d,valid=rays(gv,reg,B);R=np.asarray(reg["R_world_to_camera"]);world=d@B.T
+  local=world@R.T;good=valid&(local[:,2]>0.04);q=local[good,:2]/local[good,2,None];uv=uv[good]
+  if len(uv)<12:continue
+  # Fundamental estimated only on training subset; heldout inliers independently measured with
+  # Sampson-distance in normalized image units (approximate intrinsics not assumed).
+  train=np.arange(len(uv))%4!=0;hold=~train
+  if train.sum()<8 or hold.sum()<3:continue
+  # Use pixel-scale eq of normalized rays to stabilize numerical threshold.
+  x=uv*np.array([1280,720]);y=q*720
+  F,mask=cv2.findFundamentalMat(x[train],y[train],cv2.USAC_MAGSAC,4,.999,10000)
+  if F is None or F.shape!=(3,3):continue
+  xx=np.c_[x,np.ones(len(x))];yy=np.c_[y,np.ones(len(y))];fx=xx@F.T;fty=yy@F
+  e=np.abs(np.sum(yy*fx,axis=1))/np.sqrt(np.maximum(1e-12,fx[:,0]**2+fx[:,1]**2+fty[:,0]**2+fty[:,1]**2))
+  ok=e<4
+  print(json.dumps({"source":s,"validBearingPairs":int(good.sum()),"train":int(train.sum()),"heldout":int(hold.sum()),"trainInliers":int((ok&train).sum()),"heldoutInliers":int((ok&hold).sum()),"heldoutMedianError":float(np.median(e[hold]))}),flush=True)
+ except (ValueError,KeyError,OSError) as e:print(s,type(e).__name__,str(e)[:150])

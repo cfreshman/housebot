@@ -1,0 +1,77 @@
+/* Main regions use one common canvas. Only the exterior margin reserves the bottom inset. */
+html:root body #shell.hb-home #views>nav,
+html:root body #shell.hb-harness #thread nav#tabs {
+ box-sizing:border-box!important;flex:0 0 54px!important;block-size:54px!important;
+ min-block-size:54px!important;max-block-size:54px!important;
+ padding:4px!important;border:0!important;margin:6px 9px 0!important;
+ border-radius:var(--card-radius);background:var(--surface)
+}
+html:root body #shell.hb-home #views {
+ box-sizing:border-box;min-height:0;padding-bottom:max(4px,var(--hb-safe-bottom,env(safe-area-inset-bottom,0px)))!important
+}
+html:root body #shell.hb-harness #thread {
+ padding-bottom:max(4px,env(safe-area-inset-bottom,0px));box-sizing:border-box
+}
+#shell.hb-harness #thread #dock #composer {padding:4px 9px 0!important;margin:0}
+#shell.hb-home #page #content>.hb-live-stage:not([hidden]) {display:flex;flex:1 1 auto;min-height:0;min-width:0}
+#shell.hb-home #page #content>.hb-live-stage>.shared-room-camera-host {flex:1 1 auto;min-height:0}
+#shell.hb-home[data-current-view=room] .hb-live-stage:empty {container-type:inline-size;flex-direction:column;gap:8px}
+#shell.hb-home[data-current-view=room] .hb-live-stage:empty::before,
+#shell.hb-home[data-current-view=room] .hb-live-stage:empty::after {
+ content:'';flex:1 1 auto;background:var(--surface);border-radius:var(--card-radius)
+}
+#shell.hb-home[data-current-view=room] .hb-live-stage:empty::after {
+ content:'Loading video…';flex:0 0 calc(25cqi - 4px);display:grid;place-items:center;font:500 12px var(--mono);color:var(--secondary)
+}
+@media(min-width:800px) and (min-height:480px){
+ #shell.hb-home[data-current-view=room] .hb-live-stage:empty {flex-direction:row}
+ #shell.hb-home[data-current-view=room] .hb-live-stage:empty::after {flex-basis:max(254px,calc((100cqi - 8px)/3.12))}
+}
+#shell.hb-home:is([data-current-view=room],[data-current-view=cameras]) #content>:is(#pane-room,#pane-cameras){display:none!important}
+#shell .hb-card {background:var(--surface);border-radius:var(--card-radius);min-width:0}
+#shell .hb-preferences {display:grid;grid-template-areas:'devices' 'options' 'sharing';gap:8px;grid-column:1/-1;align-items:start}
+#shell .hb-devices {grid-area:devices}
+#shell .hb-call-options {grid-area:options}
+#shell .hb-sharing {grid-area:sharing}
+#shell .hb-preferences>.hb-card {padding:12px}
+#shell.hb-home #pane-settings .hb-card>.panel,#shell.hb-home #pane-settings .hb-card>.owner-settings-tools {background:none;margin:0;padding:0!important;border-radius:0}
+#shell .hb-devices .hb-caption {padding-bottom:8px}
+#shell #pane-settings .hb-card .device-actions+div:not(:empty) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));column-gap:8px;padding-top:5px}
+#shell #pane-settings .device-entry:first-child{margin-top:0}
+#shell #pane-settings .hb-card .device-summary {padding:8px 0}
+#shell #pane-settings .hb-call-options {display:grid;gap:12px}
+#shell #pane-settings .hb-call-options section:has([aria-label="Host video"]) {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
+#shell #pane-settings .hb-call-options section:has([aria-label="Host video"]) h3 {font-size:13px}
+#shell #pane-settings [aria-label="Intercom audio preferences"] {grid-template-columns:1fr auto;align-items:center}
+#shell #pane-settings [aria-label="Intercom audio preferences"] .row {grid-column:1/-1}
+#shell #pane-settings [aria-label="Intercom audio preferences"]>button {grid-row:1;grid-column:2}
+#shell #pane-settings [aria-label="Intercom audio preferences"] p:empty {display:none}
+#shell #pane-settings [aria-label="Intercom audio preferences"] p:not(:empty) {grid-column:1/-1}
+#shell #pane-settings .guest-owner-panel :is(.panel,.row,.guest-owner-head) {border:0!important;padding:0!important;background:none!important}
+#shell .hb-utilities {display:flex;gap:2px;min-height:36px;background:transparent;border:0;padding:0;margin-left:auto}
+#shell .hb-utilities button {min-width:0;margin:0;padding:0;width:36px;min-height:38px;display:grid;place-items:center;color:var(--secondary);border:none;background:transparent;font-size:12px}
+#shell .hb-utilities button[aria-pressed=true]{background:var(--accent);color:var(--action-ink)}
+#shell.hb-harness:has(#thread:not([hidden])) .housebot-header .brand {font-size:clamp(15px,4.15vw,21px)}
+#shell.hb-harness #thread #tabs button .tabWord {display:inline}
+#shell.hb-harness #thread #tabs button {font:600 12px var(--mono)}
+#shell.hb-harness #workspace:not([hidden]) {gap:8px;padding:8px 9px 0;background:var(--workspace);border:0}
+#shell.hb-harness #workspace :is(.workCard,.taskCard,.workLane,.workList,#workFilters,#workSummary):not([hidden]) {background:var(--surface);color:var(--text);border:0;border-radius:var(--card-radius)}
+#shell.hb-harness #workspace :is(.workLane,.workCard,.taskCard){padding:10px}
+#shell.hb-harness #conversation article {border:0;margin-block:6px}
+#shell.hb-harness #conversation :is(.bubble,.row){border:0}
+@media(min-width:760px){
+ #shell .hb-preferences{grid-template-columns:1fr 1fr;grid-template-areas:'devices sharing' 'options sharing';grid-template-rows:min-content 1fr}
+ #shell .calls-library .calls-list:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell.hb-harness #thread #tabs {width:min(680px,90%);align-self:center}
+}
+
+body #shell :is(.bar,.bubble,.panel,.hb-card,.owner-settings-tools,.guest-owner-panel,.personalCard,.recallEntry,.macPicture) {border-radius:var(--card-radius)}
+body #shell :is(button,input:not([type=radio],[type=range]),select,textarea,.hb-pair) {border-radius:var(--control-radius)}
+body #shell .housebot-header .brand,body #shell .brand .housebot-mark {border-radius:0}
+#shell.hb-home #pane-settings .hb-preferences .hb-card {border-radius:var(--card-radius)}
+#shell.hb-harness #thread #tabs,#shell.hb-home #views>nav {border-radius:var(--card-radius)}
+#shell.hb-home #views>nav button,#shell.hb-harness #thread #tabs button {border-radius:var(--control-radius)!important}
+#shell.hb-harness:not(.typing) {--footSafe:0px;--playerSafe:0px!important;--footHeight:calc(60px + max(4px,env(safe-area-inset-bottom,0px)))!important}
+#shell.hb-harness.spotify-active:not(.typing) {--footHeight:calc(116px + max(4px,env(safe-area-inset-bottom,0px)))!important}
+html:root body #shell.hb-harness #thread #dock {padding-bottom:0!important;bottom:var(--footHeight)}
+html:root body #shell.hb-harness.typing #thread {padding-bottom:0!important}#shell.hb-home #pane-settings .hb-call-options [aria-label="Intercom audio preferences"]>p.muted:not([role=status]){display:none}

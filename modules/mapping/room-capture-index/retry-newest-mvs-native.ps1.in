@@ -1,0 +1,21 @@
+$ErrorActionPreference='Stop'
+$r='__HB_root_home_slash_7ed55b71a2f211__/research/room-capture-index-20261231'
+$session='__HB_root_home_slash_7ed55b71a2f211__/state/room-captures/__HB_deployment_id_20545093ee7a51__'
+$candidate="$session/reconstruction/joint-old-new"
+$sourceJob="$candidate/native-dense-candidates/227d301092b90f13d29bf24595869523a1ab5172f695d96e58ed248bc46c3982"
+$job="$candidate/native-dense-candidates/d5718c40410046cc64b9232bba2e797c1c1f1af452ea48ea17cac0ff00770eee"
+$py='__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe'
+$env:OMP_NUM_THREADS='1';$env:OPENBLAS_NUM_THREADS='1';$env:MKL_NUM_THREADS='1'
+while($true){
+ $st=Get-Content "$job/status.json" | ConvertFrom-Json
+ if($st.phase -eq 'calibrated-depth-ready'){break}
+ if($st.phase -ne 'queued-awaiting-native-resource-profile'){throw "Job not queued: $($st.phase)"}
+ $reply=& $py -B -u "$r/newest_mvs_candidate.py" --candidate $candidate --source-job $sourceJob --session $session --colmap '__HB_root_home_slash_7ed55b71a2f211__/state/reconstruction/colmap/version-4.2.1/bin/colmap.exe' --transform '__HB_root_home_slash_7ed55b71a2f211__/state/calibration/reference-display-transform.json' --run
+ if($LASTEXITCODE -ne 0){throw 'native candidate wrapper failed'}
+ $reply; $result=($reply | Select-Object -Last 1) | ConvertFrom-Json
+ if($result.phase -eq 'calibrated-depth-ready'){break}
+ if($result.phase -in @('defer_ram','defer_vram','defer_gpu_lease','unmeasured')){Start-Sleep -Seconds 15;continue}
+ throw "Native candidate stopped: $($result.phase)"
+}
+'Latest-only native calibrated candidate complete'
+

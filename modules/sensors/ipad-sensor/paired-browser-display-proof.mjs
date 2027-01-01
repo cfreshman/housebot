@@ -1,0 +1,21 @@
+const id=x=>typeof x==='string'&&/^browser-[a-f0-9]{24}$/.test(x),uuid=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x),size=x=>Number.isSafeInteger(x)&&x>=2&&x<=4096;
+const deny=()=>{throw Object.assign(Error('Paired display source unavailable'),{authorityDenied:true})};
+// Existing authenticated paired sensor lane supplies viewerId. Browser command
+// carries current track settings; local durable sampled receipt independently
+// proves enrolled source ownership and exact currently active capture epoch.
+export function createPairedBrowserDisplayProof({lookupOwnedSource,configured,ownerRequest,clock=Date.now,monotonic=()=>performance.now()}){
+ const rows=new Map(),pending=new Map(),stoppedEpochs=new Map();let closed=false;
+ const key=(viewerId,sourceId)=>JSON.stringify([viewerId,sourceId]);
+ async function owned(viewerId,m){if(closed||typeof viewerId!=='string'||!viewerId||!id(m.sourceId)||!uuid(m.sourceEpoch)||!await configured(m.sourceId))deny();const x=await lookupOwnedSource(viewerId,m.sourceId);if(x?.sourceId!==m.sourceId||x.kind!=='camera'||x.sourceEpoch!==m.sourceEpoch||!size(x.width)||!size(x.height)||!Number.isFinite(x.observedAt)||clock()-x.observedAt>5000||x.observedAt-clock()>500)deny();return x}
+ async function heartbeat(viewerId,m){const k=key(viewerId,m.sourceId);if(stoppedEpochs.get(k)===m.sourceEpoch)deny();if(pending.has(k)){await pending.get(k).catch(()=>{});return heartbeat(viewerId,m)}const task=(async()=>{const x=await owned(viewerId,m);if(!size(m.width)||!size(m.height)||!Number.isFinite(m.frameRate)||m.frameRate<=0||m.frameRate>120)deny();const scale=Math.min(1,1280/Math.max(m.width,m.height));if(Math.abs(Math.round(m.width*scale)-x.width)>2||Math.abs(Math.round(m.height*scale)-x.height)>2)deny();const prev=rows.get(k),at=monotonic();if(prev&&prev.sourceEpoch===m.sourceEpoch&&prev.width===m.width&&prev.height===m.height&&prev.deadline>at+3000)return prev;
+ const r=await ownerRequest('owner-sensor-display-proof',{viewerId,sourceId:m.sourceId,sourceEpoch:m.sourceEpoch,sourceObservedAt:x.observedAt});let current;try{current=await owned(viewerId,m)}catch(e){await ownerRequest('owner-sensor-display-proof-stop',{viewerId,sourceId:m.sourceId,sourceEpoch:m.sourceEpoch}).catch(()=>{});throw e}if(current.sourceEpoch!==x.sourceEpoch||r?.allowed!==true||r.sourceId!==m.sourceId||r.sourceEpoch!==m.sourceEpoch||!Number.isFinite(r.validForMs)||r.validForMs<=0||r.validForMs>5000||at+r.validForMs<=monotonic())deny();const proof={viewerId,sourceId:m.sourceId,sourceEpoch:m.sourceEpoch,width:m.width,height:m.height,codec:'h264',ready:true,deadline:at+r.validForMs};if(closed||stoppedEpochs.get(k)===m.sourceEpoch){await ownerRequest('owner-sensor-display-proof-stop',{viewerId,sourceId:m.sourceId,sourceEpoch:m.sourceEpoch}).catch(()=>{});deny()}rows.set(k,proof);return proof})();pending.set(k,task);try{return await task}finally{if(pending.get(k)===task)pending.delete(k)}}
+ // The exact durable source binding was checked on the authenticated producer command.
+ // Reading SQLite on every 250ms IPC pulse duplicated that authority check and
+ // retired a still-valid receipt on transient DB access loss. Retain only the
+ // prior charged proof deadline; heartbeat revalidates ownership and epoch,
+ // and explicit stop/new epoch and independent cloud expiry remain terminal.
+ async function localSource(sourceId){for(const [k,r]of rows){if(r.deadline<=monotonic()){rows.delete(k);continue}if(r.sourceId===sourceId)return r}return null}
+ async function stop(viewerId,m){if(!id(m.sourceId)||!uuid(m.sourceEpoch)||typeof viewerId!=='string'||!viewerId)deny();const k=key(viewerId,m.sourceId),r=rows.get(k);if(r&&r.sourceEpoch!==m.sourceEpoch)return{closed:true};stoppedEpochs.set(k,m.sourceEpoch);if(r)rows.delete(k);await pending.get(k)?.catch(()=>{});try{await ownerRequest('owner-sensor-display-proof-stop',{viewerId,sourceId:m.sourceId,sourceEpoch:m.sourceEpoch})}catch{}return{closed:true}}
+ async function close(){closed=true;const all=[...rows.values()];rows.clear();await Promise.allSettled(all.map(r=>ownerRequest('owner-sensor-display-proof-stop',{viewerId:r.viewerId,sourceId:r.sourceId,sourceEpoch:r.sourceEpoch})))}
+ return{heartbeat,localSource,stop,close}
+}

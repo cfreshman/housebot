@@ -1,0 +1,28 @@
+"""Local on-request visual sense. Images travel only between authorized LAN machines and are not saved."""
+import base64,datetime as dt,hashlib,http.client,http.server,json,os,sqlite3,ssl,subprocess,threading,time
+from pathlib import Path
+ROOT=Path(r'__HB_root_home_windows_23622f586946a3__\state');PIN='__HB_installation_constant_bdd65f389bdef5__';KEY=(ROOT/'__HB_installation_label_df650b05e393c4__-vision.key').read_text().strip();FFMPEG=r'__HB_home_directory_8cf76a5b97a79d__\dev\ffmpeg\bin\ffmpeg.exe';lock=threading.Lock()
+
+def scene(source,question):
+ if source not in ('living','kitchen'):raise ValueError('unknown camera')
+ url=os.environ['HOUSEBOT_'+source.upper()+'_URL'];start=time.monotonic();capture=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-threads','1','-rtmp_live','live','-rtmp_buffer','0','-fflags','nobuffer','-flags','low_delay','-analyzeduration','500000','-probesize','100000','-i',url,'-an','-sn','-frames:v','1','-vf','scale=960:-2','-f','image2pipe','-vcodec','mjpeg','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+ if capture.returncode or not capture.stdout.startswith(b'\xff\xd8'):raise RuntimeError('no fresh camera frame')
+ stamp=dt.datetime.now(dt.timezone.utc).isoformat();capture_secs=time.monotonic()-start
+ with lock:
+  c=http.client.HTTPSConnection('__HB_host_ip_b439d213eeadea__',18772,context=ssl._create_unverified_context(),timeout=45);c.connect();assert hashlib.sha256(c.sock.getpeercert(binary_form=True)).hexdigest().upper()==PIN; body={'prompt':question+'\nDescribe only evidence visible in this image. Be concise; say if uncertain.','images':[base64.b64encode(capture.stdout).decode()],'max_tokens':170};c.request('POST','/v1/describe',body=json.dumps(body).encode(),headers={'Authorization':'Bearer '+KEY,'Content-Type':'application/json'});r=c.getresponse();v=json.loads(r.read());c.close()
+ if r.status!=200:raise RuntimeError('vision unavailable')
+ result={'source':source,'capturedAt':stamp,'question':question,'description':v['text'],'model':v['model'],'captureSeconds':round(capture_secs,3),'inferenceSeconds':v.get('elapsed_seconds'),'evidenceType':'model description of camera image, not guaranteed ground truth'}
+ with sqlite3.connect(ROOT/'observations.sqlite',timeout=10) as db:
+  db.execute('CREATE TABLE IF NOT EXISTS sensor_events(id INTEGER PRIMARY KEY,source TEXT NOT NULL,observed_at TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL)');row=db.execute('INSERT INTO sensor_events(source,observed_at,kind,payload) VALUES(?,?,?,?)',(source,stamp,'scene_description',json.dumps(result)));result['eventId']=row.lastrowid
+ return result
+class Handler(http.server.BaseHTTPRequestHandler):
+ def do_GET(self):self.reply(200,{'ready':True,'sources':['living','kitchen'],'transport':'local-only'})
+ def do_POST(self):
+  if self.path!='/inspect':self.reply(404,{'error':'not found'});return
+  try:
+   size=int(self.headers.get('Content-Length','0'));assert 0<size<4096; q=json.loads(self.rfile.read(size));result=scene(q['source'],str(q['question'])[:1000]);self.reply(200,result)
+  except Exception as e:self.reply(503,{'error':type(e).__name__})
+ def reply(self,status,obj):
+  b=json.dumps(obj).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+ def log_message(self,*args):pass
+if __name__=='__main__':http.server.ThreadingHTTPServer(('127.0.0.1',18941),Handler).serve_forever()

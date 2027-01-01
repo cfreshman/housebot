@@ -1,0 +1,49 @@
+import {readFile,stat} from 'node:fs/promises'
+import {join} from 'node:path'
+import {createHash} from 'node:crypto'
+const allowed=new Set(['kitchen','living'])
+const root=()=>process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state'
+const validTime=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))
+export async function readLensEpoch(source,dir=root()){
+ if(!allowed.has(source))return null
+ try{
+  const j=JSON.parse(await readFile(join(dir,'camera-lens-epoch-'+source+'.json'),'utf8'))
+  if(j.schema!==1||j.source!==source||!['string','number'].includes(typeof j.epoch)||!validTime(j.startedAt)||!['commanding','transitioning','settled'].includes(j.phase))return null
+  return {epoch:String(j.epoch),phase:j.phase,startedAt:j.startedAt,requestedMode:j.requestedMode??null,readbackMode:j.readbackMode??null,requestedName:typeof j.requestedName==='string'?j.requestedName:null,readbackName:typeof j.readbackName==='string'?j.readbackName:null,firstFreshFrameAt:validTime(j.firstFreshFrameAt)?j.firstFreshFrameAt:null,firstFreshFrameSha:typeof j.firstFreshFrameSha==='string'?j.firstFreshFrameSha:null,previousEpoch:typeof j.previousEpoch==='string'?j.previousEpoch:null,previousRequestedMode:j.previousRequestedMode??null,previousReportedMode:j.previousReportedMode??null,previousRequestedName:typeof j.previousRequestedName==='string'?j.previousRequestedName:null,previousRegistrationGeneration:validTime(j.previousRegistrationGeneration)?j.previousRegistrationGeneration:null,lastVerifiedOldFrameAt:validTime(j.lastVerifiedOldFrameAt)?j.lastVerifiedOldFrameAt:null,lastVerifiedOldFrameSha:typeof j.lastVerifiedOldFrameSha==='string'?j.lastVerifiedOldFrameSha:null}
+ }catch{return null}
+}
+export function lensFrameEligible(epoch,observedAt){
+ return !epoch||(epoch.phase==='settled'&&validTime(epoch.firstFreshFrameAt)&&typeof epoch.firstFreshFrameSha==='string'&&/^[a-f0-9]{64}$/i.test(epoch.firstFreshFrameSha)&&validTime(observedAt)&&Date.parse(observedAt)>=Date.parse(epoch.firstFreshFrameAt))
+}
+export async function commandingPoseEligible(source,epoch,observedAt,dir=root(),now=Date.now()){
+ if(epoch?.phase!=='commanding'||!validTime(observedAt)||!validTime(epoch.lastVerifiedOldFrameAt)||!validTime(epoch.previousRegistrationGeneration)||typeof epoch.lastVerifiedOldFrameSha!=='string'||!/^[a-f0-9]{64}$/i.test(epoch.lastVerifiedOldFrameSha))return false
+ const obs=Date.parse(observedAt),ceiling=Date.parse(epoch.lastVerifiedOldFrameAt),start=Date.parse(epoch.startedAt)
+ if(obs<start-500||obs>ceiling||now-obs>750||now-ceiling>750||obs>now+100||ceiling>now+100)return false
+ try{
+  const g=JSON.parse(await readFile(join(dir,'camera-registration-validity.json'),'utf8')),v=g.sources?.[source]
+  return v?.validForPoseGeometry===true&&v.poseGeometryPreviousEpoch===epoch.previousEpoch&&Date.parse(v.poseGeometryRegistrationGeneration)===Date.parse(epoch.previousRegistrationGeneration)&&v.poseGeometryObservedAt===observedAt&&v.poseGeometryVerifiedOldFrameSha===epoch.lastVerifiedOldFrameSha&&Date.parse(v.validForPoseGeometryThrough)===ceiling&&now-Date.parse(g.updatedAt)<=2000
+ }catch{return false}
+}
+export async function readFeedMeta(source,dir=root()){
+ if(!allowed.has(source))return null
+ try{
+  const f=join(dir,'feeds',source+'.json'),i=await stat(f);if(!i.isFile()||i.size>16384)return null
+  const j=JSON.parse(await readFile(f,'utf8'))
+  if(!validTime(j.observedAt)||!Number.isSafeInteger(j.width)||j.width<=0||!Number.isSafeInteger(j.height)||j.height<=0)return null
+  const lensEpoch=await readLensEpoch(source,dir),lensOldVerified=await commandingPoseEligible(source,lensEpoch,j.observedAt,dir),lensReady=lensFrameEligible(lensEpoch,j.observedAt)||lensOldVerified
+  const sha=typeof j.sha256==='string'&&/^[a-f0-9]{64}$/i.test(j.sha256)?j.sha256.toLowerCase():null
+  return {lensEpoch,lensReady,lensOldVerified,observedAt:j.observedAt,width:j.width,height:j.height,detections:lensReady?(Number.isSafeInteger(j.detections)?j.detections:Array.isArray(j.detections)?j.detections.length:null):null,transport:typeof j.transport==="string"?j.transport:null,frameSketch:typeof j.frameSketch==="string"&&/^[A-Za-z0-9+/=]{1728}$/.test(j.frameSketch)?j.frameSketch:null,poseLandmarks:lensReady&&Array.isArray(j.poseLandmarks)?j.poseLandmarks.slice(0,8).map(p=>Array.isArray(p)?p.slice(0,33).map(l=>Array.isArray(l)&&l.length===3&&l.every(Number.isFinite)?l:null):[]):[],sha256:sha,version:j.observedAt+(sha?':'+sha:'')}
+ }catch{return null}
+}
+export async function readHousebotFeed(source,dir=root()){
+ if(!allowed.has(source))return null
+ for(let i=0;i<2;i++)try{
+  const a=await readFeedMeta(source,dir);if(!a)return null
+  const f=join(dir,'feeds',source+'.jpg'),info=await stat(f);if(!info.isFile()||info.size>5*1024*1024)return null
+  const buffer=await readFile(f),b=await readFeedMeta(source,dir)
+  if(!b||a.version!==b.version||a.observedAt!==b.observedAt||buffer.length<4||buffer[0]!==255||buffer[1]!==216||buffer.at(-2)!==255||buffer.at(-1)!==217)continue
+  if(a.sha256&&createHash('sha256').update(buffer).digest('hex')!==a.sha256)continue
+  return {buffer,meta:a}
+ }catch{}
+ return null
+}

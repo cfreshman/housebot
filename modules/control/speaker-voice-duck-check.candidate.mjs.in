@@ -1,0 +1,13 @@
+import {readFileSync} from 'node:fs';import {randomUUID} from 'node:crypto';import {setTimeout as wait} from 'node:timers/promises';import {rainTimers} from './rain-timers.mjs';import {createDuckingLease,readDuckingLease} from '../messages/housebot-duck.mjs';
+// Owner-coordinated, one-shot ORIGINAL voice check. Never invoked by app/agent runtime.
+if(process.argv[2]!=='--execute-announced-voice-check')throw Error('not an announced test');
+const statusPath='__HB_root_platform_slash_79f01eb0b9ccb8__/work/dot-linked-speakers/status.json',leasePath='__HB_home_directory_9834370c863b42__/AppData/Local/OrbitLocal/jarvis-program-duck.json';
+function sample(){const s=JSON.parse(readFileSync(statusPath,'utf8'));return {at:s.at,route:s.sourceRoutes,devices:s.devices.map(d=>({id:d.id,ready:d.ready,voiceReady:d.actual?.voiceOriginReady,origin:d.actual?.originStreamRms,pre:d.actual?.preGainRms,post:d.actual?.postGainRms,ref:d.actual?.physicalReference?.lastReceivedAt}))}}
+const before=sample();if(!before.devices.find(d=>d.id==='rain-speaker'&&d.ready&&d.voiceReady)||before.route?.['["rain-speaker","native-local"]']?.mode!=='origin-only'||before.route?.['["rain-speaker","managed-voice"]']?.mode!=='group'||readDuckingLease(leasePath))throw Error('unexpected live voice/duck state');
+const id=randomUUID(),lease=createDuckingLease({path:leasePath});const samples=[];let last=0;const record=()=>{try{const s=sample();if(s.at!==last){last=s.at;samples.push(s)}}catch{}};const t=setInterval(record,100);record();
+let result=null;try{lease.update({phase:'speaking',active:true});await wait(1300);const accepted=await rainTimers({op:'speak',id,text:'Audio check.',voice:'M5',route:'housebot-voice'});console.log(JSON.stringify({type:'accepted',id,receipt:accepted.timer?.status,at:Date.now()}));const end=Date.now()+12000;
+ while(Date.now()<end){const r=await rainTimers({op:'list'});const timer=r.timers?.find(x=>x.id===id);if(timer&&!['pending','firing'].includes(timer.status)){result=timer;break}await wait(120)}
+ if(result?.status!=='fired')throw Error('voice delivery did not complete: '+(result?.status??'timeout'));
+ await wait(1000);
+}finally{lease.close();await wait(350);record();clearInterval(t);console.log(JSON.stringify({type:'result',id,result,leaseActive:readDuckingLease(leasePath),samples}));}
+

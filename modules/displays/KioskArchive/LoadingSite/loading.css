@@ -1,0 +1,35 @@
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;min-height:100%;background:#000;color:#eee;font:14px system-ui}
+main{position:relative;width:100%;min-height:100svh}
+#stage{position:absolute;inset:0 auto 0 0;width:60vw;height:100svh;overflow:hidden}
+#stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+#haze{position:absolute;pointer-events:none;inset:auto 0 0;height:38%;background:radial-gradient(ellipse 95% 44% at 23% 100%,rgba(111,132,137,.14),transparent 74%),radial-gradient(ellipse 64% 47% at 76% 108%,rgba(99,118,122,.10),transparent 78%);z-index:1}
+aside{position:absolute;right:5vw;bottom:7vh;width:35vw;text-align:right;z-index:2}
+#caption,#name{margin:0;font-family:Georgia,serif;font-weight:400;line-height:1.35;letter-spacing:.012em;color:#e5e5e5;text-shadow:0 1px 9px #000;overflow-wrap:break-word}
+#caption{font-size:clamp(20px,1.85vw,38px)}
+#name{position:absolute;right:5vw;top:7vh;width:35vw;text-align:right;font-size:clamp(20px,1.85vw,38px);z-index:2}
+#caption:empty,#object-name:empty{display:none}
+#wiki-qr{display:block;margin:.8em 0 0 auto;width:clamp(100px,6vw,144px);height:auto;image-rendering:pixelated;aspect-ratio:1;background:white}#wiki-qr[hidden]{display:none}
+@media(max-aspect-ratio:3/2){
+ main{min-height:100svh}
+ #stage{position:absolute;inset:0;width:100vw;height:100svh}
+ aside{display:none}
+ #name{left:6vw;right:6vw;top:auto;bottom:max(5vh,env(safe-area-inset-bottom));width:88vw;max-width:620px;margin:auto;text-align:center;font-size:clamp(15px,4vw,20px);line-height:1.35}
+}
+@media(max-width:700px) and (min-aspect-ratio:3/2){aside{right:4vw;width:36vw;bottom:5vh}#caption{font-size:clamp(16px,3vw,24px)}#name{right:4vw;width:36vw;font-size:clamp(15px,3vw,20px)}}
+
+#loading-status{position:absolute;left:1rem;right:1rem;bottom:2rem;z-index:3;text-align:center;font:14px system-ui;color:#aaa;margin:0;pointer-events:none}
+#loading-status[hidden]{display:none}
+
+/* Atmospheric Kiosk smoke. Static procedural textures drift on the compositor. */
+#kiosk-smoke{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+#kiosk-smoke .kiosk-smoke-layer{position:absolute;inset:auto;display:block;pointer-events:none;will-change:transform,opacity;transform-origin:center center;max-width:none}
+#kiosk-smoke .smoke-far{width:155vw;height:55svh;left:-30vw;bottom:-13svh;opacity:.52;animation:kiosk-smoke-far 51s ease-in-out infinite alternate}
+#kiosk-smoke .smoke-near{width:145vw;height:42svh;left:-22vw;bottom:-8svh;opacity:.4;animation:kiosk-smoke-near 37s ease-in-out infinite alternate}
+@keyframes kiosk-smoke-far{0%{transform:translate3d(-5vw,1.5svh,0) scale(1);opacity:.45}50%{transform:translate3d(3vw,-2svh,0) scale(1.08);opacity:.55}100%{transform:translate3d(12vw,1svh,0) scale(1.12);opacity:.48}}
+@keyframes kiosk-smoke-near{0%{transform:translate3d(10vw,0,0) scale(1.02);opacity:.35}50%{transform:translate3d(1vw,-3svh,0) scale(1.1);opacity:.44}100%{transform:translate3d(-11vw,2svh,0) scale(1.03);opacity:.35}}
+#stage{z-index:1}
+#haze{z-index:2}
+#name,aside,#loading-status{z-index:3}
+
+@media(max-aspect-ratio:3/2){#wiki-qr{display:none!important}#kiosk-smoke .smoke-far{animation:kiosk-smoke-far 17s linear -4s infinite alternate}#kiosk-smoke .smoke-near{animation:kiosk-smoke-near 12s linear -3s infinite alternate}}

@@ -1,0 +1,62 @@
+import {mkdir,writeFile} from 'node:fs/promises'
+import {join} from 'node:path'
+import {createHash} from 'node:crypto'
+const UA='TurtleHares-Kiosk/1.0 (https://__HB_installation_label_320793edafb2aa__)'
+const commons='https://commons.wikimedia.org/w/api.php', ov='https://api.openverse.org/v1/images/'
+const opts={headers:{'User-Agent':UA,'Accept':'application/json'},redirect:'error',signal:AbortSignal.timeout(18000)}
+const decode=s=>String(s??'').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim()
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const publicLicense=s=>/^(?:CC BY(?:-SA)?(?: |$)|CC0|Public domain|PDM)/i.test(s)
+const secure=s=>{const x=new URL(s);if(x.protocol!=='https:'||x.username||x.password)throw Error('Unusable source URL');return x}
+async function json(url,fetcher=fetch){const r=await fetcher(url,opts);if(!r.ok)throw Error('Image service HTTP '+r.status);const v=await r.json();if(v.error)throw Error(v.error.code||'Image search unavailable');return v}
+function wikiRecord(p){const i=p.imageinfo?.[0],m=i?.extmetadata;if(!i||!m||!/^image\/(?:jpeg|png|webp|gif)$/.test(i.mime)||!i.thumburl&&!i.url)return null
+ const license=decode(m.LicenseShortName?.value);if(!publicLicense(license))return null
+ return {provider:'commons',id:p.title,title:p.title.replace(/^File:/,''),creator:decode(m.Artist?.value)||'Unknown',license,licenseUrl:m.LicenseUrl?.value||null,sourceUrl:i.descriptionurl,imageUrl:i.thumburl||i.url,width:i.thumbwidth||i.width,height:i.thumbheight||i.height}
+}
+function openverseRecord(r){const license=String(r.license||'').toLowerCase();if(!['cc0','pdm','by','by-sa'].includes(license)||!r.url||!r.foreign_landing_url||!r.license_url)return null
+ return {provider:'openverse',id:r.id,title:r.title,creator:r.creator||'Unknown',license:'CC '+license.toUpperCase()+' '+(r.license_version||''),licenseUrl:r.license_url,sourceUrl:r.foreign_landing_url,imageUrl:r.url,width:r.width,height:r.height}
+}
+const params={action:'query',prop:'imageinfo',iiprop:'url|mime|size|extmetadata',iiurlwidth:'1600',format:'json',formatversion:'2'}
+export async function imageSearch({query,limit=8},{fetcher=fetch}={}){
+ if(typeof query!=='string'||!query.trim()||!Number.isInteger(limit)||limit<1||limit>20)throw Error('Enter an image search query.')
+ let problem
+ try{const r=await json(commons+'?'+new URLSearchParams({...params,generator:'search',gsrsearch:query,gsrnamespace:'6',gsrlimit:String(limit)}),fetcher)
+ const results=(r.query?.pages||[]).sort((a,b)=>(a.index||0)-(b.index||0)).map(wikiRecord).filter(Boolean);if(results.length)return {provider:'commons',results}
+ }catch(e){problem=e.message}
+ const r=await json(ov+'?'+new URLSearchParams({q:query,page_size:String(limit),license:'cc0,pdm,by,by-sa'}),fetcher)
+ return {provider:'openverse',fallbackReason:problem||undefined,results:(r.results||[]).map(openverseRecord).filter(Boolean)}
+}
+export async function prepareImageSearch({provider,id},{fetcher=fetch,root='D:/turtle-hares/kiosk-image-search'}={}){
+ let image
+ if(provider==='commons'){
+ const r=await json(commons+'?'+new URLSearchParams({...params,titles:id}),fetcher);image=wikiRecord(r.query?.pages?.[0]||{});if(!image)throw Error('Source image or open license unavailable.')
+ }else if(provider==='openverse'){
+ if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Use the exact Openverse result ID.')
+ image=openverseRecord(await json(ov+encodeURIComponent(id)+'/',fetcher));if(!image)throw Error('Open license unavailable.')
+ const source=secure(image.sourceUrl)
+ if(source.hostname==='commons.wikimedia.org'){
+ if(source.pathname.startsWith('/wiki/File:'))return prepareImageSearch({provider:'commons',id:decodeURIComponent(source.pathname.slice('/wiki/'.length))},{fetcher,root});
+ const pageId=source.searchParams.get('curid');
+ if(pageId&&/^\d+$/.test(pageId)){
+  const r=await json(commons+'?'+new URLSearchParams({...params,pageids:pageId}),fetcher);const page=r.query?.pages?.[0];
+  if(!wikiRecord(page||{}))throw Error('Commons file or open license unavailable.');
+  return prepareImageSearch({provider:'commons',id:page.title},{fetcher,root});
+ }
+ }
+ if(!['www.flickr.com','flickr.com'].includes(source.hostname))throw Error('This provider needs direct license verification; choose a Commons or Flickr result.')
+ const expected=secure(image.licenseUrl);const resp=await fetcher(source.href,{...opts,headers:{'User-Agent':UA,'Accept':'text/html'}});if(!resp.ok)throw Error('Original source unavailable.')
+ const html=await resp.text(),links=[...html.matchAll(/<a\b[^>]*\brel=["'][^"']*\blicense\b[^"']*["'][^>]*>/gi),...html.matchAll(/<a\b[^>]*href=["'][^"']*creativecommons\.org[^"']*["'][^>]*\brel=["'][^"']*\blicense\b[^"']*["'][^>]*>/gi)]
+ const exact=links.some(x=>{const match=x[0].match(/href=["']([^"']+)["']/i);try{const u=new URL(match?.[1]);return u.hostname===expected.hostname&&u.pathname.startsWith(expected.pathname)}catch{return false}})
+ if(!exact)throw Error('Original source did not verify the indexed license.')
+ }else throw Error('Choose the exact provider and ID from image_search.')
+ const u=secure(image.imageUrl)
+ if(provider==='commons'&&u.hostname!=='upload.wikimedia.org'||provider==='openverse'&&!['live.staticflickr.com','farm1.staticflickr.com','farm2.staticflickr.com','farm3.staticflickr.com','farm4.staticflickr.com','farm5.staticflickr.com','farm6.staticflickr.com','farm7.staticflickr.com','farm8.staticflickr.com','farm9.staticflickr.com','farm66.staticflickr.com'].includes(u.hostname))throw Error('Unexpected image delivery host.')
+ const response=await fetcher(u.href,{...opts,headers:{'User-Agent':UA,'Accept':'image/*'}});if(!response.ok)throw Error('Image download unavailable.')
+ const mime=response.headers.get('Content-Type')?.split(';')[0];if(!/^image\/(?:jpeg|png|webp|gif)$/.test(mime||''))throw Error('Source did not return a supported photo.')
+ const bytes=Buffer.from(await response.arrayBuffer());if(!bytes.length)throw Error('Empty image.')
+ const digest=createHash('sha256').update(bytes).digest('hex');await mkdir(root,{recursive:true})
+ const filePath=join(root,digest+'.html'),credit=esc(image.creator)+' · '+esc(image.license)
+ const html='<!doctype html><html><head><meta charset="utf-8"><style>html,body{width:100%;height:100%;margin:0;background:#080808;color:white;font:18px system-ui;overflow:hidden}img{width:100%;height:100%;object-fit:contain}footer{position:absolute;bottom:0;right:0;padding:12px 22px;background:#111d;color:#ddd}a{color:inherit}</style></head><body><img alt="'+esc(image.title)+'" src="data:'+mime+';base64,'+bytes.toString('base64')+'"><footer><a href="'+esc(image.sourceUrl)+'">'+credit+'</a></footer></body></html>'
+ await writeFile(filePath,html,{encoding:'utf8'});await writeFile(join(root,digest+'.json'),JSON.stringify({...image,sha256:digest,licenseVerified:true},null,2))
+ return {filePath,kind:'html',image:{...image,sha256:digest,licenseVerified:true},note:'Pass filePath and kind html to show_on_tv. Attribution is part of the display.'}
+}

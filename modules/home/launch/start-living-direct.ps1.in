@@ -1,0 +1,18 @@
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][switch]$ConfirmedLivingPairing)
+$ErrorActionPreference='Stop'; $py='__HB_root_home_windows_23622f586946a3__\.venv\Scripts\python.exe';$ff='__HB_home_directory_8cf76a5b97a79d__\dev\ffmpeg\bin\ffmpeg.exe'
+$cfgPath='__HB_root_home_windows_23622f586946a3__\state\gopro-cohn\living.json'
+if(!(Test-Path -LiteralPath $cfgPath)){throw 'Living COHN config missing; pair first'}
+& $py -c "import sys,ipaddress;sys.path.insert(0,r'__HB_root_home_windows_23622f586946a3__\src\housebot\perception');from direct_gopro import DirectGoPro;g=DirectGoPro(r'__HB_root_home_windows_23622f586946a3__\state\gopro-cohn\living.json');assert ipaddress.ip_address(g.ip).is_private;print('Living authenticated control reachable:',bool(g.get('/gopro/camera/state')))"
+if($LASTEXITCODE){throw 'Living authenticated status not reachable'}
+$active=Get-CimInstance Win32_Process|Where-Object {$_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match 'live_pose_world_rtmdet_video_pose_candidate\.py' -and $_.CommandLine -match '\-\-direct-living-config'}
+if($active){throw 'Living direct worker already running, do not create competing receiver'}
+if(Get-NetUDPEndpoint -LocalPort 8555 -ErrorAction SilentlyContinue){throw 'Living camera UDP port occupied'}
+$remux=Get-CimInstance Win32_Process|Where-Object {$_.Name -eq 'ffmpeg.exe' -and $_.CommandLine -match 'udp://127\.0\.0\.1:19555'}
+if($remux){throw 'Living local remux already running'}
+$av=@('-hide_banner','-loglevel','warning','-nostats','-nostdin','-fflags','nobuffer','-flags','low_delay','-analyzeduration','3000000','-probesize','3000000','-f','mpegts','-i','udp://127.0.0.1:19555?localaddr=127.0.0.1&sources=127.0.0.1&fifo_size=8192&overrun_nonfatal=1','-map','0:v:0','-an','-sn','-dn','-c:v','copy','-muxdelay','0','-muxpreload','0','-f','mpegts','udp://127.0.0.1:19655?pkt_size=1316')
+$r=Start-Process -FilePath $ff -ArgumentList $av -WindowStyle Hidden -PassThru -RedirectStandardOutput __HB_root_home_windows_23622f586946a3__\state\living-remux.stdout.log -RedirectStandardError __HB_root_home_windows_23622f586946a3__\state\living-remux.stderr.log
+$env:OMP_NUM_THREADS='1';$env:OPENBLAS_NUM_THREADS='1'
+$a=@('__HB_root_home_windows_23622f586946a3__\src\housebot\perception\live_pose_world_rtmdet_video_pose_candidate.py','--db','__HB_root_home_windows_23622f586946a3__\state\observations.sqlite','--model','D:\HousebotModels\mediapipe\pose_landmarker_full.task','--detector','D:\HousebotModels\mediapipe\efficientdet_lite0_int8.tflite','--ffmpeg',$ff,'--fps','8','--capture-width','1920','--capture-height','1080','--tiling-interval','2.4','--seconds','0','--source','living=HOUSEBOT_LIVING_URL','--direct-living-config',$cfgPath,'--direct-fanout')
+$p=Start-Process -FilePath $py -ArgumentList $a -WindowStyle Hidden -PassThru -RedirectStandardOutput __HB_root_home_windows_23622f586946a3__\state\perception-living-direct.stdout.log -RedirectStandardError __HB_root_home_windows_23622f586946a3__\state\perception-living-direct.stderr.log
+"Living video-only remux PID $($r.Id), living-only direct pose worker PID $($p.Id). Kitchen process untouched."

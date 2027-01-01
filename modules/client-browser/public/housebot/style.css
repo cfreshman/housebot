@@ -1,0 +1,263 @@
+@font-face{font-family:Noto;src:url(/noto-sans-mono.ttf) format('truetype');font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;font-family:Noto,ui-monospace,monospace;font-size:16px;line-height:1.42;color:#f3f3f3;background:#101010;--line:#383838;--dim:#a1a1a1;--pad:16px}
+*{box-sizing:border-box}[hidden]{display:none!important}html,body{margin:0;height:100%;overscroll-behavior:none}body{overflow:hidden}h1,h2,p{margin:0}button,select{font:inherit;color:inherit}button{border:1px solid var(--line);background:#1b1b1b;cursor:pointer;min-height:44px;padding:8px 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:6px;letter-spacing:-.035em;touch-action:manipulation}button:disabled{opacity:.5}button:focus-visible,select:focus-visible{outline:2px solid #ddd;outline-offset:2px}.icon{padding:0;width:44px;border:0;background:transparent}svg{width:21px;height:21px;fill:currentColor;flex-shrink:0}.primary{background:#e7e7e7;color:#111;border:0;width:100%}#shell{margin:auto;width:100%;max-width:760px;height:100dvh;display:flex;flex-direction:column;background:#101010}header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(12px + env(safe-area-inset-top)) var(--pad) 12px;border-bottom:1px solid var(--line);flex:none}header strong{font-size:21px;font-weight:700;letter-spacing:-.055em}header small{color:var(--dim);font-size:12px}#views{display:flex;flex-direction:column;flex:1;min-height:0}#page{flex:1;min-height:0;overflow:auto;padding:14px var(--pad) 20px;overscroll-behavior:contain}.heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin-bottom:7px}h1{font-size:23px;line-height:1.2;letter-spacing:-.06em;font-weight:680}h2{font-size:15px;letter-spacing:-.035em;font-weight:620;margin:0 0 8px}#notice{font-size:12px;color:var(--dim);margin-bottom:10px;min-height:16px}.controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.controls button:not(.icon){min-height:39px;font-size:13px}.panel{padding:13px 0 16px;border-bottom:1px solid var(--line);min-width:0}.panel:last-child{border-bottom:0}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #2c2c2c;font-size:14px}.row:last-child{border-bottom:0}.muted,small{font-size:12px;color:var(--dim)}.metric{font-size:23px;font-weight:650;letter-spacing:-.05em}.room-summary{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--dim);padding:9px 0}.room-summary strong{color:#eee}.room-map{padding-top:0}.room-map canvas{display:block;width:100%;height:auto;max-height:430px;object-fit:contain;background:#141414;border:1px solid var(--line)}.room-map .controls{margin:12px 0 7px}.camera{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#090909;border:1px solid var(--line);margin:10px 0}.camera[hidden]{display:none}.panel>button{margin-right:7px;margin-top:8px}.panel>.muted{margin-top:5px}.chart{display:flex;gap:4px;align-items:flex-end;height:130px;margin-top:12px}.bin{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:5px}.bar{width:75%;background:#bfbfbf;min-height:2px}.unknown{background:repeating-linear-gradient(45deg,#555,#555 3px,#222 3px,#222 6px)}.label{font-size:9px;color:var(--dim);white-space:nowrap}select{background:#1b1b1b;border:1px solid var(--line);padding:7px;max-width:100%;border-radius:5px}nav{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);flex:none;padding:5px 4px max(7px,env(safe-area-inset-bottom));gap:4px;background:#101010}nav button{min-width:0;border:0;background:transparent;border-radius:5px;flex-direction:column;gap:3px;min-height:51px;font-size:12px;color:var(--dim);padding:3px}nav button[aria-current=page]{color:#fff;background:#282828}nav svg{width:23px;height:23px}.settings-row{display:flex;width:100%;justify-content:flex-start;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 0;min-height:52px;text-align:left}.settings-row svg:last-child{margin-left:auto}.splat-room{height:clamp(260px,48vw,560px);position:relative;background:#090909;touch-action:none;overflow:hidden}.splat-room[hidden]{display:none}#gate{max-width:430px;padding:var(--pad);margin:auto}#gate p{font-size:14px;color:var(--dim);margin:15px 0 25px}#gate h1{font-size:24px}.optClock{font-family:Noto,ui-monospace,monospace!important}
+
+.splat-room .room-live-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}.splat-room canvas{width:100%;height:100%;max-height:none;border:0;object-fit:fill}
+
+#gate #retry{margin-top:10px;width:100%}#pairReader video{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#050505;margin:8px 0}#pairReader button{width:100%}#pairStatus:empty{display:none}
+
+.housebot-app-icon{display:block;border-radius:16px;margin:0 0 18px;image-rendering:pixelated}#installHousebot p{border:1px solid var(--line);border-radius:6px;padding:12px;margin:12px 0}#shell[data-current-view=ipad]{max-width:none}#shell[data-current-view=ipad] nav,#shell[data-current-view=ipad] .heading{display:none}.ipad-home{min-height:100%;display:flex;flex-direction:column;gap:18px;justify-content:center;max-width:1024px;margin:auto}.ipad-title{text-align:center}.ipad-clock{font-size:clamp(48px,12vw,140px);line-height:1;letter-spacing:-.09em;font-weight:650}.ipad-title .muted{font-size:17px;margin-top:10px}.ipad-links{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.ipad-links button{min-height:64px;font-size:16px}.ipad-home .panel{border:1px solid var(--line);border-radius:8px;padding:15px}.ipad-home .panel .row{gap:15px}.ipad-home>button{align-self:center}.ipad-home .camera{max-height:240px}.ipad-home .panel>.muted{margin-bottom:10px}@media(min-width:760px){.ipad-links{grid-template-columns:repeat(4,1fr)}.ipad-home{padding:24px}}
+
+.workspace-pane{min-width:0}nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+
+/* Standalone iOS PWA: use the fixed layout viewport, not a separate dvh box.
+   Only the header/nav consume their respective safe insets, never additive. */
+:root{--hb-safe-top:env(safe-area-inset-top,0px);--hb-safe-bottom:env(safe-area-inset-bottom,0px);--hb-safe-left:env(safe-area-inset-left,0px);--hb-safe-right:env(safe-area-inset-right,0px)}
+#shell{position:fixed;inset:0 var(--hb-safe-right) 0 var(--hb-safe-left);width:auto;height:auto;max-height:none;margin-inline:auto}
+#shell>header{padding-top:max(12px,var(--hb-safe-top))}
+#views>nav{padding-bottom:max(7px,var(--hb-safe-bottom))}
+#shell[data-current-view=ipad] #page{padding-bottom:max(20px,var(--hb-safe-bottom))}
+/* The installed iPhone app can retain an undersized layout viewport after
+   WebKit's UI changes. Keep the shell at the measured visible/fullscreen bounds. */
+#shell{top:var(--hb-viewport-top,0px);bottom:var(--hb-viewport-bottom,0px);height:var(--hb-viewport-height,auto)}
+:root{--hb-safe-top:max(0px,calc(env(safe-area-inset-top,0px) - var(--hb-viewport-top,0px)));--hb-safe-bottom:max(0px,calc(min(env(safe-area-inset-bottom,0px),env(safe-area-max-inset-bottom,env(safe-area-inset-bottom,0px))) - var(--hb-viewport-bottom-overlap,0px)))}
+/* Full-width iPhone standalone mode has no browser toolbar; do not reserve
+   a stale toolbar-sized safe area. Native safe-area-max wins when available. */
+:root[data-hb-standalone-phone=true]{--hb-safe-bottom:max(0px,calc(env(safe-area-inset-bottom,0px) - var(--hb-viewport-bottom-overlap,0px)))}
+
+/* Never extend beyond WebKit's rendered visual viewport. Flat, compact tabs
+   retain the minimum touch target, without a filled active tile. */
+#views>nav{padding-top:4px;gap:2px}
+#views>nav button{min-height:44px;gap:2px;padding:2px 1px;font-size:11px;background:transparent;border-radius:0}
+#views>nav button[aria-current=page]{color:#fff;background:transparent}
+#views>nav svg{width:21px;height:21px}
+/* Owner and Guest share a flat black, border-separated mobile visual language.
+   Keep the existing viewport, safe-area and persistent-pane semantics intact. */
+:root{background:#000;color:#eee;--line:#292929;--dim:#929292;--pad:12px;--accent:#67a5ff}
+html,body,#shell,nav{background:#000}
+#shell>header{padding-top:max(9px,var(--hb-safe-top));padding-bottom:8px;min-height:44px;border-color:var(--line)}
+header strong{font-size:20px;letter-spacing:-.055em;line-height:1.1}
+header small{font-size:11px}
+#page{padding:7px var(--pad) 12px}
+.heading{min-height:38px;margin:0;gap:5px}
+#title{font-size:21px}
+#notice{margin:0 0 5px;min-height:13px;font-size:11px}
+button{background:transparent;border:1px solid var(--line);border-radius:0;min-height:44px;padding:7px 10px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;border-color:#67a5ff;background-color:#171717}
+button.primary{background:#eee;color:#000;border:0}
+input,select,textarea{font-family:inherit;font-size:16px!important;line-height:1.35;color:inherit;background:#080808;border:1px solid #383838;border-radius:0;padding:8px;max-width:100%;min-width:0;box-sizing:border-box}
+input:not([type=checkbox]):not([type=radio]),select,textarea{min-height:44px}
+input[type=checkbox],input[type=radio]{accent-color:#67a5ff;padding:0;width:20px;height:20px;flex:none}
+nav{background:#000}
+#views>nav button{min-height:52px;color:#999;background:transparent;font-size:10px;gap:3px}
+#views>nav button[aria-current=page]{color:#fff;background:transparent}
+#views>nav button[aria-current=page] svg{color:var(--accent)}
+#views>nav svg{width:22px;height:22px}
+.panel{border-color:var(--line);padding:12px 0}
+.panel h2{font-size:13px;letter-spacing:0;color:#ddd}
+.row,.settings-row{min-height:44px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.room-map canvas,.splat-room,.camera{background:#000}
+.room-map canvas{border:0}
+#shell[data-current-view=room] #content{display:flex;flex:1;min-height:0}
+#shell[data-current-view=room] #page{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#pane-room{flex:1;min-height:0;display:flex}
+#pane-room[hidden]{display:none}
+.room-map{width:100%;display:flex;flex-direction:column;min-height:0}
+#roomPlot,.room-map .splat-room{flex:1;min-height:0;height:auto;max-height:none}
+#roomPlot canvas,.room-map .splat-room canvas{height:100%;width:100%;max-height:none;object-fit:contain}
+#roomPlot[hidden],.room-map .splat-room[hidden]{display:none}
+.room-summary{order:-2;font-size:11px;padding:4px 0;gap:7px}
+.room-map .controls{order:-1;justify-content:flex-end;margin:0;gap:5px}
+.room-map .controls button{min-height:40px;padding:4px 8px}
+.room-map p.muted{font-size:10px;margin:2px 0}
+#pane-cameras .panel{padding:10px 0}
+#pane-cameras .camera{margin:8px 0;background:#000}
+#pane-settings .settings-row{justify-content:space-between}
+#pane-settings .settings-row svg:last-child{margin-left:0}
+#pane-settings .owner-settings-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;border-bottom:1px solid var(--line)}
+#pane-settings .owner-settings-tools button{justify-content:flex-start;gap:7px;padding:0}
+#pane-settings .owner-settings-tools button svg:last-child{margin-left:0}
+.guest-owner-panel{padding:10px 0}
+.guest-owner-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+.guest-owner-head h2{margin:0}
+.guest-owner-head button{font-size:12px}
+.guest-owner-form{display:grid;gap:8px;padding:8px 0 12px}
+.guest-owner-form[hidden]{display:none}
+.guest-owner-form .guest-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#bbb;min-width:0}
+.guest-owner-form input:not([type=checkbox]),.guest-owner-form select{width:100%}
+.guest-owner-timing{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.guest-owner-permanent{display:flex;gap:8px;align-items:center;min-height:44px;font-size:13px}
+.guest-owner-form details{font-size:12px;color:var(--dim)}
+.guest-owner-form summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+.guest-owner-form ul{margin:6px 0;padding-left:18px}
+.guest-owner-receipt:not(:empty){display:grid;gap:6px;margin:8px 0;padding:10px 0;border-bottom:1px solid var(--line)}
+.guest-owner-receipt input{width:100%}
+.guest-owner-list{display:grid}
+.guest-owner-row{border-bottom:1px solid var(--line);padding:10px 0;display:grid;gap:4px;min-width:0}
+.guest-owner-row:last-child{border-bottom:none}
+.guest-owner-row-title{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px}
+.guest-owner-row-title strong{overflow-wrap:anywhere}
+.guest-owner-row-title small{font-size:11px}
+.guest-owner-actions{display:flex;gap:6px;flex-wrap:wrap}
+.guest-owner-actions button{font-size:12px;min-height:44px}
+.guest-owner-actions button[data-revoke]{color:#f17878}
+.guest-name-editor{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;align-items:center}
+.guest-name-editor input{width:100%}
+.guest-owner-status:empty,.guest-owner-receipt:empty{display:none}
+@media(orientation:landscape) and (max-height:540px){#shell>header{padding-top:max(4px,var(--hb-safe-top));padding-bottom:4px}#views>nav button{min-height:44px;flex-direction:row;gap:5px}#page{padding:4px var(--pad) 8px}}
+
+/* Shared Housebot / Guest design system. Existing map and viewport measurements are preserved. */
+:root{font:14px/1.35 Noto,ui-monospace,SFMono-Regular,monospace;color:#f5f5f5;background:#000;--line:#262626;--dim:#929292;--accent:#67a5ff;--pad:14px;--header:51px}
+#shell{max-width:1000px}
+#shell>header{min-height:var(--header);padding-top:max(8px,var(--hb-safe-top));padding-bottom:8px}
+header strong{font-size:19px;font-weight:720;letter-spacing:-.07em}
+.header-side{display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
+#state{display:inline-flex;gap:5px;align-items:center;font-size:10px}
+#state:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dim)}
+#state[data-status=online]:before{background:#68c489}
+#ownerSettings{display:none;border:0;margin:-5px -7px -5px 0}
+#shell:has(#views:not([hidden])) #ownerSettings{display:flex}
+#ownerSettings[aria-current=page]{color:var(--accent)}
+#page{padding:8px var(--pad) 20px}
+.heading{min-height:43px;gap:6px;margin:0}
+#title{font-size:23px;font-weight:630;letter-spacing:-.06em}
+#notice{font-size:11px;min-height:0;margin:0 0 7px}#notice:empty{display:none}
+h2,.panel h2{font-size:12px;line-height:1.35;font-weight:620;color:#ddd;letter-spacing:0;margin:0 0 6px}
+button{font:inherit;padding:8px 14px;min-height:44px;border:0;background:transparent;cursor:pointer;gap:6px;letter-spacing:0;border-radius:999px}
+button:not(.icon):not(.settings-row):not([data-view]){background:#262626}
+button.primary,button.primary:not(.icon){color:#000;background:#eee;border:0}
+button.primary.compact{width:auto;white-space:nowrap;font-size:12px}
+button:focus{outline:none}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #aaa;outline-offset:2px;border-color:var(--line)}
+button:disabled{opacity:.4}
+button.icon{background:transparent;padding:0}
+svg{width:22px;height:22px}
+#views>nav{display:flex;justify-content:center;gap:4px;padding:3px 7px max(4px,var(--hb-safe-bottom));border-top:1px solid var(--line)}
+#views>nav button{flex:1 1 0;max-width:145px;min-width:0;min-height:56px;line-height:1.3;font-size:10px;padding:5px 1px;white-space:nowrap;gap:3px;background:transparent;border-radius:0}
+#views>nav button[aria-current=page]{color:#fff;background:#1a1a1a;border-radius:7px}
+#views>nav button[aria-current=page] svg{color:var(--accent)}
+.panel{border-color:var(--line);padding:14px 0}
+.row,.settings-row{min-height:44px;padding:8px 0;font-size:13px;gap:10px}
+.muted,small{font-size:11px;color:var(--dim);line-height:1.4}
+.controls{gap:6px}
+.panel>button{font-size:12px;margin-right:6px;margin-top:7px}
+#pane-cameras{display:grid;gap:0;grid-template-columns:1fr}
+#pane-cameras .panel{padding:12px 0}
+#pane-cameras .camera{margin:8px 0;border:1px solid #222}
+#pane-settings .owner-settings-tools{display:block;border:0;padding:14px 0}
+#pane-settings .owner-settings-tools button{border-radius:0;display:flex;justify-content:flex-start;padding:6px 0;gap:10px}
+#pane-settings .owner-settings-tools button svg:last-child{margin:0}
+#pane-settings .owner-settings-tools button:last-child{border-bottom:0}
+.guest-owner-panel{padding:9px 0 14px}
+.guest-owner-head{min-height:49px}
+.guest-owner-head h2{font-size:14px}
+.guest-owner-head .guest-owner-actions{flex-wrap:nowrap;align-items:center}
+.guest-owner-head .quiet{background:transparent!important;color:#aaa;padding-inline:6px}
+.guest-owner-row{padding:14px 0;gap:5px}
+.guest-owner-row-title{font-size:14px;line-height:1.4;align-items:baseline}
+.guest-owner-row-title strong{font-weight:630}
+.guest-owner-row-title small{color:#929292}
+.guest-owner-subtitle{font-size:11px;color:#929292;overflow-wrap:anywhere}
+.guest-owner-row details{font-size:11px;color:#aaa}
+.guest-owner-row summary{cursor:pointer;min-height:28px;padding:5px 0}
+.guest-owner-row details ul{padding-left:18px;margin:6px 0}
+.guest-owner-actions{gap:5px}
+.guest-owner-actions button{min-height:44px;font-size:12px;padding:8px 12px}
+.guest-owner-actions button[data-revoke]{color:#f17878;background:transparent!important}
+.guest-recording,.guest-owner-permanent{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:12px;border-bottom:1px solid var(--line)}
+/* Standard native checkbox remains focusable and semantically a checkbox. */
+#pane-settings input[type=checkbox]{appearance:none;width:36px;height:22px;min-height:0;flex:none;border-radius:999px;background:#303030;border:1px solid #555;padding:0;position:relative;margin:0;cursor:pointer}
+#pane-settings input[type=checkbox]:before{content:"";position:absolute;left:3px;top:3px;height:14px;width:14px;background:#aaa;border-radius:50%;transition:transform .12s}
+#pane-settings input[type=checkbox]:checked{background:#67a5ff;border-color:#67a5ff}
+#pane-settings input[type=checkbox]:checked:before{transform:translateX(14px);background:#000}
+#pane-settings input[type=checkbox]:disabled{opacity:.4}
+#pane-settings input:not([type=checkbox]),#pane-settings select,textarea{font-size:16px!important;background:#080808;border:1px solid var(--line);border-radius:6px}
+.guest-owner-form{gap:10px;padding:10px 0 14px}
+.guest-owner-form .guest-field{font-size:12px;gap:5px}
+.guest-owner-form .guest-owner-actions{display:grid;grid-template-columns:1fr auto}
+.guest-owner-form .guest-owner-actions .primary{width:100%}
+#pane-settings label.row{min-height:48px;line-height:1.35}
+#pane-settings .panel>button{min-width:96px}
+.settings-row:focus-visible{outline-offset:-2px}
+@media(min-width:620px){:root{--pad:18px}#pane-cameras{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}}
+@media(orientation:landscape) and (max-height:540px){#shell>header{min-height:40px;padding-top:max(2px,var(--hb-safe-top));padding-bottom:2px}#views>nav button{min-height:44px;flex-direction:row;gap:5px}}
+@media(hover:none) and (pointer:coarse){button{-webkit-tap-highlight-color:transparent}button:focus:not(:focus-visible){outline:none}}
+
+#shell button.primary:not(.icon):not([data-view]){background:#eee;color:#000}
+
+/* The measured room inherits its surrounding app background; other media unchanged. */
+.room-map .splat-room,.room-map .splat-room canvas{background:transparent}
+
+/* Owner daily-use surfaces share the Guest camera and measured-room language.
+   The diagnostics remain mounted behind Settings, not in daily navigation. */
+#views>nav{gap:10px;padding-inline:var(--pad)}
+#views>nav button{flex:1 1 0;max-width:200px;font-size:11px}
+#shell[data-current-view=room] #page{display:block;overflow:auto;min-height:0;padding-bottom:12px}
+#shell[data-current-view=room] #content,#pane-room{display:block;min-height:0}
+#pane-room[hidden]{display:none!important}
+.owner-room-layout{display:grid;gap:16px;min-width:0;align-content:start;padding-bottom:8px}
+.owner-room-map,.owner-room-cameras{min-width:0;overflow:hidden}
+.owner-section-head{display:flex;align-items:center;gap:8px;min-height:37px;border-top:1px solid var(--line);padding:2px 0}
+.owner-section-head h2{font-size:12px;margin:0;flex:1;font-weight:620}
+.owner-section-head small{color:#a0a0a0;font-size:10px;white-space:nowrap}
+.owner-map-actions{display:flex;gap:4px}
+.owner-map-actions button,.owner-inline-action{min-height:36px;padding:5px 10px!important;font-size:11px;border-radius:999px;background:#1b1b1b!important}
+.owner-room-canvas{position:relative;width:100%;height:clamp(270px,47dvh,430px);overflow:hidden;background:#090909;border:1px solid #222;touch-action:none}
+.owner-room-canvas[hidden]{display:none!important}
+.owner-room-canvas canvas{display:block;width:100%;height:100%;object-fit:contain;max-height:none;border:0;background:#090909}
+.owner-room-canvas .room-live-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.owner-camera-gallery{min-width:0;display:grid;gap:8px}
+.owner-camera-strip{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x proximity;scrollbar-width:thin;padding:0 0 4px;min-width:0}
+.owner-camera-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px;align-content:start}
+.owner-camera-tile{display:block!important;text-align:left!important;background:transparent!important;border-radius:0!important;padding:0!important;border:0!important;min-height:0!important;min-width:0;white-space:normal}
+.owner-camera-strip .owner-camera-tile{flex:0 0 calc((100% - 10px)/2);max-width:240px;scroll-snap-align:start}
+.owner-camera-grid .owner-camera-tile{width:100%}
+.owner-camera-media{position:relative;width:100%;aspect-ratio:16/9;background:#080808;overflow:hidden;border:1px solid #242424;display:grid;place-items:center}
+.owner-camera-media video,.owner-camera-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.owner-camera-media [hidden]{display:none!important}
+.owner-camera-placeholder{display:grid;justify-items:center;gap:6px;color:#8d8d8d;font-size:10px;text-align:center;padding:8px;z-index:1}
+.owner-camera-placeholder svg{width:23px;height:23px}
+.owner-camera-caption{display:flex;align-items:center;gap:5px;min-height:39px;padding:0 2px;color:#eee}
+.owner-camera-caption strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:620}
+.owner-camera-caption svg{width:16px;height:16px;color:#999}
+.owner-camera-status{font-size:10px;white-space:nowrap;color:#999;display:flex;align-items:center;gap:4px}
+.owner-camera-status:before{content:"";width:5px;height:5px;border-radius:50%;background:#666;flex:none}
+.owner-camera-status[data-state=live]:before{background:#68c489}
+.owner-camera-status[data-state=preview]:before{background:#67a5ff}
+.owner-camera-empty{padding:18px 0;color:#aaa;font-size:12px;text-align:center}
+.owner-camera-dialog{width:min(95vw,780px);max-width:none;padding:0;border:1px solid #333;background:#000;color:#eee}
+.owner-camera-dialog::backdrop{background:#000d}
+.owner-camera-dialog-head{display:flex;align-items:center;justify-content:space-between;padding-inline:14px;min-height:46px;border-bottom:1px solid var(--line)}
+.owner-camera-detail{padding:8px 10px}.owner-camera-dialog>small{display:block;padding:0 12px 12px}.owner-camera-detail .owner-camera-media{max-height:70dvh}
+#pane-cameras .owner-camera-gallery{padding-top:8px}
+@media(min-width:760px){.owner-room-layout{grid-template-columns:minmax(0,1.5fr) minmax(240px,1fr);align-items:start;gap:20px}.owner-room-canvas{height:clamp(340px,60dvh,540px)}.owner-room-cameras .owner-camera-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.owner-room-cameras .owner-camera-tile{max-width:none}.owner-camera-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}}
+@media(max-width:340px){.owner-camera-caption{gap:3px}.owner-camera-caption strong{font-size:11px}.owner-camera-status{font-size:9px}.owner-camera-caption svg{display:none}.owner-room-canvas{height:clamp(230px,42dvh,350px)}}
+
+/* On a phone the dedicated Cameras view prioritizes readable footage: full-width tiles, while the Room strip remains compact. */
+@media(max-width:619px){.owner-camera-grid{grid-template-columns:minmax(0,1fr);gap:12px}.owner-camera-grid .owner-camera-caption{min-height:34px}.owner-camera-grid .owner-camera-caption strong{font-size:13px}}
+
+/* Daily views: no duplicate map heading or debug-only refresh/sync. */
+.owner-room-map{position:relative}
+.owner-map-overlay-head{position:absolute;right:7px;top:7px;z-index:4;display:flex;align-items:center;gap:5px;max-width:calc(100% - 14px);pointer-events:none}
+.owner-map-overlay-head button{pointer-events:auto;min-height:32px;padding:4px 9px!important;font-size:10px;background:#191919e8!important;color:#ddd}
+.owner-map-state{font-size:10px;background:#101010d0;padding:3px 5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bbb}.owner-map-state:empty{display:none}
+@media(min-width:360px) and (max-width:619px){.owner-camera-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}.owner-camera-grid .owner-camera-caption strong{font-size:12px}}
+
+.guest-owner-panel .guest-owner-head button.primary,.guest-owner-panel .guest-owner-form button.primary{color:#eee;background:#242424}
+
+/* Only owner shell layout around the identical shared Room/Cameras host. History/Settings unchanged. */
+#shell:is([data-current-view=room],[data-current-view=cameras]){max-width:1140px;background:#000}
+#shell:is([data-current-view=room],[data-current-view=cameras]) #page{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:0 14px}
+#shell:is([data-current-view=room],[data-current-view=cameras]) #page>.heading,#shell:is([data-current-view=room],[data-current-view=cameras]) #notice{display:none!important}
+#shell:is([data-current-view=room],[data-current-view=cameras]) #content,#shell:is([data-current-view=room],[data-current-view=cameras]) #pane-room,#shell:is([data-current-view=room],[data-current-view=cameras]) #pane-cameras{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+#shell:is([data-current-view=room],[data-current-view=cameras]) #views>nav{display:flex;justify-content:center;gap:8px;border-top:1px solid #262626;background:#000;padding:3px 14px max(4px,var(--hb-safe-bottom))}
+#shell:is([data-current-view=room],[data-current-view=cameras]) #views>nav button{display:flex;flex:1 1 0;max-width:145px;min-width:0;align-items:center;justify-content:center;flex-direction:column;gap:3px;color:#9a9a9a;font-size:10px;line-height:1.3;padding:5px 3px;min-height:56px;background:transparent}
+#shell:is([data-current-view=room],[data-current-view=cameras]) #views>nav button[aria-current=page]{color:#fff;background:transparent}
+#shell:is([data-current-view=room],[data-current-view=cameras]) #views>nav button[aria-current=page] svg{color:#67a5ff}
+@media(min-width:620px){#shell:is([data-current-view=room],[data-current-view=cameras]) #page{padding:0 18px}}
+@media(orientation:landscape) and (max-height:540px){#shell:is([data-current-view=room],[data-current-view=cameras]) #page{padding:0 10px}}
+
+/* Native safe-area measurements, applied exactly once. */
+:root{--hb-native-safe-top:env(safe-area-inset-top,0px);--hb-safe-bottom:max(0px,calc(env(safe-area-inset-bottom,0px) - var(--hb-viewport-bottom-overlap,0px)))}
+:root[data-hb-standalone-phone=true] #shell #views>nav{padding-bottom:calc(4px + var(--hb-safe-bottom))}
+:root[data-hb-standalone-phone=true] #shell:is([data-current-view=room],[data-current-view=cameras]) #views>nav{padding-bottom:calc(4px + var(--hb-safe-bottom))}

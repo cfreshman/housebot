@@ -1,0 +1,87 @@
+"""Low-priority local-only segmentation of existing exact ephemeral camera frames."""
+import argparse,base64,datetime as dt,hashlib,http.client,json,math,ssl,threading,time
+from pathlib import Path
+from instance_temporal import VideoInstances
+import uuid
+ROOT=Path(r'__HB_root_home_windows_23622f586946a3__\state')
+PIN='__HB_installation_constant_bdd65f389bdef5__'
+HOST='__HB_host_ip_b439d213eeadea__';PORT=18772
+KEY=(ROOT/'__HB_installation_label_df650b05e393c4__-vision.key').read_text().strip()
+OUT=ROOT/'segmentation';OUT.mkdir(exist_ok=True)
+SESSION=uuid.uuid4().hex
+def now_iso():return dt.datetime.now(dt.timezone.utc).isoformat()
+def fresh(src):
+ for _ in range(4):
+  try:
+   m=json.loads((ROOT/'feeds'/(src+'.json')).read_text());stamp=m['observedAt'];age=(dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(stamp.replace('Z','+00:00'))).total_seconds()
+   if not -1<=age<=1.2:return None
+   b=(ROOT/'feeds'/(src+'.jpg')).read_bytes()
+   if len(b)<=1_500_000 and b.startswith(b'\xff\xd8') and hashlib.sha256(b).hexdigest()==m.get('sha256') and isinstance(m.get('frameSketch'),str):
+    return m,b
+  except (OSError,ValueError,KeyError):pass
+  time.sleep(.02)
+ return None
+def finite(v):return isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v)
+def points(poly):return isinstance(poly,list) and len(poly)>=3 and all(isinstance(p,list) and len(p)==2 and all(finite(x) and 0<=x<=1 for x in p) for p in poly)
+def segment(src,meta,raw):
+ version=meta['observedAt']+':'+meta['sha256']
+ body={'source':src,'frameTimestamp':meta['observedAt'],'frameVersion':version,'image':base64.b64encode(raw).decode(),'minConfidence':.5,'excludePerson':True}
+ start=time.monotonic();c=http.client.HTTPSConnection(HOST,PORT,context=ssl._create_unverified_context(),timeout=4)
+ try:
+  c.connect()
+  if hashlib.sha256(c.sock.getpeercert(binary_form=True)).hexdigest().upper()!=PIN:raise RuntimeError('TLS pin mismatch')
+  c.request('POST','/v1/segment',body=json.dumps(body,separators=(',',':')).encode(),headers={'Authorization':'Bearer '+KEY,'Content-Type':'application/json'})
+  r=c.getresponse()
+  if r.status!=200:raise RuntimeError('segmentation HTTP '+str(r.status))
+  data=json.loads(r.read(2_000_000))
+ finally:c.close()
+ if data.get('source')!=src or data.get('frameTimestamp')!=meta['observedAt'] or data.get('frameVersion')!=version or data.get('frameSha256','').lower()!=meta['sha256'].lower() or data.get('frameWidth')!=meta['width'] or data.get('frameHeight')!=meta['height']:
+  raise RuntimeError('mismatched response frame')
+ out=[]
+ for d in data.get('instances',[]):
+  label=d.get('label');conf=d.get('confidence');bbox=d.get('bboxNormalized')
+  if not isinstance(label,str) or not finite(conf) or conf<.5 or label.casefold()=='person' or d.get('classId')==0:continue
+  if not isinstance(bbox,list) or len(bbox)!=4 or not all(finite(v) and 0<=v<=1 for v in bbox):continue
+  polys=[p for p in d.get('contoursNormalized',[]) if points(p)]
+  if not polys:continue
+  out.append({k:d.get(k) for k in ('id','label','classId','confidence','bboxNormalized','maskPixels')}|{'contoursNormalized':polys})
+ return {'source':src,'frameTimestamp':meta['observedAt'],'frameVersion':version,'frameSha256':meta['sha256'],'frameWidth':meta['width'],'frameHeight':meta['height'],'sourceFrameWidth':1920,'sourceFrameHeight':1080,'input':'exact ephemeral annotated JPEG, downsampled from native 1080p decoded frame','frameSketch':meta['frameSketch'],'receivedAt':now_iso(),'model':data.get('model'),'modelSha256':data.get('modelSha256'),'backend':data.get('backend'),'elapsedMs':data.get('elapsedMs'),'roundtripMs':round((time.monotonic()-start)*1000,1),'instances':out}
+def publish(src,result):
+ p=OUT/(src+'.json');tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps(result,separators=(',',':')));tmp.replace(p)
+def camera_stable(src):
+ try:
+  m=json.loads((ROOT/'calibration'/(src+'-motion-state.json')).read_text());r=json.loads((ROOT/'calibration'/(src+'-registration.json')).read_text())
+  age=(dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(m['observedAt'].replace('Z','+00:00'))).total_seconds()
+  return bool(-1<=age<=2.5 and m.get('status')=='stable' and not m.get('needsRelocalization') and m.get('registrationGeneration')==r.get('registeredAt')),r.get('registeredAt'),bool(m.get('needsRelocalization') or m.get('status')=='moved')
+ except (OSError,ValueError,KeyError):return False,None,True
+def run(src,once=False):
+ tracker=VideoInstances(src);last=None;last_log=0;counts={'frames':0,'observed':0,'propagated':0,'staticHeld':0,'positiveSuppressions':0,'temporalMs':0.0,'roundtripMs':0.0,'created':0,'associated':0,'resets':0}
+ while True:
+  began=time.monotonic()
+  try:
+   sample=fresh(src)
+   if sample:
+    m,raw=sample;version=m['observedAt']+':'+m['sha256']
+    if version!=last:
+     result=segment(src,m,raw);last=version
+     stable,generation,hard_reset=camera_stable(src);stamp=dt.datetime.fromisoformat(m['observedAt'].replace('Z','+00:00')).timestamp()
+     instances,temporal=tracker.step(result['instances'],raw,stamp,stable,generation,hard_reset)
+     for x in instances:
+      x['instanceTrackId']=src+':'+SESSION+':'+str(x['trackId'])
+      x['observedDetectionAt']=dt.datetime.fromtimestamp(x['observedDetectionAt'],dt.timezone.utc).isoformat()
+     result.update(instances=instances,temporal=temporal,trackingSession=SESSION,cameraStable=stable,registrationGeneration=generation)
+     counts['frames']+=1;counts['created']+=temporal['created'];counts['associated']+=temporal['associated'];counts['resets']+=bool(temporal['reset']);counts['observed']+=temporal['modelObserved'];counts['propagated']+=temporal['propagated'];counts['staticHeld']+=temporal['staticHeld'];counts['positiveSuppressions']+=len(temporal['suppressed']);counts['temporalMs']+=temporal['temporalMs'];counts['roundtripMs']+=result['roundtripMs']
+     # Only current result, never image/history; expired data is ignored downstream.
+     publish(src,result)
+     if once or time.monotonic()-last_log>15:
+      print(json.dumps({'source':src,'frameTimestamp':result['frameTimestamp'],'frameSize':[result['frameWidth'],result['frameHeight']],'roundtripMs':result['roundtripMs'],'inferenceMs':result['elapsedMs'],'metrics':{**counts,'meanTemporalMs':round(counts['temporalMs']/max(1,counts['frames']),2),'meanRoundtripMs':round(counts['roundtripMs']/max(1,counts['frames']),2)},'cameraStable':stable,'instances':[{'label':i['label'],'trackId':i['trackId'],'provenance':i['provenance'],'knownStatic':i.get('knownStatic',False),'confidence':round(i['confidence'],3),'polygons':len(i['contoursNormalized']),'maskPixels':i['maskPixels']} for i in result['instances']]}),flush=True);last_log=time.monotonic()
+   elif once:print(src,'no fresh frame',flush=True)
+  except Exception as e:
+   if once or time.monotonic()-last_log>15:print(src,'segment error',type(e).__name__,str(e),flush=True);last_log=time.monotonic()
+  if once:return
+  time.sleep(max(.05,.5-(time.monotonic()-began)))
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('--once',action='store_true');a=p.parse_args()
+ ts=[threading.Thread(target=run,args=(s,a.once)) for s in ('kitchen','living')]
+ for t in ts:t.start()
+ for t in ts:t.join()

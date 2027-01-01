@@ -1,0 +1,100 @@
+"""Dirty region proposals using stable registration and robust local photometric residual.
+Replay existing scans only. An image change is a proposal, never new object evidence.
+"""
+import cv2,numpy as np,time,json,collections
+from pathlib import Path
+cv2.setNumThreads(1)
+W,H=160,90
+ROOT=Path('__HB_root_home_slash_7ed55b71a2f211__/state/avatar-scans/scan-20261227-2100')
+REF=Path('__HB_root_home_slash_7ed55b71a2f211__/research/video-mask-test/nonperson-mask-receipts')
+def gray(image):
+    if image.ndim==3:image=cv2.cvtColor(image,cv2.COLOR_BGR2GRAY)
+    return cv2.GaussianBlur(cv2.resize(image,(W,H),interpolation=cv2.INTER_AREA),(3,3),.6).astype(np.float32)
+def area(b):return max(0,b[2]-b[0])*max(0,b[3]-b[1])
+def overlap(a,b):return area([max(a[0],b[0]),max(a[1],b[1]),min(a[2],b[2]),min(a[3],b[3])])
+def union(a,b):return [min(a[0],b[0]),min(a[1],b[1]),max(a[2],b[2]),max(a[3],b[3])]
+def iou(a,b):return overlap(a,b)/max(1e-6,area(a)+area(b)-overlap(a,b))
+def pad(b,p=.025):return [float(max(0,b[0]-p)),float(max(0,b[1]-p)),float(min(1,b[2]+p)),float(min(1,b[3]+p))]
+def fit_gain(a,b):
+    # robust sampling and iterative trimmed fit; moving foreground cannot dominate stable background.
+    x=a[2::4,2::4].ravel();y=b[2::4,2::4].ravel();good=np.ones(len(x),bool)
+    g,h=1.,float(np.median(y-x))
+    for _ in range(3):
+        if good.sum()<len(x)*.45:break
+        xx=x[good];yy=y[good];xm=xx.mean();ym=yy.mean();g=float(np.clip(np.sum((xx-xm)*(yy-ym))/max(1.,np.sum((xx-xm)**2)),.55,1.8));h=float(np.clip(np.median(yy-g*xx),-90,90));r=np.abs(y-g*x-h);good=r<max(5,float(np.percentile(r,70)))
+    return g,h
+
+def displacement(a,b):
+    vals=[]
+    for y in (0,45):
+        for x in (0,80):
+            p=a[y:y+45,x:x+80];q=b[y:y+45,x:x+80]
+            if p.std()<7 or q.std()<7:continue
+            (dx,dy),r=cv2.phaseCorrelate(p.copy(),q.copy())
+            if r>.22:vals.append((dx,dy))
+    if len(vals)<3:return False
+    d=np.asarray(vals);m=np.median(d,axis=0);consistent=np.linalg.norm(d-m,axis=1)<1.1
+    return bool(consistent.sum()>=3 and np.linalg.norm(m)>1.7)
+
+def dirty(a,b,objects=(),stable=True,same_generation=True):
+    if not stable or not same_generation:return 'registration-unverified',[],{}
+    g,offset=fit_gain(a,b);res=np.abs(b-np.clip(g*a+offset,0,255));med=float(np.median(res));noise=float(np.median(np.abs(res-med)));threshold=max(22.,med+5*noise)
+    m=(res>threshold).astype(np.uint8);frac=float(m.mean())
+    if frac>.02 and displacement(a,b):return 'camera-motion',[],{'gain':g,'offset':offset,'dirtyFraction':frac}
+    m=cv2.morphologyEx(m,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8));num,_,st,_=cv2.connectedComponentsWithStats(m,8);boxes=[]
+    for x,y,w,h,n in st[1:]:
+        if n>=max(20,W*H*.0014):boxes.append(pad([x/W,y/H,(x+w)/W,(y+h)/H]))
+    # Include intersecting verified object extent; avoid cropped partial masks.
+    for bx in objects:
+        if any(overlap(bx,q)>.015*area(bx) for q in boxes):boxes.append(pad(bx))
+    # merge intersecting context boxes without multiple redundant inference calls
+    while True:
+        merged=False
+        for i in range(len(boxes)):
+            for j in range(i+1,len(boxes)):
+                if overlap(boxes[i],boxes[j])>0:
+                    boxes[i]=union(boxes[i],boxes.pop(j));merged=True;break
+            if merged:break
+        if not merged:break
+    boxes.sort(key=area,reverse=True)
+    if len(boxes)>2 or sum(map(area,boxes))>.58:return 'full-dirty',[[0,0,1,1]],{'gain':g,'offset':offset,'dirtyFraction':frac}
+    return ('local-dirty' if boxes else 'illumination/quiet'),boxes,{'gain':g,'offset':offset,'dirtyFraction':frac}
+
+def refs(source,i):
+    p=REF/f'{source}-{i:04d}.json'
+    if not p.exists():return []
+    d=json.loads(p.read_text())['detector'];return [(x['label'],x['bboxNormalized']) for x in d['instances'] if x['confidence']>=.5]
+def replay():
+    manifest=json.loads((ROOT/'candidate-manifest.json').read_text());reports={};plan=[]
+    for source in ('living','kitchen'):
+        people={int(x['frame'][6:10]):[v/(1920,1080,1920,1080)[i] for i,v in enumerate(x['box'])] for x in manifest if x['source']==source}
+        prior=None;prior_objs=[];prev_people=None;last_ref=None;dirty_since=[];out=collections.Counter();timings=[];area_sum=0.
+        for i in range(1,62):
+            p=ROOT/source/f'frame_{i:04d}.jpg';im=cv2.imread(str(p),cv2.IMREAD_GRAYSCALE);a=gray(im);r=refs(source,i)
+            if prior is not None:
+                t=time.perf_counter();reason,boxes,e=dirty(prior,a,[b for _,b in prior_objs]);timings.append((time.perf_counter()-t)*1000);out[reason]+=1;out['pairs']+=1;area_sum+=sum(map(area,boxes));dirty_since+=boxes
+                if boxes and reason=='local-dirty' and len(plan)<20:plan.append({'source':source,'frame':i,'boxes':boxes,'area':sum(map(area,boxes))})
+                if i in people and prev_people is not None:
+                    k,b=prev_people;q=people[i];motion=iou(b,q)<.70
+                    if motion:
+                        out['personMotionProxy']+=1;reg=union(b,q);out['personMotionCovered']+=any(overlap(reg,d)>0 for d in dirty_since)
+                if r and last_ref is not None:
+                    # Detector extent changes are proxy, not physical ground truth. Match same label by max IOU.
+                    for label,b in r:
+                        candidates=[bb for l,bb in last_ref if l==label]
+                        if not candidates or max(iou(b,bb) for bb in candidates)<.6:
+                            out['newOrChangedDetectionProxy']+=1;out['dirtyCoverage']+=any(overlap(b,d)>=.3*area(b) for d in dirty_since)
+            if i in people:prev_people=(i,people[i])
+            if r:prior_objs=r;last_ref=r;dirty_since=[]
+            prior=a
+        reports[source]=dict(out)|{'medianComputeMs':round(float(np.median(timings)),3),'p95ComputeMs':round(float(np.percentile(timings,95)),3),'meanDirtyAreaPerPair':round(area_sum/max(1,out['pairs']),4)}
+    print(json.dumps({'replay':reports,'plans':plan[:8]}))
+    # Explicit controlled photometric and global displacement variants from actual archived image.
+    base=gray(cv2.imread(str(ROOT/'living/frame_0001.jpg'),0));out=[]
+    for name,c in [('gain-offset',np.clip(1.27*base+15,0,255)),('dim',np.clip(.65*base-11,0,255)),('shift',cv2.warpAffine(base,np.float32([[1,0,5],[0,1,3]]),(W,H),borderMode=cv2.BORDER_REFLECT))]:out.append((name,dirty(base,c)[0],dirty(base,c)[2]))
+    print(json.dumps({'controlledActualImage':out},default=lambda x:x.item()));return reports,plan
+if __name__=='__main__':replay()
+
+
+
+

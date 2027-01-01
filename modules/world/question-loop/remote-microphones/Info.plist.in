@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>HousebotMic</string>
+<key>CFBundleIdentifier</key><string>dev.__HB_installation_label_d0b4bbc92bb102__.housebot.microphone</string>
+<key>CFBundleName</key><string>Housebot Microphone</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSMicrophoneUsageDescription</key><string>Provide the requested local Housebot room microphone sensor.</string>
+</dict></plist>

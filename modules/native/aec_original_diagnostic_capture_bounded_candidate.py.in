@@ -1,0 +1,161 @@
+"""Owner-announced original two-burst diagnostic capture. No new audio input.
+Uses existing physical reference rings; never retains Rain mixed playback or raw mics.
+Scheduled PCM is kept only in bounded RAM during exact lease; only proven original
+voice-only scheduled output can persist, never actual loopback or mixed program.
+"""
+import base64,hashlib,io,json,threading,time,uuid,wave
+from pathlib import Path
+import numpy as np
+from scipy import signal
+from aec_reference_block_clock_candidate import local_qpc_wall_anchor
+
+RATE=16000;TARGETS={'box-hdmi':'{0.0.0.00000000}.{__HB_deployment_id_d97ee35520fe60__}','__HB_installation_label_081a2c2dde42a4__-speaker':'AppleHDAEngineOutput:1F,3,0,1,1:0'}
+ACTUAL={'box-hdmi':['box-toshiba-hdmi:ch1','box-toshiba-hdmi:ch2'],'__HB_installation_label_081a2c2dde42a4__-speaker':['__HB_installation_label_081a2c2dde42a4__-speaker']}
+
+def match_pair(y,x,rate,gap_frames):
+    y=np.asarray(y,dtype=float);x=np.asarray(x,dtype=float)
+    if len(y)<2*len(x)+gap_frames or np.max(abs(y))<1e-8:return {'status':'insufficient-or-silent'}
+    x=x-x.mean();c=signal.correlate(y,x,mode='valid',method='fft')
+    # Prefix energy avoids FFT cancellation residue at exact digital silence.
+    # Relative floor rejects numerical artifacts independent of PCM units; clamp bounded coefficient.
+    cumulative=np.r_[0.,np.cumsum(y*y,dtype=np.float64)];p=np.maximum(0.,cumulative[len(x):]-cumulative[:-len(x)])
+    floor=max(1e-20,float(np.max(p))*1e-10);valid=p>floor
+    z=np.divide(c,np.sqrt(np.maximum(p*np.dot(x,x),1e-20)),out=np.zeros_like(c),where=valid);z=np.clip(z,-1.,1.)
+    expected=len(x)+gap_frames;tol=round(rate*.15)
+    # Two repeated exact original bursts; choose paired peaks rather than an unrelated loud event.
+    peaks,_=signal.find_peaks(abs(z),distance=max(1,rate//2));peaks=np.unique(np.r_[peaks,np.argmax(abs(z))]);best=None
+    for a in peaks:
+      lo=max(a+expected-tol,a+1);hi=min(len(z),a+expected+tol+1)
+      if lo>=hi:continue
+      b=lo+int(np.argmax(abs(z[lo:hi])));score=min(abs(z[a]),abs(z[b]))
+      if best is None or score>best[0]:best=(score,int(a),int(b))
+    if best is None:return {'status':'no-paired-match'}
+    v,a,b=best;g=lambda i:float(c[i]/np.dot(x,x));return {'status':'matched' if v>=.12 else 'weak','correlations':[round(float(z[a]),4),round(float(z[b]),4)],'minimumCorrelation':round(float(v),4),'firstSample':a,'secondSample':b,'gapErrorMs':round((b-a-expected)*1000/rate,3),'gainProjection':[round(g(a),6),round(g(b),6)]}
+
+def read_fixture(root,id,sha):
+    if str(uuid.UUID(id))!=id:raise ValueError('exact diagnostic ID required')
+    receipt=json.loads((root/(id+'.json')).read_text(encoding='utf-8-sig'));raw=(root/(id+'.wav')).read_bytes()
+    if receipt.get('wavSha256')!=sha or hashlib.sha256(raw).hexdigest()!=sha or receipt.get('kind')!='original-tts-test-fixture-two-burst':raise ValueError('prepared original hash mismatch')
+    with wave.open(io.BytesIO(raw))as w:
+      rate=w.getframerate();n=receipt['singleFrames'];gap=receipt['gapFrames'];pcm=np.frombuffer(w.readframes(w.getnframes()),dtype='<i2').astype(float)
+    assert np.array_equal(pcm[:n],pcm[n+gap:]) and not np.any(pcm[n:n+gap]);return receipt,pcm[:n],rate,gap
+
+class DiagnosticCapture:
+ def __init__(self,root,refs,group_status):
+    self.root=Path(root);self.refs=refs;self.group_status=Path(group_status);self.lease=self.root/'active-lease.json';self.lock=threading.Lock();self.state=None;self.done=set();self.health={};self.error=None;self.closed=threading.Event();self.t=threading.Thread(target=self._watch,daemon=True,name='original-diagnostic-capture');self.t.start()
+ def scheduled(self,m):
+    dev=m.get('deviceId');expected=TARGETS.get(dev)
+    if expected is None or m.get('outputUid','').casefold()!=expected.casefold() or m.get('type')!='scheduled-render-reference' or m.get('verified')is not False:return
+    with self.lock:
+      h=self.health.setdefault(dev,{'received':0,'lastReceivedAt':0});h['received']+=1;h['lastReceivedAt']=time.time()*1000;s=self.state
+      if s is None:return
+      sources=m.get('includedNonzeroSources');valid=isinstance(sources,list) and all(isinstance(x,dict)and x.get('sourceId')=='rain-speaker'and x.get('routeKey')=='managed-voice'and x.get('sourceClass')=='voice'for x in sources)
+      if not valid:s['rejected'][dev]+=1;return # never decode/store mixed/unknown program
+      if len(s['scheduled'][dev])>=1200:s['rejected'][dev]+=1;return
+      try:
+        pcm=base64.b64decode(m['pcm'],validate=True);v=np.frombuffer(pcm,dtype='<f4')
+        if len(v)!=960 or not np.all(np.isfinite(v)) or not sources and np.max(abs(v))>1e-7:raise ValueError('invalid silence/source provenance')
+        meta={k:m[k]for k in ('groupTargetTimeMs','nativeWriteHubMs','hubWallAnchorMs','hubClockAnchorMs','frameIndex','revision','epoch','sequence')};s['scheduled'][dev].append((meta,v.copy()))
+      except (ValueError,KeyError,TypeError):s['rejected'][dev]+=1
+ def observe_aec(self,at,info):
+    with self.lock:
+      if self.state is None or len(self.state['aec'])>=240:return
+      self.state['aec'].append({'at':at,'mode':info.get('mode'),'coverage':info.get('referenceCoverage'),'cancelled':info.get('cancelledSources'),'rawRms':info.get('nearRms'),'cleanRms':info.get('residualRms'),'trainedMs':info.get('trainedMs'),'sourceModes':{k:v.get('mode')for k,v in info.get('sources',{}).items()},'sourceTiming':{k:{f:v.get(f) for f in ('offset','leadSamples','referenceGeneration','referenceSamples','referenceEndQpcNs','referenceEndHubNs','referenceEndSampleIndex','referenceAnchorGeneration','referenceAgeMs','correlation','referenceLatestRms','referenceRms','referenceVerified','alignmentHeld')} for k,v in info.get('sources',{}).items()}})
+ def observe_shadow(self,at,raw,baseline,actual_ref,info):
+    with self.lock:
+      shadow=self.state.get('shadow') if self.state is not None else None
+    if shadow is not None:shadow.offer(at,raw,baseline,actual_ref,info)
+ def _status(self):
+    with self.lock:v={'at':time.time()*1000,'ready':self.error is None,'error':self.error,'scheduled':dict(self.health),'diagnosticActive':self.state is not None,'diagnosticId':self.state['id']if self.state else None}
+    # Scheduled PCM is request-scoped. Idle readiness comes from the exact
+    # authenticated per-device bridge, not perpetually sending audio packets.
+    try:
+       h=json.loads(self.group_status.read_text(encoding='utf-8-sig'));fresh=0<=time.time()*1000-h.get('at',0)<=5000
+       lease=h.get('scheduledReferenceLease',{});bridges=h.get('referenceBridgeStatus',{})
+       v['scheduledLeaseActive']=bool(fresh and lease.get('active') is True)
+       v['scheduledBridgeReady']={dev:bool(fresh and bridges.get(dev,{}).get('authenticated') and bridges.get(dev,{}).get('active')) for dev in TARGETS}
+    except (OSError,ValueError,TypeError):v.update(scheduledLeaseActive=False,scheduledBridgeReady={dev:False for dev in TARGETS})
+    p=self.root/'capture-status.json';t=p.with_suffix('.tmp');t.write_text(json.dumps(v),encoding='utf-8');t.replace(p)
+ def _watch(self):
+    interval=0
+    while not self.closed.is_set():
+      try:
+       lease=json.loads(self.lease.read_text(encoding='utf-8-sig')) if self.lease.exists()else {};now=time.time()*1000;finish=None
+       with self.lock:
+        if self.state and (not lease.get('active')or lease.get('diagnosticId')!=self.state['id']or now>self.state['expires']):finish=self.state;self.state=None;self.done.add(finish['id'])
+       if finish:self._finish(finish)
+       if lease.get('active')is True and lease.get('diagnosticId')not in self.done:
+        with self.lock:active=self.state is not None
+        if not active and 0<lease['expiresAt']-now<18000:
+         id=lease['diagnosticId'];receipt,x,rate,gap=read_fixture(self.root,id,lease['wavSha256']);s={'id':id,'sha':lease['wavSha256'],'expires':lease['expiresAt'],'fixture':receipt,'single':x,'rate':rate,'gap':gap,'scheduled':{k:[]for k in TARGETS},'rejected':{k:0 for k in TARGETS},'aec':[],'armedAt':now}
+         if lease.get('candidateShadow') is True:
+          try:
+           import importlib.util,sys
+           p=Path(r'__HB_root_platform_slash_79f01eb0b9ccb8__/Housebot/intercom/aec3-windows-research/actual-aec3-shadow.candidate.py')
+           spec=importlib.util.spec_from_file_location('housebot_generated_aec3_shadow',p)
+           mod=importlib.util.module_from_spec(spec);sys.modules[spec.name]=mod;spec.loader.exec_module(mod)
+           s['shadow']=mod.ActualAec3Shadow(self.refs,self.group_status,receipt,x,rate,gap)
+          except Exception as e:s['shadowError']=type(e).__name__
+         with self.lock:self.state=s
+       if interval%5==0:self._status()
+      except (OSError,ValueError,KeyError,RuntimeError,TypeError,AssertionError) as e:
+       self.error=type(e).__name__
+       try:self._status()
+       except OSError:pass
+      interval+=1;self.closed.wait(.2)
+ def _finish(self,s):
+    out={'schema':1,'diagnosticId':s['id'],'fixtureSha256':s['sha'],'armedAt':s['armedAt'],'finishedAt':time.time()*1000,'scheduled':{},'physical':{},'aecFrames':s['aec'],'note':'original test numeric only; no Rain mixed physical PCM or actual mic PCM retained here'};x48=signal.resample_poly(s['single'],48000,s['rate']);gap48=round(s['gap']*48000/s['rate']);x16=signal.resample_poly(s['single'],RATE,s['rate']);gap16=round(s['gap']*RATE/s['rate'])
+    for dev,rows in s['scheduled'].items():
+      d={'packets':len(rows),'rejected':s['rejected'][dev]};out['scheduled'][dev]=d
+      if not rows or s['rejected'][dev]:continue
+      rows.sort(key=lambda q:q[0]['groupTargetTimeMs']);runs=[]
+      for row in rows:
+       if not runs or abs(row[0]['groupTargetTimeMs']-runs[-1][-1][0]['groupTargetTimeMs']-10)>2 or row[0]['revision']!=runs[-1][-1][0]['revision']:runs.append([])
+       runs[-1].append(row)
+      run=max(runs,key=len);first=run[0][0];stereo=np.concatenate([v for _,v in run]).reshape(-1,2);y=stereo.mean(1);m=match_pair(y,x48,48000,gap48);base=first['hubWallAnchorMs']+first['groupTargetTimeMs']-first['hubClockAnchorMs'];d.update(m,contiguousPackets=len(run),expectedFirstUtcMs=base+m.get('firstSample',0)*1000/48000,expectedSecondUtcMs=base+m.get('secondSample',0)*1000/48000)
+      # Retain only actual scheduled voice-only samples with two exact original
+      # matched bursts and low-energy intervening gap. Never retain mixed/unknown.
+      if m.get('minimumCorrelation',0)>=.90 and abs(m.get('gapErrorMs',999))<30:
+       a=m['firstSample'];b=m['secondSample'];lo=a+len(x48);hi=b
+       if hi>lo and np.sqrt(np.mean(y[lo:hi]**2))<max(.00005,.05*np.sqrt(np.mean(y[a:a+len(x48)]**2))):
+        clip=np.ascontiguousarray(stereo[a:b+len(x48)],dtype='<f4').tobytes();name=s['id']+'.'+dev+'.scheduled.f32le';(self.root/name).write_bytes(clip);d.update(pcmRetained=True,pcmSha256=hashlib.sha256(clip).hexdigest(),pcmFile=name)
+    try:hub=json.loads(self.group_status.read_text(encoding='utf-8-sig'))
+    except (OSError,ValueError):hub={}
+    qpc=local_qpc_wall_anchor()
+    for dev,keys in ACTUAL.items():
+      for key in keys:
+       ref=self.refs.get(key)
+       if ref is None:continue
+       gen,start,end,y,stamp=ref.snapshot(12*RATE);meta=ref.metadata();m=match_pair(y,x16,RATE,gap16);base=None
+       if meta.get('referenceAnchorGeneration')==gen and isinstance(meta.get('referenceEndSampleIndex'),int):
+        if isinstance(meta.get('referenceEndQpcNs'),int):base=qpc.to_utc_ms(meta['referenceEndQpcNs'],'same-box-qpc')-(meta['referenceEndSampleIndex']-start)*1000/RATE
+        elif isinstance(meta.get('referenceEndHubNs'),int)and isinstance(hub.get('hubTimeMs'),(int,float)):base=hub['at']+meta['referenceEndHubNs']/1e6-hub['hubTimeMs']-(meta['referenceEndSampleIndex']-start)*1000/RATE
+       out['physical'][key]={**m,'generation':gen,'sampleCount':len(y),'actualFirstRefUtcMs':base+m.get('firstSample',0)*1000/RATE if base is not None else None,'actualSecondRefUtcMs':base+m.get('secondSample',0)*1000/RATE if base is not None else None,'clockAnchorAvailable':base is not None,'pcmRetained':False}
+    path=self.root/(s['id']+'.capture.json');path.write_text(json.dumps(out,allow_nan=False,separators=(',',':')),encoding='utf-8')
+    if s.get('shadow') is not None or s.get('shadowError'):
+      try:r=s['shadow'].finish() if s.get('shadow') is not None else {'state':'shadow-unavailable','error':s.get('shadowError')}
+      except Exception as e:r={'state':'shadow-error','error':type(e).__name__}
+      (self.root/(s['id']+'.shadow.json')).write_text(json.dumps(r,allow_nan=False,separators=(',',':')),encoding='utf-8')
+ def close(self):self.closed.set()
+
+class ScheduledOnlyReference:
+ def __init__(self,device_id,output_uid,token_file,sink):
+    import re
+    if not re.fullmatch('[a-z][a-z0-9-]{0,63}',device_id):raise ValueError('invalid device ID')
+    self.id=device_id;self.uid=output_uid;self.token=Path(token_file);self.sink=sink;self.closed=threading.Event();self.raw=None;self.t=threading.Thread(target=self._run,daemon=True,name='scheduled-only-'+device_id);self.t.start()
+ def _run(self):
+    while not self.closed.is_set():
+      try:
+       token=self.token.read_text().strip();assert len(token)==64
+       with open(r'\\.\pipe\housebot-physical-render-reference-v1-'+self.id,'r+b',buffering=0)as raw:
+        self.raw=raw;raw.write(token.encode()+b'\n');f=io.BufferedReader(raw,65536)
+        while not self.closed.is_set():
+         line=f.readline(65536)
+         if not line or not line.endswith(b'\n'):break
+         m=json.loads(line)
+         if m.get('deviceId')!=self.id or m.get('outputUid')!=self.uid:break
+         if m.get('type')=='scheduled-render-reference':self.sink(m)
+      except (OSError,ValueError,AssertionError):pass
+      finally:self.raw=None
+      self.closed.wait(1)
+ def close(self):self.closed.set()

@@ -1,0 +1,24 @@
+import {readFile,stat} from 'node:fs/promises';
+import {join} from 'node:path';
+const fresh=(v,now)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&now-Date.parse(v)>=-500&&now-Date.parse(v)<=2500;
+const integer=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+export function createSampledCameraSupport({state=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',now=Date.now}={}){
+ const json=async path=>{const s=await stat(path);if(!s.isFile()||s.size>32768)return null;return JSON.parse(await readFile(path,'utf8'))};
+ return async ({op,resource})=>{if(op!=='camera.live.read'||!/^browser-[a-f0-9]{24}$/.test(resource||''))return null;
+  try{const c=await json(join(state,'local-camera-sensors',resource+'.json')),cfg=await json(join(state,'browser-video-transport.json')),v=c?.sampledImage,at=now();
+   if(c?.schema!==1||c.id!==resource||c.kind!=='camera'||!['paired-browser-e2e','paired-browser-dual'].includes(c.transport)||c.worldGeometryEligible!==false||cfg?.enabled!==true||!integer(c.localPreviewPort,1024,65535)||c.localPreviewPort!==cfg.previewPort||!fresh(c.lastReceivedAt,at)||!fresh(v?.observedAt,at)||!v.epoch||v.epoch!==c.streamEpoch||!integer(v.sequence,0,Number.MAX_SAFE_INTEGER)||v.sequence!==c.lastSequence||!integer(v.width,1,4096)||!integer(v.height,1,4096)||!integer(v.bytes,4,1000000)||!/^[a-f0-9]{64}$/.test(v.sha256||'')||v.sha256!==c.lastFrameSha256||v.bytes!==c.lastFrameBytes)return null;
+   return {sampleTargetHz:Number.isFinite(c.sampleTargetHz)&&c.sampleTargetHz>0&&c.sampleTargetHz<=10?c.sampleTargetHz:1};
+  }catch{return null}
+ };
+}
+const sampledCamera=createSampledCameraSupport();
+export async function publishingSupport(j,{livekit,resolveSource,cameraOff,sampledSupport=sampledCamera}){
+ const base=await livekit?.support(j)??{type:'guest-livekit-video-support',resource:j.resource,op:j.op,available:false,layers:[]};
+ const off=cameraOff(j)===true;
+ const native=base.available===true&&base.layers.includes('full');
+ const legacy=!off&&!native?await resolveSource(j.resource):null;
+ const encoded=!!(legacy&&['h264','vp8','vp9','av1'].includes(legacy.codec));
+ const sampled=!off&&!native&&!encoded?await sampledSupport(j):null;
+ const publishing=!off&&(native||encoded||!!sampled);
+ return {...base,intentionallyOff:off,publishing,sampled:!!sampled,...(sampled?{sampleTargetHz:sampled.sampleTargetHz}:{})};
+}

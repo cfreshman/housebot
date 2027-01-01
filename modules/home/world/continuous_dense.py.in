@@ -1,0 +1,19 @@
+"""Rebuild dense room evidence when actual registered camera keyframes change."""
+import subprocess,time,json,sys
+from pathlib import Path
+root=Path(r'__HB_root_home_windows_23622f586946a3__');base=root/'state/calibration';state=base/'dense-generation.json';map_py=root/'.venv-map/Scripts/python.exe';geo_py=root/'.venv/Scripts/python.exe';scripts=root/'src/housebot/world'
+def generation():return tuple(json.loads((base/f'{s}-registration.json').read_text())['registeredAt'] for s in ('living','kitchen'))
+last=generation();state.write_text(json.dumps({'cameraGeneration':last,'status':'complete'}))
+while True:
+ try:
+  current=generation()
+  if current!=last:
+   time.sleep(3);current=generation();state.write_text(json.dumps({'cameraGeneration':current,'status':'reconstructing'}));print('new registered camera pose, starting dense update',flush=True)
+   a=subprocess.run([str(map_py),'-u',str(scripts/'run_mapanything.py')],capture_output=True,text=True,timeout=600)
+   if a.returncode:print('dense update failed',a.stderr[-1000:],flush=True);state.write_text(json.dumps({'cameraGeneration':current,'status':'failed'}));last=current;continue
+   b=subprocess.run([str(geo_py),str(scripts/'dense_room_display.py')],capture_output=True,text=True,timeout=120)
+   if b.returncode:print('display conversion failed',b.stderr[-1000:],flush=True);state.write_text(json.dumps({'cameraGeneration':current,'status':'failed'}))
+   else:print('updated dense room',b.stdout[-500:],flush=True);state.write_text(json.dumps({'cameraGeneration':current,'status':'complete'}))
+   last=current
+ except Exception as e:print(type(e).__name__,flush=True)
+ time.sleep(3)

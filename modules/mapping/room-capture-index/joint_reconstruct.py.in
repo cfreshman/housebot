@@ -1,0 +1,54 @@
+from pathlib import Path
+import sqlite3,shutil,json,subprocess,os,time
+H=Path(r'__HB_root_home_windows_23622f586946a3__')
+old=H/'state/calibration/gecko-scan/retry-cross'
+scan=H/'state/room-captures/__HB_deployment_id_20545093ee7a51__/reconstruction'
+scan2=H/'state/room-captures/__HB_deployment_id_7f9df7688edd1f__/reconstruction'
+root=scan/'joint-old-new';root.mkdir(exist_ok=False);images=root/'images';images.mkdir()
+exe=H/'state/reconstruction/colmap/version-4.2.1/bin/colmap.exe'
+vocab=H/'state/reconstruction/colmap/vocab_tree_faiss_flickr100K_words256K.bin'
+def dbcon(p):return sqlite3.connect(p.resolve().as_uri()+'?mode=ro',uri=True)
+def names(p):
+ with dbcon(p) as c:return dict(c.execute('select image_id,name from images'))
+def stage(name,args):
+ print(name,flush=True)
+ (root/'progress.json').write_text(json.dumps({'phase':name,'time':time.time()}))
+ with (root/(name+'.log')).open('w',encoding='utf-8') as log:
+  p=subprocess.Popen([str(exe),*map(str,args)],stdout=log,stderr=subprocess.STDOUT,cwd=exe.parent,creationflags=getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)|getattr(subprocess,'CREATE_NO_WINDOW',0))
+  rc=p.wait()
+ if rc:raise RuntimeError(f'{name}: {rc}')
+def copy_names(db,source):
+ for name in names(db).values():
+  src=source/name;dst=images/name;assert src.is_file() and not dst.exists(),name
+  dst.parent.mkdir(exist_ok=True,parents=True);os.link(src,dst)
+old_db=old/'database.db';new_db=scan/'sfm-vocab/database.db'
+copy_names(old_db,old.parent/'frames');copy_names(new_db,scan/'sfm/images')
+# Include the earlier short capture with separate camera intrinsics and distinct names.
+sel=json.loads((scan2/'selection.json').read_text())
+shortdir=images/'short-capture';shortdir.mkdir()
+short_names=[]
+for f in sel['keyframes']:
+ p=scan2/f['path'];assert p.is_file();q=shortdir/p.name;os.link(p,q);short_names.append('short-capture/'+p.name)
+(root/'short-frames.txt').write_text('\n'.join(short_names)+'\n')
+short_db=root/'short.db';stage('short-features',['feature_extractor','--database_path',short_db,'--image_path',images,'--image_list_path',root/'short-frames.txt','--ImageReader.single_camera','1','--ImageReader.camera_model','SIMPLE_RADIAL','--FeatureExtraction.use_gpu','0','--FeatureExtraction.max_image_size','2400','--SiftExtraction.max_num_features','8192','--FeatureExtraction.num_threads','2'])
+db1=root/'old-long.db';stage('merge-old-long',['database_merger','--database_path1',old_db,'--database_path2',new_db,'--merged_database_path',db1])
+db=root/'joint.db';stage('merge-short',['database_merger','--database_path1',db1,'--database_path2',short_db,'--merged_database_path',db])
+prior=names(old_db);merged=names(db)
+assert all(merged.get(i)==n for i,n in prior.items()),'old IDs were remapped, cannot reuse old model directly'
+assert len(merged)==len(prior)+len(names(new_db))+len(short_names)
+(root/'new-frames.txt').write_text('\n'.join(n for i,n in merged.items() if i not in prior)+'\n')
+stage('cross-session-retrieval',['vocab_tree_matcher','--database_path',db,'--VocabTreeMatching.vocab_tree_path',vocab,'--VocabTreeMatching.match_list_path',root/'new-frames.txt','--VocabTreeMatching.num_images','45','--VocabTreeMatching.num_threads','2','--FeatureMatching.use_gpu','1','--FeatureMatching.max_num_matches','4096','--FeatureMatching.guided_matching','1','--FeatureMatching.num_threads','2'])
+with dbcon(db) as c:
+ rows=c.execute('select pair_id,rows from two_view_geometries where rows>0').fetchall()
+ cross=sum((pair//2147483647 in prior)!=(pair%2147483647 in prior) for pair,_ in rows)
+ (root/'cross-evidence.json').write_text(json.dumps({'verifiedCrossSessionPairs':cross,'allVerifiedPairs':len(rows)}))
+print('verified cross session',cross,flush=True)
+# One shared optimization from actual corresponding image features, old model initialized, not independent piece placement.
+out=root/'sparse';out.mkdir()
+stage('joint-mapping',['mapper','--database_path',db,'--image_path',images,'--input_path',old/'sparse/0','--output_path',out,'--Mapper.num_threads','2','--Mapper.multiple_models','0','--Mapper.ba_refine_focal_length','1','--Mapper.ba_refine_extra_params','1','--Mapper.ba_use_gpu','0','--Mapper.fix_existing_frames','0'])
+for p in out.iterdir():
+ if not(p/'images.bin').is_file():continue
+ dest=root/'exports'/p.name;dest.mkdir(parents=True)
+ stage('export-'+p.name,['model_converter','--input_path',p,'--output_path',dest,'--output_type','TXT'])
+(root/'progress.json').write_text(json.dumps({'phase':'candidate-complete','time':time.time()}));print('candidate complete, production unchanged',flush=True)
+

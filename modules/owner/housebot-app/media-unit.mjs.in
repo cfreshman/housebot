@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict'
+import {Mp4Framer} from './camera-stream-provider.mjs'
+import {createRoomAssetProvider} from './room-asset-provider.mjs'
+import {writeFile,mkdir} from 'node:fs/promises'
+import {fileURLToPath} from 'node:url'
+const box=(type,payload)=>{const b=Buffer.alloc(8+payload.length);b.writeUInt32BE(b.length);b.write(type,4);payload.copy(b,8);return b}
+const avc=Buffer.from([1,100,0,40]),ftyp=box('ftyp',Buffer.from('isom')),moov=box('moov',box('avcC',avc)),moof=box('moof',Buffer.from('frame')),mdat=box('mdat',Buffer.from([0,1,2,3,255]))
+const stream=Buffer.concat([ftyp,moov,moof,mdat]),framer=new Mp4Framer(),out=[]
+for(let at=0;at<stream.length;at+=3)out.push(...framer.push(stream.subarray(at,at+3)))
+assert.equal(out.length,2);assert.equal(out[0].codec,'avc1.640028');assert.deepEqual(Buffer.concat(out.map(x=>x.bytes)),stream)
+const dir=fileURLToPath(new URL('./synthetic-room/',import.meta.url));await mkdir(dir,{recursive:true})
+const asset=dir+'fixture.ply',transform=dir+'transform.json',floor=dir+'floor.json',arch=dir+'arch.json'
+const bytes=Buffer.alloc(1400040,37);await writeFile(asset,bytes);for(const p of [transform,floor,arch])await writeFile(p,'{}')
+const a=createRoomAssetProvider({state:dir,source:asset,transform,floor,architecture:arch}),m=await a.manifest();const one=await a.chunk({offset:0,version:m.version}),two=await a.chunk({offset:m.chunkBytes,version:m.version})
+assert.deepEqual(Buffer.concat([one.bytes,two.bytes]),bytes)
+await assert.rejects(a.chunk({offset:1,version:m.version}));await assert.rejects(a.chunk({offset:0,version:'old'}))
+const {sealRpc,openRpc}=await import('./housebot-rpc.mjs');const {identity,channel}=await import('file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public/keys.mjs');const pc=await identity(),ph=await identity(),pk=await channel(pc,ph.pk,'pc','fixture'),hk=await channel(ph,pc.pk,'phone','fixture'),id=crypto.randomUUID();const sealed=await sealRpc(pk,id,'response',{ok:true,data:{offset:0,bytes:one.bytes}}),unsealed=await openRpc(hk,id,'response',sealed,'pc');assert.deepEqual(Buffer.from(unsealed.data.bytes),one.bytes);assert(sealed.length<one.bytes.length*1.35);console.log(JSON.stringify({pass:true,fragmentedMp4:true,codec:out[0].codec,exactBytes:true,roomChunks:2,roomVersionGuard:true,syntheticOnly:true}))

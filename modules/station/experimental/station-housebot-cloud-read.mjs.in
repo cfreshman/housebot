@@ -1,0 +1,62 @@
+import {readFile,stat,readdir} from 'node:fs/promises'
+import {fileURLToPath} from 'node:url'
+import {readSelectedCloudAgent} from './housebot-cloud-selection.mjs'
+const projectionPaths=Object.freeze({'gpt-6.2-sol':fileURLToPath(new URL('../../work/housebot-sol-station-events.json',import.meta.url)),'gpt-6.1-terra':fileURLToPath(new URL('../../work/housebot-terra-station-events.json',import.meta.url)),'gpt-6-luna':fileURLToPath(new URL('../../work/housebot-cloud-station-events.json',import.meta.url))})
+const labels=Object.freeze({'gpt-6.2-sol':'Housebot Sol','gpt-6.1-terra':'Housebot Terra','gpt-6-luna':'Housebot Luna'}),allowedKinds=new Set(['output','tool','status'])
+const wakeRoot='__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage/wake-outcomes';
+let cache={agent:null,at:0,value:null};
+async function latestWake(now){
+ const selected=await readSelectedCloudAgent();if(!selected)return null;const housebotAgent=selected.slice(3);
+ if(housebotAgent===cache.agent&&now-cache.at<2500)return cache.value;
+ let latest=null;try{
+  const entries=(await readdir(wakeRoot,{withFileTypes:true})).filter(e=>e.isFile()&&/^[a-f0-9-]{36}\.json$/.test(e.name));
+  const meta=[];
+  for(let i=0;i<entries.length;i+=48)await Promise.all(entries.slice(i,i+48).map(async e=>{const p=wakeRoot+'/'+e.name;try{const x=await stat(p);if(x.mtimeMs>now-1800000&&x.size<65536)meta.push({p,t:x.mtimeMs})}catch{}}));
+  for(const row of meta.sort((a,b)=>b.t-a.t)){
+   try{const x=JSON.parse(await readFile(row.p,'utf8'));if(x.agent===housebotAgent&&/^[a-f0-9-]{36}$/.test(x.run)&&Number.isFinite(Date.parse(x.updatedAt))){latest=x;break}}catch{}
+  }
+ }catch{}
+ cache={agent:housebotAgent,at:now,value:latest};return latest;
+}
+async function wakeActivity(meta,now,wake=latestWake){
+ const x=await wake(now);if(!x)return meta;
+ const at=Date.parse(x.updatedAt),events=[];
+ const add=(id,kind,text)=>events.push({id,at,kind,text:text.slice(0,240)});
+ const recorded=typeof x.modelId==='string'&&Object.hasOwn(labels,x.modelId)?x.modelId:typeof x.model==='string'&&Object.hasOwn(labels,x.model)?x.model:null;const label=recorded?labels[recorded]:'Housebot (model not recorded)';add('wake','status',label+' - '+(meta.active?'Exploring':'Last exploration'));
+ for(const [name,count] of Object.entries(x.completed||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('done-'+name,'tool',name+' — '+count+' complete');
+ for(const [name,count] of Object.entries(x.inFlight||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('busy-'+name,'tool',name+' — running');
+ for(const [name,count] of Object.entries(x.failed||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('fail-'+name,'tool',name+' — '+count+' failed');
+ for(const [name,count] of Object.entries(x.unavailable||{}))if(/^[a-z_]+$/.test(name)&&Number.isInteger(count))add('unavail-'+name,'tool',name+' — '+count+' unavailable');
+ add('receipt','status',(x.newNamedClaims||0)+' new claims · '+(x.pinReceipts||0)+' placements');
+ return {...meta,source:recorded||'housebot-profile',label,active:meta.active&&(!recorded||recorded===meta.configuredModel),run:x.run,events:events.slice(-40)};
+}
+export async function readCloudActivity(roster,{now=Date.now(),read=readFile,info=stat,path,paths=projectionPaths,wake=latestWake}={}){
+ const verified=!!roster&&!roster.error&&Number.isFinite(roster.at)&&roster.at<=now+5000&&now-roster.at<35000&&Array.isArray(roster.value)
+ const row=verified?roster.value.find(r=>r?.stationCloud===true):null
+ const configuredModel=row&&Object.hasOwn(labels,row.stationCloudModel)?row.stationCloudModel:null
+ const meta={source:configuredModel||'housebot-profile',configuredModel,available:!!row,active:row?.state==='active',label:row?.name||null,events:[]}
+ if(!row)return meta
+ async function projection(modelId,projectionPath){
+  try{
+   if(!projectionPath)return null
+   const s=await info(projectionPath);if(!s.isFile()||s.size>65536)return null
+   const raw=await read(projectionPath);if(raw.length>65536)return null
+   const v=JSON.parse(raw.toString('utf8'));if(v.modelId!==modelId||!Array.isArray(v.events))return null
+   const run=typeof v.run==='string'&&/^[\w.:-]{1,160}$/.test(v.run)?v.run:null
+   const events=v.events.slice(-40).filter(e=>e&&typeof e.id==='string'&&/^[\w.:-]{1,160}$/.test(e.id)&&Number.isFinite(e.at)&&e.at>now-1800000&&e.at<=now+5000&&allowedKinds.has(e.kind)&&typeof e.text==='string'&&e.text.trim()).map(e=>({id:e.id,at:e.at,kind:e.kind,text:e.text.replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'').slice(0,240)}))
+   if(!events.length)return null
+   return {...meta,source:modelId,label:modelId===configuredModel?row.name||labels[modelId]:labels[modelId]+' (prior model)',active:modelId===configuredModel&&meta.active&&!!run,run,events}
+  }catch{return null}
+ }
+ const current=await projection(configuredModel,path||paths[configuredModel]);
+ // Prefer the current model's actual matching run state. A prior model projection
+ // remains labeled by its own recorded model, never the renamed profile.
+ if(current&&((meta.active&&current.run)||(!meta.active&&!current.run)))return current
+ const fallback=await wakeActivity(meta,now,wake)
+ if(fallback.events.length)return fallback
+ if(current)return current
+ if(path)return meta
+ const previous=(await Promise.all(Object.keys(labels).filter(m=>m!==configuredModel).map(m=>projection(m,paths[m])))).filter(Boolean).sort((a,b)=>b.events.at(-1).at-a.events.at(-1).at)[0]
+ return previous||meta
+}
+

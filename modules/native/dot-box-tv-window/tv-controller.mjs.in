@@ -1,0 +1,143 @@
+import {startKioskPresentationReceipt} from './kiosk-presentation-receipt.mjs';
+import {createKioskIntercom} from '../dot-box-tv-intercom-stage/kiosk-intercom-controller.mjs';import {createSurfaceSignal} from './surface-signal.mjs';import {chromium} from '../pwa-browser-check/node_modules/playwright-core/index.mjs';
+import {openDisplay} from '../../KioskArchive/kiosk-display.mjs';
+import {createServer} from 'node:http';
+import {execFileSync} from 'node:child_process';
+import {writeFileSync,renameSync,existsSync,readFileSync,openSync,closeSync,unlinkSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=dirname(fileURLToPath(import.meta.url)),profile=join(root,process.env.BOX_TV_SURFACE_ENABLED==='1'?'tv-surface-profile-v2':'tv-profile');
+const fallback='http://127.0.0.1:18771/?follow';
+const background=process.env.BOX_TV_BACKGROUND||fallback;
+if(!/^http:\/\/127\.0\.0\.1:(18771|18776)\//.test(background))throw Error('Choose an existing local Kiosk viewer only.');
+if(process.env.BOX_TV_ACTIVATE!=='1')throw Error('Stage only; explicit TV receiver activation required.');
+const monitor=(()=>{
+ const id=process.env.BOX_TV_DISPLAY_HARDWARE_ID,helper=process.env.BOX_TV_DISPLAY_RESOLVER;
+ if(!id||!helper)throw Error('Exact owner-selected secondary display identity required');
+ const m=JSON.parse(execFileSync('powershell.exe',['-NoProfile','-File',helper,'-HardwareId',id],{encoding:'utf8',windowsHide:true,timeout:10000}));
+ if(m.primary!==false||!['left','top','width','height'].every(k=>Number.isInteger(m[k]))||m.width<=0||m.height<=0)throw Error('Selected secondary display unavailable');
+ return m
+})();
+const statusPath=join(root,'window-status.json'),lock=join(root,'receiver.lock');
+const lease=openSync(lock,'wx');writeFileSync(lease,String(process.pid));closeSync(lease);
+const release=()=>{try{if(readFileSync(lock,'utf8')===String(process.pid))unlinkSync(lock)}catch{}};
+process.on('exit',release);
+const publishStatus=d=>{const p=statusPath+'.tmp';writeFileSync(p,JSON.stringify({...d,at:Date.now()}));renameSync(p,statusPath)};
+let store=null,context,page,current=null,deadline=null,mode='background',receipt={id:null,phase:'handoff-baseline',startedAt:null},closed=false;
+const local='http://127.0.0.1:18778';
+const managedSurface=process.env.BOX_TV_SURFACE_ENABLED==='1'&&process.env.BOX_TV_SURFACE_MANAGED==='1';
+const surface=process.env.BOX_TV_SURFACE_ENABLED==='1'?createSurfaceSignal({extensionId:process.env.BOX_TV_SURFACE_EXTENSION_ID,whipOrigin:process.env.BOX_TV_SURFACE_WHIP,apiOrigin:process.env.BOX_TV_SURFACE_API,registryFile:'__HB_root_home_slash_7ed55b71a2f211__/state/kiosk-surface.json'}):null;
+let kioskIntercom=null,ownerAudioControl=null;
+const server=createServer(async(req,res)=>{if(kioskIntercom&&await kioskIntercom.handle(req,res))return;if(surface&&await surface.handle(req,res))return;
+ if(req.headers.host!=='127.0.0.1:18778'||!['GET','HEAD'].includes(req.method)){res.writeHead(403).end();return}
+ const u=new URL(req.url,local);if(['/fixture-a','/fixture-b'].includes(u.pathname)){const letter=u.pathname.endsWith('a')?'A':'B';res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end('<!doctype html><title>Silent TV fixture '+letter+'</title><body style="background:#182c3a;color:#fff;font:8vw monospace;display:grid;place-items:center;height:100vh;margin:0">TV '+letter+'</body>')}if(!current||u.searchParams.get('id')!==current.id){res.writeHead(404).end();return}
+ const data='/data?id='+encodeURIComponent(current.id);
+ const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+ if(u.pathname==='/data'){
+  if(!['image','html','video'].includes(current.kind)){res.writeHead(404).end();return}
+  const b=Buffer.from(current.data,'base64');res.writeHead(200,{'Content-Type':current.mime==='text/html'?'text/plain; charset=utf-8':current.mime,'Content-Length':b.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(current.mime==='image/svg+xml'?{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; sandbox"}:{})});return res.end(req.method==='HEAD'?undefined:b)
+ }
+ if(u.pathname!=='/foreground'){res.writeHead(404).end();return}
+ let element='';
+ if(current.kind==='image')element='<img id="media" src="'+data+'">';
+ if(current.kind==='video')element='<video id="media" muted playsinline autoplay loop src="'+data+'"></video>';
+ if(current.kind==='html')element='<iframe sandbox="allow-scripts" id="media"></iframe><script>fetch('+JSON.stringify(data)+').then(r=>r.text()).then(s=>{const f=document.getElementById("media");f.addEventListener("load",()=>document.body.dataset.ready="1",{once:true});f.srcdoc='+JSON.stringify('<meta http-equiv="Content-Security-Policy" content="'+policy+'">')+'+s})</script>';
+ const html='<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:black}#media{width:100%;height:100%;object-fit:contain;border:0}</style><body>'+element+'</body>';
+ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; frame-src 'self' about:; connect-src 'self'"});
+ res.end(html);
+});
+function setReceipt(phase,startedAt,browser){receipt={id:current?.id,phase,startedAt,...(browser?{browser}:{})};store.pull(receipt);if(page)publishStatus({state:'running',mode,requestId:receipt.id,phase,url:page.url(),browser})}
+async function backToKiosk(){mode='background';current=null;deadline=null;await page.goto(background,{waitUntil:'domcontentloaded',timeout:15000})}
+async function readMedia(){
+ try{return await page.evaluate(()=>{
+  const e=[...document.querySelectorAll('video,audio')].slice(0,16),s=e.map(m=>m.error?'error':m.ended?'ended':m.paused?'paused':m.readyState<3?'buffering':'playing-indicated');
+  const text=[...document.querySelectorAll('[role="alert"],[role="status"],h1,h2,h3,p')].slice(0,160).filter(a=>a.getBoundingClientRect().width>0&&a.getBoundingClientRect().height>0).map(a=>(a.innerText||'').trim()).filter(a=>a.length<240);
+  let availability=text.some(t=>/\b(?:video|live ?stream|broadcast|media)(?: is| was| currently)? (?:unavailable|not available|not playable|no longer available)\b/i.test(t))?'unavailable':text.some(t=>/\b(?:live ?stream|broadcast|stream) (?:has |is )?(?:ended|finished|over)\b/i.test(t))?'ended':text.some(t=>/^(?:live|live now|currently live)$/i.test(t))?'live-indicated':'unknown';
+  return {inspection:'ok',availability,playback:s.length?(['playing-indicated','buffering','paused','ended','error'].find(x=>s.includes(x))||'unknown'):'no-media',mediaCount:e.length,observedAt:Date.now()};
+ })}catch{return {inspection:'unavailable',availability:'unknown',playback:'unknown',observedAt:Date.now()}}
+}
+async function handle(r){
+ const priorDeadline=deadline,priorStarted=receipt.startedAt;
+ current=r;setReceipt('pending',null);
+ if(r.kind==='clear'){
+  await page.goto(background,{waitUntil:'domcontentloaded',timeout:15000});setReceipt('cleared',Date.now());mode='background';current=null;deadline=null;return
+ }
+ if(r.kind==='browser'){
+  if(mode!=='browser'){setReceipt('failed',null,{mode:'chrome',state:'no-browser-session'});current=null;return;}
+  deadline=priorDeadline;
+  if(r.action==='back')await page.goBack({waitUntil:'commit',timeout:10000});
+  if(r.action==='forward')await page.goForward({waitUntil:'commit',timeout:10000});
+  if(r.action==='reload')await page.reload({waitUntil:'commit',timeout:10000});
+  setReceipt('loaded',priorStarted,{mode:'chrome',state:'browser-command-complete',media:await readMedia()});return;
+ }
+ if(r.kind==='url'){
+  mode='browser';const start=Date.now();deadline=r.durationMs===null?null:start+r.durationMs;
+  try{await page.goto(r.url,{waitUntil:'commit',timeout:15000})}catch(e){setReceipt('failed',null,{mode:'chrome',state:'navigation-unconfirmed'});return}
+  if(!/^https?:/.test(page.url())){setReceipt('failed',null,{mode:'chrome',state:'navigation-unconfirmed'});return;}
+  setReceipt('displayed',start,{mode:'chrome',state:'top-level-address-observed',media:await readMedia()});
+  try{await page.waitForLoadState('domcontentloaded',{timeout:5000});setReceipt('loaded',start,{mode:'chrome',state:'top-level-navigation-complete',media:await readMedia()})}catch{}
+  return;
+ }
+ mode='foreground';
+ await page.goto(local+'/foreground?id='+encodeURIComponent(r.id),{waitUntil:'domcontentloaded',timeout:10000});
+ await page.waitForFunction(kind=>kind==='html'?document.body.dataset.ready==='1':kind==='image'?document.getElementById('media')?.naturalWidth>0:document.getElementById('media')?.readyState>=2,r.kind,{timeout:10000});
+ const start=Date.now();deadline=r.durationMs===null?null:start+r.durationMs;setReceipt('displayed',start);
+}
+let presentation=null;let stop=false;process.on('SIGINT',()=>stop=true);process.on('SIGTERM',()=>stop=true);
+try{
+ store=openDisplay();
+ // The exact latest pre-cutover ID is a baseline, never replayed.
+ const baseline=store.status();if(baseline)receipt.id=baseline.id;
+ await new Promise((ok,fail)=>{server.once('error',fail);server.listen(18778,'127.0.0.1',ok)});
+ if(surface&&(managedSurface||process.env.BOX_TV_SURFACE_ENROLL==="1"))surface.armEnrollment(60000,managedSurface);
+ context=await chromium.launchPersistentContext(profile,{executablePath:surface?'__HB_home_directory_9834370c863b42__/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe':'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',headless:false,chromiumSandbox:true,ignoreDefaultArgs:['--disable-extensions'],viewport:null,args:['--window-position='+monitor.left+','+monitor.top,'--window-size='+monitor.width+','+monitor.height,'--no-first-run','--no-default-browser-check',...(surface?['--autoplay-policy=no-user-gesture-required','--disable-extensions-except=__HB_root_platform_slash_79f01eb0b9ccb8__/work/dot-portable-sensor-stage/kiosk-surface/extension','--load-extension=__HB_root_platform_slash_79f01eb0b9ccb8__/work/dot-portable-sensor-stage/kiosk-surface/extension',...(managedSurface?['--allowlisted-extension-id='+process.env.BOX_TV_SURFACE_EXTENSION_ID]:[])]:[])]});
+ page=context.pages().find(p=>p.url()===background)||context.pages()[0]||await context.newPage();
+ if(page.url()!==background)await page.goto(background,{waitUntil:'domcontentloaded'});
+ const cdp=await context.newCDPSession(page),{windowId}=await cdp.send('Browser.getWindowForTarget');
+ await cdp.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
+ await cdp.send('Browser.setWindowBounds',{windowId,bounds:{left:monitor.left,top:monitor.top,width:monitor.width,height:monitor.height}});
+ await page.waitForTimeout(500);await cdp.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'fullscreen'}});
+ page.on('close',()=>stop=true);
+ await page.waitForTimeout(2200);
+ const visual=await page.evaluate(()=>{const f=document.getElementById('view'),doc=f?.contentDocument,canvas=doc?.querySelector('canvas');return {title:document.title,rotationMode:document.documentElement.dataset.mode??null,framePath:f?.getAttribute('src')??null,canvasWidth:canvas?.width??null,canvasHeight:canvas?.height??null}});
+ publishStatus({state:'running',windowId,bounds:(await cdp.send('Browser.getWindowBounds',{windowId})).bounds,url:page.url(),mode,baselineId:receipt.id,visual});
+ presentation=startKioskPresentationReceipt({page,getMode:()=>mode,filename:join(root,'kiosk-presentation.json')});
+ // This route is not arbitrary display content. It uses the exact existing
+ // dedicated tab and only the trusted accepted-call IPC state.
+ if(process.env.BOX_TV_INTERCOM_TOKEN_FILE){
+  kioskIntercom=createKioskIntercom({
+   tokenFile:process.env.BOX_TV_INTERCOM_TOKEN_FILE,assets:process.env.BOX_TV_INTERCOM_ASSETS,
+   pageFile:process.env.BOX_TV_INTERCOM_PAGE,sdkFile:process.env.BOX_TV_INTERCOM_SDK,
+   destinationId:'box-hdmi',referenceSourceId:'intercom-box-console',
+   canPresent:()=>mode==='background'&&!current&&!stop&&!page.isClosed(),
+   openView:async cookie=>{await context.addCookies([{name:'hb_kiosk_call',value:cookie,domain:'127.0.0.1',path:'/intercom/',httpOnly:true,sameSite:'Strict',secure:false}]);await page.goto(local+'/intercom/',{waitUntil:'domcontentloaded',timeout:10000});mode='intercom';publishStatus({state:'running',mode,url:page.url()})},
+   closeView:async cookie=>{await context.clearCookies({name:'hb_kiosk_call',domain:'127.0.0.1',path:'/intercom/'});if(page&&!page.isClosed()&&page.url().startsWith(local+'/intercom/')){await backToKiosk();publishStatus({state:'running',mode,url:page.url()})}}
+  });kioskIntercom.start()
+ }
+ if(process.env.BOX_TV_OWNER_AUDIO_ENABLED==='1'){
+  try{
+   const audioAssets=join(root,'owner-audio-assets');
+   const {createOwnerBackgroundAudioLifecycle}=await import('./owner-audio-assets/owner-background-audio-lifecycle.mjs');
+   const {createOwnerRtcControlClient}=await import('./owner-audio-assets/owner-rtc-control-client.mjs');
+   const token=readFileSync(process.env.BOX_TV_OWNER_AUDIO_TOKEN_FILE,'utf8').trim();
+   const lifecycle=createOwnerBackgroundAudioLifecycle({context,displayPage:page,origin:local,assetDirectory:audioAssets,sdkFile:process.env.BOX_TV_INTERCOM_SDK,workerFile:process.env.BOX_TV_OWNER_AUDIO_WORKER,workletFile:process.env.BOX_TV_OWNER_AUDIO_WORKLET,trustedUrl:process.env.BOX_TV_OWNER_AUDIO_SFU_ORIGIN});
+   ownerAudioControl=createOwnerRtcControlClient({token,openBackgroundReceiver:x=>lifecycle.open(x)});ownerAudioControl.start();
+  }catch{console.log('Owner audio receiver unavailable; existing Kiosk unchanged')}
+ }
+ while(!stop&&!page.isClosed()){
+  const next=store.pull(receipt).request;
+  if(kioskIntercom?.active()&&next&&next.id!==receipt.id)await kioskIntercom.suspend();
+  if(next&&next.id!==receipt.id){try{await handle(next)}catch{if(current)setReceipt('failed',null,next.kind==='url'||next.kind==='browser'?{mode:'chrome',state:'browser-operation-unconfirmed'}:null)}}
+  if(current&&deadline!==null&&Date.now()>=deadline){setReceipt('expired',receipt.startedAt);await backToKiosk();}
+  if(current&&mode==='browser'&&['displayed','loaded'].includes(receipt.phase)&&Date.now()-(receipt.browser?.media?.observedAt||0)>5000){setReceipt(receipt.phase,receipt.startedAt,{mode:'chrome',state:receipt.browser.state,media:await readMedia()})}
+  await new Promise(r=>setTimeout(r,500));
+ }
+}catch(e){publishStatus({state:'failed',error:String(e.message).slice(0,240)});process.exitCode=1}
+finally{await presentation?.close();await ownerAudioControl?.close();await kioskIntercom?.close();await surface?.close();store?.close();server.close();await context?.close().catch(()=>{});release()}
+
+
+
+
+
+
+

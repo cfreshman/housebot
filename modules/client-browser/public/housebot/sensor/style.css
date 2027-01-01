@@ -1,0 +1,131 @@
+@font-face{font-family:Noto;src:url(/noto-sans-mono.ttf) format('truetype');font-display:swap}*{box-sizing:border-box}[hidden]{display:none!important}:root{color-scheme:dark;background:#101010;color:#eee;font:16px/1.4 Noto,ui-monospace,monospace;--line:#3b3b3b;--muted:#a3a3a3}body{margin:0}main{max-width:1180px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));min-height:100dvh}header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:20px;font-size:14px}header strong{font-size:20px;letter-spacing:-.05em}header strong span{color:#67a5ff}#connection{color:var(--muted);text-align:right}h1,h2,p{margin:.2em 0 .5em}h1{font-size:27px}h2{font-size:16px}button,select{font:inherit;color:inherit;background:#1b1b1b;border:1px solid var(--line);min-height:48px;border-radius:7px;padding:10px 12px;touch-action:manipulation}button:disabled{opacity:.5}button:focus-visible,select:focus-visible{outline:2px solid #67a5ff}button.primary{background:#e9e9e9;color:#161616}#gate{max-width:500px;margin:8vh auto 0}#gate button{margin:8px 8px 8px 0}.card,.panel{border:1px solid var(--line);padding:17px;border-radius:9px;background:#151515}.subtle,.muted{color:var(--muted);font-size:13px}.ipad-home{display:grid;gap:16px}.ipad-title{display:flex;align-items:center;justify-content:space-between;gap:10px}.ipad-clock{font-size:clamp(32px,5vw,60px);font-weight:650;letter-spacing:-.07em}.ipad-health{font-size:13px;color:var(--muted);text-align:right}.ipad-health[data-online=yes]{color:#a9d5ad}.ipad-columns{display:grid;gap:14px;grid-template-columns:1fr}.ipad-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ipad-metric{display:flex;flex-direction:column;background:#191919;border:1px solid var(--line);border-radius:6px;padding:10px;gap:6px}.ipad-metric strong{font-size:clamp(14px,2vw,20px);overflow-wrap:anywhere}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}.camera,#finder{width:100%;max-height:48dvh;object-fit:contain;background:#060606;border:1px solid var(--line);border-radius:5px}.ipad-senses select{width:100%}.ipad-senses meter{width:100%;height:22px;accent-color:#67a5ff}.ipad-actions{display:flex;gap:10px;flex-wrap:wrap}footer{font-size:12px;color:var(--muted);margin-top:20px;max-width:640px}@media(min-width:820px){.ipad-columns{grid-template-columns:1.15fr 1fr}.ipad-senses{grid-row:1;grid-column:1}.ipad-overview{grid-row:1;grid-column:2}}@media(max-width:440px){.row{flex-wrap:wrap}.row button{flex:1}.ipad-title{flex-wrap:wrap}}
+.console-surface{display:grid;gap:10px;min-height:150px}.console-display{display:grid;place-items:center;min-height:86px;white-space:pre-wrap;text-align:center;background:#0e0e0e;border:1px solid var(--line);border-radius:7px;padding:16px;font-size:clamp(18px,4vw,38px);overflow-wrap:anywhere}.console-command{display:flex;gap:8px}.console-command input{border:1px solid var(--line);min-width:0;flex:1;min-height:48px;background:#1b1b1b;color:#eee;font:inherit;padding:10px;border-radius:7px}.console-command input:disabled{opacity:.6}
+.sensor-camera-grid{display:grid;grid-template-columns:1fr;gap:9px}.sensor-camera{border:1px solid var(--line);border-radius:6px;padding:8px;min-width:0}.sensor-camera .row{margin:3px 0}.sensor-camera .camera{max-height:38dvh}@media(min-width:1050px){.sensor-camera-grid{grid-template-columns:1fr 1fr}}
+
+/* Compact camera front-screen console. Keep only useful status, not a dashboard. */
+:root{background:#060606;color:#e9e9e9;font-size:13px;--line:#262626;--muted:#a0a0a0}
+main{max-width:740px;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:9px;padding:clamp(8px,2vh,18px) calc(12px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));}
+header{margin:0;padding:0 0 7px;font-size:12px}header strong{font-size:16px}h1{font-size:20px}h2{font-size:12px;margin:0 0 4px}
+button,select,.console-command input{font-size:12px;min-height:38px;padding:6px 8px;border-radius:4px}button.primary{background:#ddd;color:#111}
+.card,.panel{padding:8px;background:#0c0c0c;border-radius:5px}
+#gate{margin:0 auto;max-width:440px;width:100%}#gate label{display:flex;flex-direction:column;gap:4px}#pairLink{min-height:38px;max-width:100%;font:inherit;border:1px solid var(--line);background:#101010;color:inherit;padding:7px}
+.ipad-home{gap:7px}.ipad-title{gap:5px;align-items:center}.ipad-clock{font-size:20px;letter-spacing:-.04em}.ipad-title .muted{font-size:11px;margin:0}.ipad-health{font-size:11px;margin:0}
+.ipad-columns{grid-template-columns:1fr;gap:7px}.ipad-overview{grid-row:1;grid-column:1;padding:5px 8px}.ipad-senses{grid-row:2;grid-column:1}
+.ipad-metrics{gap:4px}.ipad-metric{padding:3px 5px;background:#0a0a0a;gap:1px}.ipad-metric strong{font-size:12px}.ipad-metric span,.muted,.subtle{font-size:10px}.ipad-overview>p:last-child{margin:3px 0 0}
+.console-surface{gap:5px;min-height:0}.console-display{min-height:32px;max-height:90px;overflow:auto;font-size:16px;padding:4px}.console-command{gap:4px}.console-command input{min-height:36px}.console-surface p{margin:0}
+.sensor-camera-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.sensor-camera{padding:5px}.sensor-camera .row{gap:4px;margin:0 0 4px}.sensor-camera .row span{font-size:10px;overflow-wrap:anywhere}.sensor-camera .camera{width:100%;max-height:min(104px,14dvh);object-fit:contain;margin-top:4px;aspect-ratio:16/9}.sensor-camera select{width:100%;max-width:100%;padding:4px;height:auto;min-height:34px}.row{gap:5px;margin:4px 0}.ipad-senses>p{margin:3px 0}.ipad-senses meter{height:12px}
+.ipad-actions{gap:6px}.ipad-actions button{min-height:36px}.ipad-senses>button{margin:3px 0}.ipad-senses>p[role=status]{margin:3px 0 0}footer{margin:0;font-size:10px;color:#909090;max-width:none}
+@media(min-width:900px) and (min-aspect-ratio:4/3){.ipad-home{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start;gap:8px}.ipad-title,.ipad-actions{grid-column:1/-1}.ipad-columns{grid-column:2;grid-row:2}.console-surface{grid-column:1;grid-row:2}.sensor-camera-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sensor-camera .row{flex-wrap:wrap}.sensor-camera .row button{flex:1}.sensor-camera .camera{max-height:100px}}
+@media(max-width:440px){main{justify-content:flex-start}.ipad-title{flex-wrap:wrap}.sensor-camera .row{flex-wrap:wrap}.sensor-camera .row button{flex-basis:100%}.sensor-camera .camera{max-height:85px}.ipad-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-height:550px){main{justify-content:flex-start}.sensor-camera .camera{max-height:70px}.console-display{max-height:48px}}
+/* Default kiosk mode: content surface + compact sensed status and real local preview. */
+body[data-settings=off] main{max-width:none;justify-content:flex-start;min-height:100dvh;gap:0;padding:8px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+body[data-settings=off] header{border:0;gap:8px;align-items:center;padding:0}header #connection{margin-left:auto}header button{min-height:32px;padding:4px 8px;font-size:11px}
+body[data-settings=off] #sensor{flex:1;display:flex}
+body[data-settings=off] .ipad-home{width:100%;display:grid;grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;gap:4px;align-content:stretch}
+body[data-settings=off] .ipad-title,body[data-settings=off] .ipad-actions,body[data-settings=off] .console-surface h2,body[data-settings=off] .console-command,body[data-settings=off] .console-surface>p,body[data-settings=off] .ipad-overview h2,body[data-settings=off] .ipad-overview>p,body[data-settings=off] .ipad-senses>h2,body[data-settings=off] .ipad-senses>p,body[data-settings=off] .ipad-senses button,body[data-settings=off] .ipad-senses select{display:none!important}
+body[data-settings=off] .console-surface{grid-row:1;grid-column:1;display:flex;min-height:0;border:0;background:#060606;padding:0;align-items:stretch;justify-content:center}
+body[data-settings=off] .console-display{flex:1;display:grid;max-height:none;border:0;border-radius:0;background:#060606;place-items:center;padding:0;font-size:clamp(20px,4vw,48px)}
+body[data-settings=off] .ipad-columns{grid-column:1;grid-row:2;display:flex;align-items:end;justify-content:center;gap:6px;flex-wrap:wrap}
+body[data-settings=off] .ipad-overview{border:0;background:transparent;padding:0}.ipad-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+body[data-settings=off] .ipad-metric{min-width:54px;border:0;background:transparent;text-align:center;padding:1px 4px}
+body[data-settings=off] .ipad-senses{display:flex;gap:4px;align-items:end;border:0;background:transparent;padding:0}
+body[data-settings=off] .sensor-camera-grid{display:flex;gap:4px}body[data-settings=off] .sensor-camera{border:0;background:transparent;padding:0;max-width:94px}
+body[data-settings=off] .sensor-camera:not(:has(video:not([hidden]))){display:none}
+body[data-settings=off] .sensor-camera .row{display:block;margin:0}body[data-settings=off] .sensor-camera .camera{width:94px;height:53px;max-height:53px;margin:0;border-radius:2px}
+body[data-settings=off] .sensor-camera .row span{max-width:94px;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:9px;text-align:center}
+body[data-settings=off] .ipad-senses meter{width:50px;height:10px;margin-bottom:3px}
+body[data-settings=off] footer{display:none}body[data-settings=off] #gate{margin:6vh auto 0}
+body[data-settings=on] .ipad-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:440px){body[data-settings=off] .ipad-columns{gap:2px}.ipad-metric span{overflow-wrap:anywhere}body[data-settings=on] .ipad-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body[data-kiosk=off] .console-display{visibility:hidden}
+body[data-kiosk=off][data-settings=on] .console-display{display:none}
+body[data-settings=off] .console-display{min-height:0;height:100%;width:100%;overflow:hidden;display:flex}body[data-settings=on] .console-display iframe{display:none}
+/* Full-bleed Kiosk: status is overlaid, never reserves any rendering area. */
+body[data-settings=off] main{display:block;max-width:none;min-height:100dvh;height:100dvh;margin:0;padding:0;overflow:hidden}
+body[data-settings=off] #sensor:not([hidden]){position:fixed;inset:0;display:block;width:100%;height:100%;z-index:0}
+body[data-settings=off] .ipad-home{display:block;position:absolute;inset:0;width:100%;height:100%;gap:0}
+body[data-settings=off] .console-surface{position:absolute;inset:0;display:block;padding:0;background:#000;border:0;border-radius:0}
+body[data-settings=off] .console-display{position:absolute;inset:0;display:block;width:100%;height:100%;min-height:0;max-height:none;margin:0;padding:0;background:#000;border:0;border-radius:0}
+body[data-settings=off] .console-display canvas{position:absolute;inset:0;display:block;width:100%;height:100%;margin:0}
+body[data-settings=off] header{position:fixed;top:max(6px,env(safe-area-inset-top));right:max(6px,env(safe-area-inset-right));z-index:10;display:flex;gap:0;margin:0;padding:0}
+body[data-settings=off] header strong,body[data-settings=off] #connection,body[data-settings=off] #kioskToggle{display:none}
+body[data-settings=off] #settingsToggle{min-height:30px;padding:3px 8px;background:#101010b3;border-color:#5555;font-size:10px;color:#aaa}
+body[data-settings=off] .ipad-columns{position:fixed;right:max(6px,env(safe-area-inset-right));bottom:max(4px,env(safe-area-inset-bottom));z-index:9;display:flex;flex-wrap:nowrap;gap:3px;max-width:calc(100vw - 12px);pointer-events:none;align-items:flex-end}
+body[data-settings=off] .ipad-overview{padding:0;margin:0}
+body[data-settings=off] .ipad-metrics{display:flex;gap:3px;flex-wrap:wrap}
+body[data-settings=off] .ipad-metric{padding:1px 3px;min-width:0;background:#0008;gap:0;border-radius:3px}
+body[data-settings=off] .ipad-metric strong{font-size:10px}body[data-settings=off] .ipad-metric span{font-size:8px}
+body[data-settings=off] .sensor-camera .camera{width:64px;height:36px;max-height:36px}
+body[data-settings=off] .sensor-camera .row span{font-size:8px;max-width:64px}
+body[data-settings=off] .ipad-senses meter{width:35px;height:6px}
+body[data-settings=off] #gate:not([hidden]){position:relative;z-index:11;margin:8vh auto 0;width:min(440px,calc(100% - 28px))}
+body[data-settings=off] #gate:not([hidden])~footer{display:none}
+#overlayTap{display:none}
+body[data-settings=off]:has(#sensor:not([hidden])) #overlayTap{position:fixed;inset:0;z-index:5;display:block;width:100%;height:100%;background:transparent;border:0;border-radius:0;padding:0;min-height:0}
+body[data-settings=off][data-overlay=off]:has(#sensor:not([hidden])) header,
+body[data-settings=off][data-overlay=off] .ipad-columns{visibility:hidden}
+body[data-settings=off][data-overlay=on] header,body[data-settings=off][data-overlay=on] .ipad-columns{visibility:visible}
+body[data-settings=off] #overlayTap:focus-visible{outline:2px solid #888;outline-offset:-2px}
+body[data-settings=off] .console-display img,body[data-settings=off] .console-display video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;object-position:center;background:#000}
+
+body[data-kiosk=on][data-settings=off][data-overlay=off][data-kiosk-cursor=hidden],body[data-kiosk=on][data-settings=off][data-overlay=off][data-kiosk-cursor=hidden] *{cursor:none!important}
+
+
+/* Settings is a real controls surface, never the absolute kiosk video overlay. */
+body[data-settings=on] .console-display{position:relative;overflow:hidden}
+body[data-settings=on] .console-display>video{display:none!important}
+body[data-settings=on] .console-display:has(>video){display:none!important}
+body[data-settings=on] .console-display[data-kiosk-hybrid=true]{display:none!important}
+
+/* Keep the unpaired camera reachable even on a short kiosk window. */
+body:has(#gate:not([hidden])) main{overflow:auto;display:block;min-height:100dvh;height:100dvh;padding:0}
+body:has(#gate:not([hidden])) #gate:not([hidden]){margin:clamp(50px,9dvh,98px) auto 32px;width:min(448px,calc(100% - 32px));max-width:none;padding:clamp(18px,4vw,28px);border:1px solid #363636;border-radius:18px;background:#121212;color:#f8f8f8;box-shadow:0 18px 64px #0005}
+#gate h1,#gate h2{font-family:system-ui,sans-serif;font-weight:600;letter-spacing:-.035em;line-height:1.15}
+#gate h1{font-size:29px;margin:20px 0 10px}#gate h2{font-size:24px;margin:0}
+#gate p,#gate summary,#gate label,#gate button,#gate select{font:15px/1.45 system-ui,sans-serif}
+#gate p{color:#d6d6d6;margin:8px 0 16px}#gate p.subtle{color:#ababab;font-size:14px}
+#gate .pair-brand{font-size:13px;font-weight:bold;letter-spacing:.08em}#gate .pair-brand span{color:#a8e6cc}
+#gate button{min-height:44px;padding:9px 15px;cursor:pointer;transition:background-color .16s,transform .14s}
+#gate button:active{transform:scale(.984)}
+#gate #scan{display:flex;align-items:center;justify-content:center;gap:10px;color:#081f16;background:#a8e6cc;border:0;border-radius:10px;font-size:17px;min-height:54px;width:100%;font-weight:600;margin:22px 0 12px}
+#gate #scan:hover{background:#c1f6e1}#gate #scan svg{width:24px;height:24px}
+#gate details{border-top:1px solid #333;padding:14px 0 6px;margin-top:22px}
+#gate summary{cursor:pointer}#gate #pairLink{width:100%;font-size:16px}#gate details label{margin:12px 0}
+#gate #retry{border:0;background:transparent;color:#c9c9c9;text-decoration:underline;padding:4px 0;min-height:36px}
+#pairStatus:empty{display:none}#gate #pairStatus{color:#ffdb9e;margin:12px 0 4px}
+body:has(#gate:not([hidden])) #gate:has(#reader:not([hidden])){width:min(600px,calc(100% - 24px));margin-top:clamp(42px,6vh,70px);padding:18px}
+#gate .scan-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 14px}
+#gate .scan-view{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;border-radius:12px;background:#080808;aspect-ratio:4/3;width:100%;max-height:53dvh;container-type:size}
+#gate #finder{position:absolute;inset:0;width:100%;height:100%;max-height:none;border:0;object-fit:contain}
+.scan-target{position:absolute;width:64%;width:68cqmin;aspect-ratio:1;max-width:68%;max-height:80%;border-radius:12px;box-shadow:0 0 0 200vmax #0004;pointer-events:none;animation:qr-focus .32s ease-out}
+.scan-target:after{content:"";position:absolute;inset:0;border-radius:12px;border:3px solid #adffda;mask:conic-gradient(from 90deg at 24px 24px,transparent 90deg,#000 0) 0 0/calc(100% - 24px) calc(100% - 24px)}
+@keyframes qr-focus{from{opacity:0;transform:scale(1.09)}to{opacity:1;transform:scale(1)}}
+#gate #scanStatus{margin:14px 0;color:#e7f6f0}#gate #scanDevices{gap:4px;color:#aaa;font-size:13px}
+#gate #scanCamera{min-height:44px;max-width:100%;width:100%;background:#1c1c1c;border:1px solid #444;border-radius:8px;padding:7px 10px;color:white;opacity:1}
+#gate #reader .subtle{margin:14px 0 0}
+
+body:has(#gate:not([hidden])) #gate:not([hidden]){margin-top:clamp(48px,6vh,72px)}
+#gate .display-pair p{font-size:16px;color:#eaeceb}
+#sensorQR{display:block;image-rendering:pixelated;background:white;border-radius:10px;width:clamp(192px,38dvh,300px);max-width:100%;height:auto;aspect-ratio:1;margin:19px auto 0;animation:qr-focus .24s ease-out}
+.qr-label{margin:14px auto;display:flex;align-items:center;justify-content:center;gap:18px}
+#pairTag{font:600 20px ui-monospace,monospace;color:#adf2d7;letter-spacing:.07em}
+#qrTime{font-size:13px;color:#ccc;font-variant-numeric:tabular-nums}
+#gate #replaceQR{width:100%;color:#081f16;background:#a8e6cc;font-weight:600;border-radius:9px;border:0}
+#gate #scan{font-size:14px;min-height:42px;border:1px solid #494949;color:#fff;background:#202020}
+#gate #pairStatus{margin:8px 0}
+
+body[data-settings=off] .device-names{display:none!important}
+body[data-settings=on] #sensor{min-width:0}
+.device-names{margin:0 0 12px;padding:16px;box-sizing:border-box;width:100%;min-width:0}
+.device-names .names-head,.device-names .name-form span{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.device-names .names-head h2{font:600 18px system-ui,sans-serif;margin:0}
+.device-names h3{font:600 12px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:#a8e6cc;margin:18px 0 6px}
+.device-names .name-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:end;margin:8px 0}
+.device-names label,.device-names .name-form span{min-width:0;max-width:100%;font:500 14px system-ui,sans-serif}
+.device-names .endpoint-hint{font:12px system-ui;color:#aaa;overflow-wrap:anywhere;text-align:right}
+.device-names input{display:block;width:100%;appearance:none;margin-top:5px;min-height:43px;background:#090909;color:#f8f8f8;font:16px system-ui;padding:9px 11px;border:1px solid #464646;border-radius:8px}
+.device-names input:focus{outline:2px solid #a8e6cc;outline-offset:1px}
+.device-names button{font:500 14px system-ui;border:1px solid #4b4b4b;border-radius:8px;min-height:43px;padding:0 14px;transition:background-color .16s,color .16s}
+.device-names form button:enabled{background:#a8e6cc;color:#091f18}
+.device-names .names-status{margin:12px 0 0;color:#b5b5b5;overflow-wrap:anywhere;font:13px/1.45 system-ui}

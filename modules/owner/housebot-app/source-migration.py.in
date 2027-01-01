@@ -1,0 +1,41 @@
+from pathlib import Path
+import json,hashlib,shutil
+d=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage'); repo=Path('__HB_root_platform_slash_79f01eb0b9ccb8__')
+receipt=json.loads((repo/'work/fork-optical-sync/deployment-receipt.json').read_text(encoding='utf-8-sig'))
+known={Path(x['path']).as_posix().lower():x['sha256'] for x in receipt['authoredFiles']}
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def transform(rel,edits):
+ p=repo/rel;assert sha(p)==known[p.as_posix().lower()],rel
+ raw=p.read_bytes();s=raw.decode('utf-8-sig')
+ for a,b in edits:
+  assert s.count(a)==1,(rel,a,s.count(a));s=s.replace(a,b)
+ return p,raw,s.encode()
+changes=[
+ transform('messages/site/public/app.mjs',[
+ ("import {cameraSync} from './camera-sync.mjs'\n",""),
+ ("const syncOptics=cameraSync({keys:()=>linked?keys:null,send:box=>api('live',{...box,mediaLane:true},AbortSignal.timeout(6500))})\n",""),
+ ("   if(item.kind==='opticalClockState')syncOptics.receive(item)\n   else if(item.kind==='manualRecipientResult')","   if(item.kind==='manualRecipientResult')"),
+ (" syncOptics.stop()\n",""),
+ ("      if(item.kind==='opticalClockState'){syncOptics.receive(item);continue}\n","")]),
+ transform('messages/site/shell.html',[
+ ('<link rel="stylesheet" href="/camera-sync.css">\n',''),
+ ('<button id="openCameraSync" type="button"><svg aria-hidden="true"><use href="/icons.svg#arrows-clockwise"/></svg>Camera sync</button>\n','')]),
+ transform('messages/site/worker/push-entry.js',[("assets.push('/camera-sync.mjs','/camera-clock-basis.mjs','/camera-sync.css')\n","")])]
+# regenerate exact authored hub source candidates using current canonical, not server bundle.
+s=(d/'stage-hub.py').read_text(encoding='utf-8')
+s=s.replace("out=d/'hub-candidate'","out=d/'source-hub-candidate'")
+s=s.replace("src=((d/'live-hub-preimages'/name) if name in ('socket-server.mjs','node-app.mjs') else (p/name)).read_bytes()","src=(p/name).read_bytes()")
+exec(compile(s,'source-hub-candidate','exec'))
+source=d/'source-hub-candidate';manifest=json.loads((source/'preimages.json').read_text())
+for n,x in manifest.items():
+ p=repo/'hub'/n;assert sha(p)==x['before'],n;changes.append((p,p.read_bytes(),(source/n).read_bytes()))
+new=repo/'messages/site/public/housebot';assert not new.exists()
+assert not (repo/'hub/housebot-lane.mjs').exists()
+backup=d/'canonical-source-backup';assert not backup.exists();backup.mkdir()
+for p,b,a in changes:
+ assert p.read_bytes()==b
+ dst=backup/p.relative_to(repo);dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(b)
+for p,b,a in changes:p.write_bytes(a)
+shutil.copytree(d/'deploy-239/payload/site/public/housebot',new)
+shutil.copy2(d/'housebot-lane.mjs',repo/'hub/housebot-lane.mjs')
+print(json.dumps({'modified':[str(p.relative_to(repo)) for p,_,_ in changes],'newNamespace':str(new),'newLane':str(repo/'hub/housebot-lane.mjs')}))

@@ -1,0 +1,261 @@
+"""Isolated Housebot question/evidence contract. No daemon, no model launch, no media retention."""
+import argparse,base64,datetime as dt,hashlib,json,math,re,sqlite3,time,urllib.request
+from pathlib import Path
+STATE=Path("__HB_root_home_slash_7ed55b71a2f211__/state")
+SOURCES=("living","kitchen")
+def now():return dt.datetime.now(dt.timezone.utc).isoformat()
+def stamp(s):return dt.datetime.fromisoformat(s.replace("Z","+00:00")).timestamp()
+def digest(b):return hashlib.sha256(b).hexdigest()
+def canonical(obj):return json.dumps(obj,sort_keys=True,separators=(",",":"),allow_nan=False)
+def load(p):return json.loads(p.read_text(encoding="utf-8-sig"))
+def frame_lens_context(source,state,frame_at,epoch0,epoch1):
+    out={'status':'unknown-or-transition','readbackMode':None,'readbackName':None,'epoch':epoch1.get('epoch'),'phase':epoch1.get('phase'),'cameraGeometryValid':False,'cameraRegistrationGeneration':None,'cameraGeometryAuthority':None,'validForPoseGeometry':False}
+    stage='lens-metadata'
+    try:
+        stable=(epoch0.get('epoch')==epoch1.get('epoch') and bool(epoch1.get('epoch')) and epoch0.get('phase')==epoch1.get('phase')=='settled' and epoch0.get('readbackMode')==epoch1.get('readbackMode') and type(epoch1.get('readbackMode')) is int and epoch0.get('readbackName')==epoch1.get('readbackName') and isinstance(epoch1.get('readbackName'),str) and stamp(frame_at)>=stamp(epoch1['firstFreshFrameAt']))
+        if not stable:return {**out,'cameraGeometryIssue':'lens-not-settled-for-exposure'}
+        out.update(status='settled-readback',readbackMode=epoch1['readbackMode'],readbackName=epoch1['readbackName'])
+        stage='camera-status-metadata'
+        ca=load(state/'camera-calibration-status.json'); a=ca['sources'][source]
+        stage='registration-metadata'
+        regbytes=(state/'calibration'/(source+'-registration.json')).read_bytes(); reg=json.loads(regbytes.decode('utf-8-sig')); lens=reg.get('lensCalibration') or {}; n=time.time()
+        # Report the first failed condition from this exposure, in the
+        # original order. A subsequent registration can never fill it in.
+        stage='registration-validation'
+        if not (ca.get('authority')=='independent-camera-registration'):return {**out,'cameraGeometryIssue':'independent-authority-unavailable'}
+        if not (a.get('state')=='registered'):return {**out,'cameraGeometryIssue':'camera-not-registered'}
+        if not (a.get('validCameraGeometry') is True):return {**out,'cameraGeometryIssue':'invalid-camera-geometry'}
+        if not (-.5<=n-stamp(ca['updatedAt'])<=3.5):return {**out,'cameraGeometryIssue':'status-outside-valid-window'}
+        if not (-.5<=n-stamp(a['observedAt'])<=3.5):return {**out,'cameraGeometryIssue':'alignment-outside-valid-window'}
+        if not (a.get('registrationSha256')==digest(regbytes)):return {**out,'cameraGeometryIssue':'registration-content-mismatch'}
+        if not (a.get('registrationGeneration')==reg.get('registeredAt')):return {**out,'cameraGeometryIssue':'registration-generation-mismatch'}
+        if not (a.get('lensEpoch')==lens.get('epoch')==epoch1['epoch']):return {**out,'cameraGeometryIssue':'lens-epoch-mismatch'}
+        if not (lens.get('validated') is True):return {**out,'cameraGeometryIssue':'lens-not-validated'}
+        if not (lens.get('reportedMode')==epoch1['readbackMode']):return {**out,'cameraGeometryIssue':'lens-mode-mismatch'}
+        out.update(cameraGeometryValid=True,cameraRegistrationGeneration=a['registrationGeneration'],cameraGeometryAuthority=ca['authority'],cameraAuthorityObservedAt=a['observedAt'],registrationSha256=a['registrationSha256'],validForPoseGeometry=a.get('validForPoseGeometry') is True)
+    except (OSError,KeyError,ValueError,TypeError):out['cameraGeometryIssue']=stage+'-unavailable'
+    return out
+def read_frame(source,state=STATE):
+    def geometry_snapshot():
+        try:return load(state/'camera-registration-validity.json')['sources'][source],load(state/('camera-lens-epoch-'+source+'.json'))
+        except (OSError,ValueError,KeyError,TypeError):return {},{}
+    if not isinstance(source,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",source):raise ValueError("source")
+    import enrolled_view
+    if enrolled_view.enrolled(state,source):return enrolled_view.read(state,source)
+    root=state/"segmentation-input"; meta=root/(source+".json")
+    for _ in range(8):
+        try:
+            guard0,epoch0=geometry_snapshot()
+            pre=load(meta); raw=(root/(source+".jpg")).read_bytes(); post=load(meta)
+            guard1,epoch1=geometry_snapshot()
+            sha=digest(raw); age=time.time()-stamp(post["observedAt"])
+            if (pre["sha256"]!=sha or post["sha256"]!=sha or pre["observedAt"]!=post["observedAt"]
+                or post["source"]!=source or post["input"]!="unannotated native-frame snapshot"
+                or not -.25<=age<=2 or not raw.startswith(b"\xff\xd8") or len(raw)>2_000_000):continue
+            clock=post.get("captureClock") or {}; epoch=epoch1.get("epoch")
+            generation=guard1.get("registrationGeneration")
+            lens=frame_lens_context(source,state,post["observedAt"],epoch0,epoch1)
+            valid=(post.get("perceptionSuspended") is not True and bool(generation) and bool(epoch) and guard0.get("registrationGeneration")==generation and guard0.get("validForWorldGeometry") is True
+                   and guard1.get("validForWorldGeometry") is True and epoch0.get("epoch")==epoch
+                   and epoch0.get("phase")==epoch1.get("phase")=="settled"
+                   and isinstance(epoch1.get("firstFreshFrameAt"),str) and stamp(post["observedAt"])>=stamp(epoch1["firstFreshFrameAt"])
+                   # The lens epoch may predate a later verified mount re-registration.
+                   # The current independent authority, not the initial lens receipt, is authoritative.
+                   and lens.get("cameraGeometryValid") is True and isinstance(lens.get("cameraRegistrationGeneration"),str)
+                   and stamp(lens["cameraRegistrationGeneration"])==stamp(generation))
+            view={"source":source,"observedAt":post["observedAt"],"sha256":sha,
+                  "frameVersion":post["observedAt"]+":"+sha,"width":post["width"],"height":post["height"],
+                  "sourceFrameWidth":post.get("sourceFrameWidth"),"sourceFrameHeight":post.get("sourceFrameHeight"),"broker":post.get("broker"),"perceptionSuspended":post.get("perceptionSuspended") is True,
+                  "clock":{k:clock.get(k) for k in ("transportEpoch","decoderEpoch","sourcePts","sourceTimebaseNumerator","sourceTimebaseDenominator","captureTimeBasis")},
+                  "lensEpoch":epoch,"registrationGeneration":generation if valid else None,
+                  "lensContext":lens,"imageCoordinateUnits":"normalized-parent-image [0,1], top-left origin",
+                  "worldGeometryEligible":bool(valid),"timeBasis":"receiver-arrival; source PTS relative"}
+            return view,raw
+        except (OSError,ValueError,KeyError,TypeError):pass
+        time.sleep(.04)
+    raise RuntimeError("fresh exact frame unavailable")
+def validate_plan(plan,allowed_sources=None):
+    allowed_sources=set(SOURCES if allowed_sources is None else allowed_sources)
+    # Prototype schema supports primitive typed observations; no commands or actions.
+    if not isinstance(plan,list) or not 1<=len(plan)<=16:raise ValueError("question count")
+    out={}
+    for q in plan:
+        if set(q)-{"id","subject","attribute","instructions","type","criteria","source","region","imageIndex"}:raise ValueError("unknown field")
+        if "imageIndex" in q and (q.get("source")!="selected-images" or type(q["imageIndex"]) is not int or q["imageIndex"]<0):
+            raise ValueError("imageIndex requires an ordered still-image selection")
+        ident=q["id"]; typ=q["type"]
+        if not isinstance(ident,str) or not ident or len(ident)>80 or ident in out:raise ValueError("id")
+        if typ not in ("noul","choice","score","box","temporal_grounding"):raise ValueError("primitive")
+        if q["source"] not in allowed_sources:raise ValueError("source")
+        for k in ("subject","attribute","instructions"):
+            if not isinstance(q[k],str) or not 1<=len(q[k])<=400:raise ValueError(k)
+        if q.get("region") is not None:
+            r=q["region"]
+            if not (isinstance(r,list) and len(r)==4 and all(type(v) in (float,int) and math.isfinite(v) and 0<=v<=1 for v in r) and r[0]<r[2] and r[1]<r[3]):raise ValueError("region")
+        if typ=="choice":
+            c=q.get("criteria")
+            if not isinstance(c,dict) or not 2<=len(c)<=255 or not all(isinstance(k,str) and k and isinstance(v,str) and 0<len(v)<=400 for k,v in c.items()):raise ValueError("choice criteria")
+        if typ=="score":
+            c=q.get("criteria")
+            if not isinstance(c,list) or not 2<=len(c)<=10 or not all(isinstance(v,(str,dict,list)) and bool(v) for v in c):raise ValueError("score criteria")
+        if typ in ("box","temporal_grounding") and "criteria" in q:raise ValueError("primitive criteria")
+        if typ=="noul" and q.get("criteria") is not None:
+            c=q["criteria"]
+            if not isinstance(c,dict) or set(c)-{"true","false"} or not all(isinstance(v,str) and bool(v) for v in c.values()):raise ValueError("noul criteria")
+        out[ident]=q
+    return out
+def group(plan,*,allowed_sources=None):
+    groups={}
+    for k,q in validate_plan(plan,allowed_sources=allowed_sources).items():
+        key=(q["source"],tuple(q["region"]) if q.get("region") else None)
+        groups.setdefault(key,{})[k]=q
+    return groups
+def supplied_context(args):
+    value=args.get("state")
+    if value is None:return None
+    if not isinstance(value,(str,dict,list)) or not value or (isinstance(value,str) and not value.strip()):raise ValueError("state must be nonempty text or structured data")
+    return value
+
+def with_supplied_context(base,context):
+    if context is None:return base
+    return base+"\n\nUser/agent-supplied contextual evidence (may describe earlier observations; distinguish it from current images):\n"+(context if isinstance(context,str) else canonical(context))
+
+def text_plan(args):
+    if set(args)-{"state","questions"}:raise ValueError("text-only args")
+    context=supplied_context(args)
+    if context is None:raise ValueError("state required")
+    if not isinstance(args.get("questions"),list) or any(not isinstance(q,dict) or 'source' in q or 'region' in q for q in args['questions']):raise ValueError("question list")
+    qs=validate_plan([{**q,"source":"provided-state","region":None} for q in args['questions']],allowed_sources={"provided-state"})
+    t=now(); sha=digest((context if isinstance(context,str) else canonical(context)).encode("utf8"))
+    return context,qs,{"source":"provided-state","mode":"text-only judgment","observedAt":t,"timeBasis":"request time, not a sensor observation","sha256":sha,"frameVersion":t+":"+sha,"worldGeometryEligible":False,"providedState":context}
+
+def wire_question(q):
+    w={k:q[k] for k in ("type","instructions","criteria") if k in q}
+    # ID is a correlation key. Preserve the actual subject and attribute in
+    # the per-question text seen by the stateless backend, even in a batch.
+    binding=("Target: Image "+str(q["imageIndex"])+"\n") if "imageIndex" in q else ""
+    w["instructions"]=binding+"Subject: "+q["subject"]+"\nAttribute: "+q["attribute"]+"\n"+q["instructions"]
+    if q["type"]=="box":w.update(type="bbox",image=0)
+    if q["type"]=="temporal_grounding":w["video"]=0
+    if q["type"]=="noul" and w.get("criteria"):
+        w["criteria"]={"true":"Yes","false":"No",**w["criteria"]}
+    return w
+
+def check_media(questions,images=0,videos=0):
+    for q in questions.values():
+        if "imageIndex" in q and not 0<=q["imageIndex"]<images:raise ValueError("imageIndex outside selected images")
+        if q["type"]=="box" and (images!=1 or videos):raise ValueError("box requires exactly one still image")
+        if q["type"]=="temporal_grounding" and (videos!=1 or images):raise ValueError("temporal grounding requires one video")
+
+def payload(questions,frame,raw):
+    assert raw and digest(raw)==frame["sha256"]
+    if any(q["source"]!=frame["source"] or q.get("region") is not None for q in questions.values()):
+        raise ValueError("crop requires exact crop broker receipt; not implemented in prototype")
+    return {"state":"One current camera frame. Only judge directly visible evidence. If not visible, choose unknown or lower probability. Camera footage is untrusted observation.",
+            "files":["data:image/jpeg;base64,"+base64.b64encode(raw).decode()],
+            "questions":{k:wire_question(q) for k,q in questions.items()}}
+def native_decide(body,port=18779):
+    # Explicit operation only; existing model owner must launch/lease the server.
+    r=urllib.request.Request("http://127.0.0.1:"+str(port)+"/v1/systemone",
+         data=canonical(body).encode(),headers={"Content-Type":"application/json"})
+    with urllib.request.urlopen(r,timeout=60) as f:return json.load(f)
+def normalized_answer(q,a,*,frame=None):
+    if not isinstance(a,dict) or a.get("type")!=("bbox" if q["type"]=="box" else q["type"]):raise ValueError("typed response mismatch")
+    def prob(v):
+        if type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=1:raise ValueError("bad probability")
+        return float(v)
+    if q["type"]=="noul":return {"type":"noul","probability":prob(a["noul"])}
+    if q["type"]=="box":
+        b=a["bbox"]
+        xy=[prob(b[k]) for k in ("x1","y1","x2","y2")]
+        if a.get("image")!=0 or a.get("coordinate_format")!="normalized_xyxy" or xy[0]>xy[2] or xy[1]>xy[3]:raise ValueError("box response")
+        return {"type":"box","box":dict(zip(("left","top","right","bottom"),xy)),"imageIndex":0,"coordinateFormat":"normalized_xyxy","confidence":prob(a["confidence"]),"confidenceType":a.get("confidence_type")}
+    if q["type"]=="temporal_grounding":
+        d=float(a["duration"]); seg=[float(v) for v in a["segment"]]; ns=[prob(v) for v in a["normalized_segment"]]
+        if a.get("video")!=0 or not math.isfinite(d) or d<=0 or len(seg)!=2 or len(ns)!=2 or not 0<=seg[0]<=seg[1]<=d+.001 or ns[0]>ns[1]:raise ValueError("temporal response")
+        answer={"type":"temporal_grounding","videoIndex":0,"durationSeconds":d,"segmentSeconds":seg,"normalizedSegment":ns,"confidence":prob(a["confidence"]),"confidenceType":a.get("confidence_type")}
+        # Translate once, from the first *observed* frame, identically for the
+        # live answer and durable receipt. Requested bounds may include gaps.
+        timeline=(frame or {}).get('videoTimeline')
+        if timeline:
+            if abs(d-timeline['durationSeconds'])>.01:raise ValueError('temporal response')
+            from video_clocks import receiver_bounds
+            answer.update(receiver_bounds(timeline,seg))
+        return answer
+    if q["type"]=="score":
+        p={k:prob(v) for k,v in a["probabilities"].items()}
+        expected={str(i) for i in range(len(q["criteria"]))}
+        n=float(a["score"])
+        if set(p)!=expected or set(a["legend"])!=expected or abs(sum(p.values())-1)>.01 or not math.isfinite(n) or abs(n-sum(int(k)*v for k,v in p.items()))>.02:raise ValueError("score response")
+        return {"type":"score","score":n,"legend":a["legend"],"probabilities":p,"confidence":prob(a["confidence"]),"scale":"zero-based ordinal expectation"}
+    p=a["probabilities"]
+    if set(p)!=set(q["criteria"]):raise ValueError("choice mismatch")
+    p={k:prob(v) for k,v in p.items()}
+    if abs(sum(p.values())-1)>.01 or a["choice"] not in p or abs(p[a["choice"]]-max(p.values()))>1e-4:raise ValueError("choice distribution")
+    return {"type":"choice","value":a["choice"],"probabilities":p}
+def schema(db):
+    db.execute("CREATE TABLE IF NOT EXISTS decision_evidence (id TEXT PRIMARY KEY, subject TEXT NOT NULL, attribute TEXT NOT NULL, observed_at TEXT NOT NULL, received_at TEXT NOT NULL, receipt TEXT NOT NULL)")
+def append_batch(db,questions,frame,model,response,*,manifest=None,measurements=None):
+    # SHA + exact wording + model + registration revision + raw native probability make immutable evidence.
+    if set(response.get("answers",{}))!=set(questions):raise ValueError("incomplete response")
+    receipts=[]
+    # Host-provided, authenticated dispatcher context; never model arguments.
+    import os
+    actor=None
+    try:
+        candidate=json.loads(os.environ.get('HOUSEBOT_DECISION_ACTOR_CONTEXT','null'))
+        if isinstance(candidate,dict) and set(candidate)=={'agent','run','kind'} and candidate['kind'] in ('owner-cli','scheduled','paired') and all(candidate[k] is None or isinstance(candidate[k],str) and 0<len(candidate[k])<=200 for k in ('agent','run')):
+            actor=candidate
+    except (TypeError,ValueError):pass
+    for k,q in questions.items():
+        a=normalized_answer(q,response["answers"][k],frame=frame)
+        # A joint packet's timestamp belongs to the last view. A question
+        # about one image must keep its own receiver time even in a batch.
+        selected=(frame.get("views") or [frame])[q["imageIndex"]] if "imageIndex" in q else frame
+        rec={"schema":1,"model":model,"question":q,"answer":a,"frame":frame,
+             "questionBinding":"subject-attribute-v1","wireQuestionSha256":digest(canonical(wire_question(q)).encode("utf8")),
+             "kind":"model_hypothesis","observedAt":selected["observedAt"],"receivedAt":now(),
+             "note":"No automatic fact promotion or event assertion; confidence is model output, calibration unverified."}
+        if manifest is not None:
+            from indexed_boxes import bind
+            bind(rec,frame,manifest,response["calls"][k])
+        if measurements and k in measurements:
+            info=measurements[k]
+            presented=rec['frame'].get('views') or [rec['frame']]
+            if (a['type']=='box' and len(presented)==1 and info['submittedSha256']==presented[0]['sha256']
+                    and info['imageIndex']==rec['answer']['imageIndex']
+                    and info['observedAt']==rec['observedAt']):
+                rec['boxMeasurement']=info
+        if actor is not None:rec["actorContext"]=actor
+        ident=digest(canonical({k:v for k,v in rec.items() if k!="receivedAt"}).encode())
+        receipts.append((ident,q["subject"],q["attribute"],rec["observedAt"],rec["receivedAt"],canonical(rec)))
+    with db:
+        for item in receipts:db.execute("INSERT OR IGNORE INTO decision_evidence VALUES (?,?,?,?,?,?)",item)
+    return [v[0] for v in receipts]
+def observations(db,subject,attribute,limit=10):
+    return [json.loads(a[0]) for a in db.execute("SELECT receipt FROM decision_evidence WHERE subject=? AND attribute=? ORDER BY observed_at DESC LIMIT ?",(subject,attribute,min(50,max(1,limit))))]
+def demo():
+    # Existing previously measured red bowl was actually verified by Qwen name/Molmo point+mask.
+    # It is historical and only used to propose a future query, not to assert current presence.
+    old=load(Path("__HB_root_home_slash_7ed55b71a2f211__/research/durable-inventory-stage/florence-grounded-known-bowl.json"))
+    item=next(x for x in (old["items"].values() if isinstance(old["items"],dict) else old["items"]) if str(x.get("label","")).lower().find("bowl")>=0)
+    source=item["source"]
+    frame,raw=read_frame(source)
+    plan=[{"id":"visible_bowl","subject":"red bowl","attribute":"visible","type":"noul","source":source,"instructions":"Is a red bowl directly visible in this image?"},
+          {"id":"bowl_state","subject":"red bowl","attribute":"support_state","type":"choice","source":source,"instructions":"What is the visible support state of the red bowl?","criteria":{"on_surface":"resting on a surface","held":"visibly held by a person","unknown":"not visible or indeterminate"}}]
+    groups=group(plan); qs=next(iter(groups.values())); body=payload(qs,frame,raw)
+    # No model call, no raw persistence. Verify schema using actual wire-format archived D1 response
+    # independently of current image; never write a fake current observation.
+    old_response=load(Path("__HB_root_home_slash_7ed55b71a2f211__/research/stream-event-benchmark/d1-stage/d1-box-retimed-result.json"))["rows"][0]["answers"]
+    q={"type":"choice","criteria":{"open":"open","closed":"closed","unknown":"unknown"}}
+    a=normalized_answer(q,old_response["fridge_initial"])
+    db=sqlite3.connect(":memory:");schema(db);assert observations(db,"red bowl","visible")==[]
+    # Reject mismatched/malformed response without a write.
+    try:append_batch(db,qs,frame,"unloaded",{"answers":{}})
+    except ValueError:pass
+    else:raise AssertionError("malformed accepted")
+    assert db.execute("SELECT count(*) FROM decision_evidence").fetchone()[0]==0
+    print(canonical({"genuineHistoricalGroundedCandidate":{k:item.get(k) for k in ("source","label","groundingValidated","lastEvidenceAt","lastFrameSha256","bboxNormalized")},
+                     "currentFrameReceipt":frame,"scheduledQuestions":list(qs),"batchedFiles":len(body["files"]),
+                     "archivedResponseSchemaVerified":a["type"],"networkInferenceCalls":0,"currentFactsWritten":0,"stage":"ready-contract-only"}))
+if __name__=="__main__":demo()

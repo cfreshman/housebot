@@ -1,0 +1,28 @@
+param([Parameter(Mandatory=$true)][string]$Uid,[switch]$Apply,[float]$ExpectedDb=0,[float]$TargetDb=-7.5)
+$cs=@'
+using System;
+using System.Runtime.InteropServices;
+[ComImport,Guid("__HB_deployment_id_26f5d0c7799271__")]class CeilingEnum {}
+[ComImport,Guid("__HB_deployment_id_921a04c2092db3__"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface ICeilingEnum{
+ [PreserveSig]int EnumAudioEndpoints(int f,uint m,out IntPtr c);[PreserveSig]int GetDefaultAudioEndpoint(int f,int r,out ICeilingDevice d);[PreserveSig]int GetDevice([MarshalAs(UnmanagedType.LPWStr)]string id,out ICeilingDevice d);
+}
+[ComImport,Guid("__HB_deployment_id_2a45ba3a744ea6__"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface ICeilingDevice{[PreserveSig]int Activate(ref Guid iid,uint ctx,IntPtr a,[MarshalAs(UnmanagedType.IUnknown)]out object o);}
+[ComImport,Guid("__HB_deployment_id_009a78f03bb3aa__"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface ICeilingVolume{
+ [PreserveSig]int RegisterControlChangeNotify(IntPtr p);[PreserveSig]int UnregisterControlChangeNotify(IntPtr p);[PreserveSig]int GetChannelCount(out uint n);
+ [PreserveSig]int SetMasterVolumeLevel(float v,IntPtr p);[PreserveSig]int SetMasterVolumeLevelScalar(float v,IntPtr p);[PreserveSig]int GetMasterVolumeLevel(out float v);[PreserveSig]int GetMasterVolumeLevelScalar(out float v);
+ [PreserveSig]int SetChannelVolumeLevel(uint c,float v,IntPtr p);[PreserveSig]int SetChannelVolumeLevelScalar(uint c,float v,IntPtr p);[PreserveSig]int GetChannelVolumeLevel(uint c,out float v);[PreserveSig]int GetChannelVolumeLevelScalar(uint c,out float v);
+ [PreserveSig]int SetMute([MarshalAs(UnmanagedType.Bool)]bool v,IntPtr p);[PreserveSig]int GetMute([MarshalAs(UnmanagedType.Bool)]out bool v);[PreserveSig]int GetVolumeStepInfo(out uint s,out uint n);[PreserveSig]int VolumeStepUp(IntPtr p);[PreserveSig]int VolumeStepDown(IntPtr p);[PreserveSig]int QueryHardwareSupport(out uint m);[PreserveSig]int GetVolumeRange(out float min,out float max,out float step);
+}
+public static class CeilingHDMI {
+ static void Check(int h){if(h<0)Marshal.ThrowExceptionForHR(h);}
+ public static string Run(string uid,bool apply,float expected,float target){
+ var en=(ICeilingEnum)new CeilingEnum();ICeilingDevice d;Check(en.GetDevice(uid,out d));Guid g=typeof(ICeilingVolume).GUID;object o;Check(d.Activate(ref g,23,IntPtr.Zero,out o));var v=(ICeilingVolume)o;uint mask;float before,after,min,max,step,scalar;bool mute;Check(v.QueryHardwareSupport(out mask));Check(v.GetMasterVolumeLevel(out before));Check(v.GetVolumeRange(out min,out max,out step));Check(v.GetMute(out mute));if((mask&1)!=0||mute||max!=0||step<=0)throw new Exception("endpoint capability changed");
+ if(apply){if(Math.Abs(before-expected)>.01||target<min||target>max)throw new Exception("endpoint preimage mismatch");Check(v.SetMasterVolumeLevel(target,IntPtr.Zero));}
+ Check(v.GetMasterVolumeLevel(out after));Check(v.GetMasterVolumeLevelScalar(out scalar));if(apply&&Math.Abs(after-target)>.01){Check(v.SetMasterVolumeLevel(before,IntPtr.Zero));throw new Exception("endpoint gain readback mismatch; restored");}
+ return String.Format(System.Globalization.CultureInfo.InvariantCulture,"mask={0} beforeDb={1} afterDb={2} scalar={3} min={4} max={5} step={6} muted={7}",mask,before,after,scalar,min,max,step,mute);
+ }
+}
+'@
+if(-not ('CeilingHDMI' -as [type])){Add-Type -TypeDefinition }
+[CeilingHDMI]::Run($Uid, $Apply, $ExpectedDb, $TargetDb)
+

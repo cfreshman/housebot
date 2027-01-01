@@ -1,0 +1,8 @@
+param([string]$Transport='paired-browser-e2e')
+$ErrorActionPreference='Stop'
+$dir=$PSScriptRoot
+$py='__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe'
+$env:OMP_NUM_THREADS='1';$env:OPENBLAS_NUM_THREADS='1';$env:MKL_NUM_THREADS='1'
+$log=Join-Path $dir 'automatic-calibration.receipts.jsonl'
+& $py "$dir/automatic_offload_coordinator.py" 2>&1 | ForEach-Object {$_ | Add-Content -LiteralPath $log -Encoding utf8}
+

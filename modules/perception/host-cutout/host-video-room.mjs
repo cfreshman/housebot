@@ -1,0 +1,15 @@
+// Separate host-video room: never changes the existing intercom audio connection.
+// The server issues the token only to the resident and current camera-read guests.
+export async function joinHostVideo({sdk,grant,current,createTrack,onTrack=()=>()=>{},onPreview=()=>{},onState=()=>{}}){
+ const v=grant?.hostVideo;if(!v||!grant.accepted||!['resident','guest'].includes(grant.role)||v.role!==grant.role||v.sessionId!==grant.sessionId||v.epoch!==grant.epoch||!v.room||!v.identity||!v.token||!v.url||!v.residentParticipantId||!v.residentIdentity)throw Error('Exact accepted host-video grant required');
+ const ctx={sessionId:grant.sessionId,epoch:grant.epoch,participantId:grant.participantId,role:grant.role};const room=new sdk.Room({adaptiveStream:true,dynacast:true});let closed=false,local=null,pub=null,release=null,remoteSid=null;
+ const active=()=>!closed&&current(ctx)===true;
+ const allowed=(p,peer)=>active()&&grant.role==='guest'&&peer.identity===v.residentIdentity&&p.kind==='video'&&p.source===sdk.Track.Source.Camera&&p.trackName==='intercom-host-cutout';
+ function detach(){try{release?.()}catch{}release=null;remoteSid=null}
+ function offer(p,peer){if(allowed(p,peer))p.setSubscribed(true)}
+ room.on(sdk.RoomEvent.TrackPublished,offer);room.on(sdk.RoomEvent.ParticipantConnected,peer=>{for(const p of peer.trackPublications.values())offer(p,peer)});
+ room.on(sdk.RoomEvent.TrackSubscribed,(track,p,peer)=>{if(!allowed(p,peer)||remoteSid===p.trackSid){if(!allowed(p,peer))p.setSubscribed(false);return}detach();try{release=onTrack({participantId:v.residentParticipantId,track,context:ctx,active});remoteSid=p.trackSid}catch{p.setSubscribed(false)}});
+ room.on(sdk.RoomEvent.TrackUnsubscribed,(_track,p)=>{if(remoteSid===p.trackSid)detach()});room.on(sdk.RoomEvent.ParticipantDisconnected,peer=>{if(peer.identity===v.residentIdentity)detach()});room.on(sdk.RoomEvent.Disconnected,()=>{void close()});
+ async function close(){if(closed)return;closed=true;detach();onPreview(null);try{if(pub)await room.localParticipant.unpublishTrack(pub.track??local.track,false)}catch{}local?.close?.();await room.disconnect(false).catch(()=>{});onState('closed')}
+ try{if(!active())throw Error('Host call no longer accepted');await room.connect(v.url,v.token,{autoSubscribe:false});if(!active())throw Error('Host call ended');if(grant.role==='resident'){if(typeof createTrack!=='function')throw Error('Host track unavailable');local=await createTrack(active);if(!active()||!local||local.track.kind!=='video'||local.track.readyState!=='live')throw Error('Host track unavailable');pub=await room.localParticipant.publishTrack(local.track,{name:'intercom-host-cutout',source:sdk.Track.Source.Camera,simulcast:true,videoEncoding:{maxBitrate:900000,maxFramerate:20}});if(!active())throw Error('Host call ended');onPreview(local.track)}else for(const peer of room.remoteParticipants.values())for(const p of peer.trackPublications.values())offer(p,peer);onState('connected');return{close,room,context:ctx}}catch(e){await close();throw e}
+}

@@ -1,0 +1,52 @@
+[CmdletBinding()] param([ValidateSet('status','apply')][string]$Action='status',[ValidateRange(0,100)][int]$Percent=75,[string]$ExpectedHash='')
+$ErrorActionPreference='Stop'
+$repo=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$state=Join-Path $repo 'work/dot-linked-speakers'
+$config=Join-Path $state 'output-ceiling.json';$inventory=Join-Path $state 'output-ceiling-inventory.json';$receipt=Join-Path $state 'output-ceiling-receipts.json'
+$utf8=[Text.UTF8Encoding]::new($false)
+$hash=(Get-FileHash $config).Hash.ToLowerInvariant()
+$machine=(node --input-type=module -e "import {machine} from 'file:///$($repo -replace '\\','/')/config/machines.mjs';console.log(JSON.stringify({target:machine.mediaPiSshTarget,alias:machine.mediaPiPinnedHost}))")|ConvertFrom-Json
+$sshopt=@('-o','BatchMode=yes','-o','ConnectTimeout=5','-o','StrictHostKeyChecking=yes','-o',("HostKeyAlias="+$machine.alias),$machine.target)
+function Rain([string]$command){$x=ssh @sshopt "python3 -B ~/housebot-group-speaker/rain-ceiling-admin.py $command";if($LASTEXITCODE){throw 'Rain final adapter failed'};return ($x|ConvertFrom-Json)}
+function WriteAtomic([string]$path,[string]$value){$tmp=$path+'.'+[guid]::NewGuid().ToString('N')+'.tmp';[IO.File]::WriteAllText($tmp,$value,$utf8);[IO.File]::Move($tmp,$path,$true)}
+$desired=Get-Content $config -Raw|ConvertFrom-Json
+$box=(Get-Content $inventory -Raw|ConvertFrom-Json)|Where-Object {$_.kind -eq 'windows-endpoint'}
+$rainActual=Rain 'status';$boxActual=& "$PSScriptRoot/windows-endpoint-ceiling.ps1" -Uid $box.physicalUID
+$hub=Get-Content (Join-Path $state 'status.json') -Raw|ConvertFrom-Json
+if($Action -eq 'status'){
+ [pscustomobject]@{desired=$desired;sha256=$hash;rain=$rainActual;box=$boxActual;managedHub=$hub.outputCeilings;activeEndpoints=@($hub.devices|ForEach-Object{@{id=$_.id;ready=$_.ready}})}|ConvertTo-Json -Depth 8;return
+}
+if($ExpectedHash -ne $hash){throw 'Use status to obtain exact current config hash; apply requires -ExpectedHash'}
+if($Percent -eq $desired.defaultPercent){Write-Output 'No change: current ceiling already requested';return}
+$plan=node "$PSScriptRoot/admin-apply-plan.mjs" $config $inventory $receipt $Percent $ExpectedHash|ConvertFrom-Json
+if($LASTEXITCODE -or !$plan.targets){throw 'Invalid output cap plan'}
+$rain=$plan.targets|Where-Object {$_.adapter -eq 'pipewire-linear'};$win=$plan.targets|Where-Object {$_.adapter -eq 'windows-shared-endpoint-db'}
+if($rainActual.configSha256 -ne $hash -or [math]::Abs($rainActual.appliedGain-$rain.prior.appliedGain) -gt 0.000001){throw 'Rain actual preimage differs'}
+$live=Get-CimInstance Win32_Process|Where-Object {$_.Name -eq 'node.exe' -and $_.CommandLine -match 'speaker-hub.final-ceiling.candidate.mjs' -and $_.CommandLine -match 'dot-linked-speakers'}
+if(@($live).Count -ne 1){throw 'exact hub process unavailable'}
+$backup=Join-Path $state ('admin-ceiling-backup-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $backup|Out-Null
+Copy-Item -LiteralPath $config -Destination "$backup/desired.json";Copy-Item -LiteralPath $receipt -Destination "$backup/receipt.json"
+$rainChanged=$false;$boxChanged=$false;$hubStopped=$false;$newPid=$null
+function StartHub([string]$name){Start-Process -FilePath 'C:/Program Files/nodejs/node.exe' -ArgumentList @("$repo/control/speaker-hub.final-ceiling.candidate.mjs","$state/config.json") -WorkingDirectory "$repo/control" -WindowStyle Hidden -RedirectStandardOutput "$backup/$name.out.log" -RedirectStandardError "$backup/$name.err.log" -PassThru}
+try{
+ $a=Rain "apply --percent $($rain.nextPercent) --expected-sha $hash --config-sha $($plan.nextSha)";$rainChanged=$true
+ if([math]::Abs($a.appliedGain-$rain.next.appliedGain) -gt 0.000001){throw 'Rain new gain mismatch'}
+ & "$PSScriptRoot/windows-endpoint-ceiling.ps1" -Uid $win.physicalUID -Apply -ExpectedDb $win.oldDb -TargetDb $win.nextDb;$boxChanged=$true
+ Stop-Process -Id $live.ProcessId;$hubStopped=$true
+ WriteAtomic $config $plan.desired
+ WriteAtomic $receipt (ConvertTo-Json -InputObject @($plan.targets|ForEach-Object {$_.next}) -Depth 8)
+ $new=StartHub 'apply';$newPid=$new.Id
+ $ok=$false
+ for($i=0;$i -lt 60;$i++){Start-Sleep -Milliseconds 500;if($new.HasExited){throw 'hub failed'};try{$s=Get-Content "$state/status.json" -Raw|ConvertFrom-Json;if($s.at -gt ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()-3000) -and $s.outputCeilings -and @($plan.targets|Where-Object {[math]::Abs($s.outputCeilings.($_.id).gain-$_.next.appliedGain) -gt 0.000001}).Count -eq 0 -and @($s.devices|Where-Object {$_.id -in @('rain-speaker','box-hdmi','__HB_installation_label_081a2c2dde42a4__-speaker') -and $_.ready}).Count -eq 3){$ok=$true;break}}catch{}}
+ if(!$ok){throw 'hub applied ceiling rejoin not verified'}
+ # Services import updated Rain adapter and preserve source's native scalar. No Soloist restart.
+ ssh @sshopt 'systemctl --user restart housebot-program-duck turtle-hares-timers turtle-hares-media'
+ if($LASTEXITCODE){throw 'Rain adapter service refresh failed'}
+ Write-Output "Applied final ceiling $Percent%; source and hardware controls unchanged."
+}catch{
+ if($newPid){Stop-Process -Id $newPid -ErrorAction SilentlyContinue}
+ if($boxChanged){& "$PSScriptRoot/windows-endpoint-ceiling.ps1" -Uid $win.physicalUID -Apply -ExpectedDb $win.nextDb -TargetDb $win.oldDb}
+ if($rainChanged){Rain "apply --percent $($rain.oldPercent) --expected-sha $($plan.nextSha) --config-sha $hash"|Out-Null}
+ if($hubStopped){Copy-Item -LiteralPath "$backup/desired.json" -Destination $config -Force;Copy-Item -LiteralPath "$backup/receipt.json" -Destination $receipt -Force;StartHub 'rollback'|Out-Null}
+ throw
+}

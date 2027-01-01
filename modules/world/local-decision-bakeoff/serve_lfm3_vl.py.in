@@ -1,0 +1,79 @@
+"""Native Windows local vision service; selected VL or Omni, same loopback and shared GPU lease."""
+from pathlib import Path
+import json,os,socket,subprocess,sys,time,urllib.request,datetime as dt
+HERE=Path(__file__).resolve().parent; STATE=HERE.parents[1]/'state'
+sys.path.insert(0,str(HERE.parents[1]/'src/housebot/runtime'))
+from perception_scheduler import exclusive_resource
+from perception_health import TransitionCapacity
+ROOT=Path('D:/HousebotModels');EXE=ROOT/'minicpm-v46-gguf/runtime/llama-server.exe';FFDIR=Path('__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin')
+SPECS={
+ 'vl':{'model':ROOT/'lfm3-vl-2b-gguf/LFM3-VL-2B-Q4_K_M.gguf','proj':ROOT/'lfm3-vl-2b-gguf/mmproj-LFM3-VL-2B-Q8_0.gguf','size':1099627808,'projSize':203031872,'alias':'lfm3-vl-2b','label':'LFM3-VL-2B Q4_K_M + Q8 projector','audio':False},
+ 'omni':{'model':ROOT/'lfm3-omni-2b-gguf/LFM3-Omni-2B-Q4_K_M.gguf','proj':ROOT/'lfm3-omni-2b-gguf/mmproj-LFM3-Omni-2B-Q8_0.gguf','size':1099630080,'projSize':506842528,'alias':'lfm3-omni-2b','label':'LFM3-Omni-2B Q4_K_M + Q8 projector','audio':True}}
+PORT=18781;STATUS=HERE/'lfm3-service-status.json';STOP=HERE/'lfm3-service.stop';LOG=HERE/'lfm3-service.log'
+def publish(doc):
+    tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps(doc),encoding='utf8')
+    for n in range(6):
+        try:tmp.replace(STATUS);return
+        except PermissionError:time.sleep(.03*(n+1))
+def health():return json.loads((STATE/'perception-health.json').read_text(encoding='utf8'))
+def metadata(mode):
+    spec=SPECS[mode];return {'visionMode':mode,'model':spec['label'],'modelAlias':spec['alias'],'capabilities':{'image':True,'video':True,'audio':spec['audio']},'reasoning':mode=='vl','videoSampleFps':2.0,'runtime':'llama.cpp b13368 7b923e60a Vulkan Windows','endpoint':f'http://127.0.0.1:{PORT}/v1/chat/completions','supervisorPid':os.getpid()}
+def fresh_capacity(after,ram,gpu,stop,seconds=20):
+    end=time.monotonic()+seconds
+    gate=TransitionCapacity(after)
+    while time.monotonic()<end and not stop():
+        try:
+            if gate.enough(health(),ram,gpu) and time.monotonic()<end and not stop():return True
+        except (OSError,ValueError,KeyError):pass
+        time.sleep(.5)
+    return False
+def serve(mode='vl',should_switch=lambda:False,on_ready=lambda:None,warm_swap=False):
+    spec=SPECS[mode];assert EXE.is_file() and spec['model'].stat().st_size==spec['size'] and spec['proj'].stat().st_size==spec['projSize'] and (FFDIR/'ffmpeg.exe').is_file()
+    def stopping():return STOP.exists() or should_switch()
+    if stopping():return
+    with socket.socket() as s:s.bind(('127.0.0.1',PORT))
+    if warm_swap:
+        # Actual current SenseNova remains resident. Wait for old vision buffers to be released.
+        # Variant-specific pre-admission includes measured VL footprint, Omni projector delta and slack.
+        gpu_admission = 2950 if mode=='vl' else 3000
+        if not fresh_capacity(time.time(),2048,gpu_admission,stopping):raise RuntimeError('replacement headroom unavailable')
+    else:
+        gate=TransitionCapacity(time.time())
+        if not gate.enough(health(),4500,4000,require_new_report=False) or stopping():raise RuntimeError('host memory unavailable')
+    cmd=[str(EXE),'-m',str(spec['model']),'--mmproj',str(spec['proj']),'--alias',spec['alias'],'-c','4096','-b','512','-ub','512','--load-mode','mmap','--parallel','1','-t','2','-tb','2','--host','127.0.0.1','--port',str(PORT),'--no-webui','--no-warmup','--video-fps','2.0','--video-timestamp-interval','500','--video-ffmpeg-dir',str(FFDIR),'--temp','0' if mode=='omni' else '0.1','--top-p','1.0','--top-k','50','--min-p','0.0','--repeat-penalty','1.1','--timeout','90','-ngl','99','--device','Vulkan0','--mmproj-device','Vulkan0']
+    if mode=='omni':cmd+=['--reasoning','off']
+    start=time.time();publish({'state':'starting',**metadata(mode),'startedUnix':start})
+    logfile=HERE/f'lfm3-{mode}-service.log'
+    with logfile.open('a',encoding='utf8') as log:
+        p=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW|subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+        try:
+            for n in range(120):
+                if p.poll() is not None:raise RuntimeError(f'child exited {p.returncode}')
+                if stopping():return
+                try:
+                    with urllib.request.urlopen(f'http://127.0.0.1:{PORT}/health',timeout=1) as res:
+                        if res.status==200:break
+                except OSError:pass
+                time.sleep(.5)
+            else:raise RuntimeError('server startup deadline')
+            if warm_swap and not fresh_capacity(time.time(),0,1024,stopping,seconds=12):raise RuntimeError('replacement did not preserve memory reserve')
+            def ready_status():
+                try:h=health()
+                except (OSError,ValueError):h={}
+                publish({'state':'ready',**metadata(mode),'serverPid':p.pid,'startedUnix':start,'lastCheckUnix':time.time(),'gpuUsedMiB':h.get('gpu',{}).get('usedMiB'),'gpuFreeMiB':h.get('gpu',{}).get('freeMiB'),'ramAvailableMiB':h.get('ram',{}).get('availableMiB'),'validatedInference':False})
+            ready_status();on_ready()
+            last=time.monotonic()
+            while p.poll() is None and not stopping():
+                if time.monotonic()-last>=2:ready_status();last=time.monotonic()
+                time.sleep(.25)
+            if not stopping():raise RuntimeError('vision child unexpectedly exited')
+        finally:
+            if p.poll() is None:p.terminate()
+            try:p.wait(timeout=10)
+            except subprocess.TimeoutExpired:p.kill();p.wait(timeout=5)
+            publish({'state':'stopped',**metadata(mode),'serverPid':p.pid,'lastCheckUnix':time.time()})
+def main():
+    with exclusive_resource(STATE/'runtime-leases/box-gpu-heavy.lock') as got:
+        if not got:raise SystemExit('shared GPU lease busy')
+        serve()
+if __name__=='__main__':main()

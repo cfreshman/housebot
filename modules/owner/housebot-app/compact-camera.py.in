@@ -1,0 +1,9 @@
+from pathlib import Path
+d=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage');p=d/'camera-stream-provider.mjs';s=p.read_text(encoding='utf-8');s=s.replace("return {open,pull,close:id=>","return {enabled:!!enabled,open,pull,close:id=>");p.write_text(s,encoding='utf-8')
+p=d/'housebot-provider.mjs';s=p.read_text(encoding='utf-8');s=s.replace("if(op==='room')return get('/api/housebot')","if(op==='room'){const r=await get('/api/housebot');return {...r,mediaAvailable:media?.enabled===true}}");p.write_text(s,encoding='utf-8')
+p=d/'app.mjs';s=p.read_text(encoding='utf-8-sig')
+s=s.replace("const box=panel(c.id,row('State',c.status),row('Observed',when(c.observedAt)))","const box=panel(c.id,node('p',c.status+' · '+when(c.observedAt),'muted'))")
+s=s.replace("const receipt=node('p','No frame requested','muted');const b=node('button','Get current frame')","const receipt=node('p','','muted');const b=node('button','Get current frame')")
+s=s.replace("const v=node('video',null,'camera');v.hidden=true;const live=node('button','Start native video'),msg=node('p','On-demand encrypted native stream','muted');live.onclick=()=>{live.disabled=true;v.hidden=false;mediaViews.push(attachCameraStream(v,newClient(),c.id,x=>msg.textContent=x))};box.append(v,live,msg,image,b,receipt)","if(r.mediaAvailable===true){const v=node('video',null,'camera');v.hidden=true;const live=node('button','Live video'),msg=node('p','','muted');live.onclick=()=>{live.disabled=true;v.hidden=false;mediaViews.push(attachCameraStream(v,newClient(),c.id,x=>msg.textContent=x))};box.append(v,live,msg)}box.append(image,b,receipt)")
+s=s.replace("node('p','Measured reconstruction loads on request.','muted')","node('p','Measured reconstruction','muted')")
+p.write_text(s,encoding='utf-8')

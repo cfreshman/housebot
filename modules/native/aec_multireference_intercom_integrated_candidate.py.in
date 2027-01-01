@@ -1,0 +1,522 @@
+"""Staged additive playback-reference support: no capture launched by import.
+Supply an authenticated, pinned transport command only after Mac system-audio
+recording is granted; all playback PCM remains in RAM.
+"""
+import collections,ctypes as C,json,math,subprocess,threading,time
+from pathlib import Path
+import numpy as np
+from scipy import signal
+from aec_realtime import ReferenceBuffer, AlignedEcho, FRAME, ROOT
+from speex_echo_local import RATE, Echo
+
+class MacReference(ReferenceBuffer):
+    """Reads the dedicated Mac audio-only helper over an enrolled transport."""
+    def __init__(self, command):
+        super().__init__()
+        if not isinstance(command,(tuple,list)) or not command:raise ValueError("authenticated transport command required")
+        self.command=tuple(command);self.stage="starting";self.failure=None;self.closed=False;self.proc=None
+        self.verified=False
+        self.thread=threading.Thread(target=self._run,daemon=True,name="mac-playback-reference");self.thread.start()
+    @staticmethod
+    def _read_exact(file,count):
+        chunks=[];left=count
+        while left:
+            x=file.read(left)
+            if not x:return None
+            chunks.append(x);left-=len(x)
+        return b"".join(chunks)
+    def _run(self):
+        while not self.closed:
+            try:
+                self.stage="connecting";self.verified=False
+                p=subprocess.Popen(self.command,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                                  bufsize=0,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                self.proc=p
+                line=p.stdout.readline(256)
+                h=json.loads(line)
+                if h.get("type")!="playback-pcm" or h.get("source")!="mac-system-output" or h.get("format")!="f32le" or h.get("channels")!=1:
+                    raise ValueError("unexpected playback header")
+                rate=h.get("rate")
+                if type(rate) is not int or not 8000<=rate<=192000 or rate*FRAME%RATE:
+                    raise ValueError("unsupported native sample rate")
+                count=rate*FRAME//RATE;g=math.gcd(rate,RATE)
+                history=collections.deque(maxlen=3)
+                self.discontinuity();self.stage="stream";self.failure=None
+                while not self.closed:
+                    b=self._read_exact(p.stdout,4*count)
+                    if b is None:break
+                    x=np.frombuffer(b,dtype="<f4")
+                    if not np.all(np.isfinite(x)):raise ValueError("nonfinite PCM")
+                    history.append(x.copy())
+                    if len(history)!=3:continue
+                    # Two neighboring 80ms blocks are ample FIR context; trim
+                    # exactly one middle 80ms block at a constant rational rate.
+                    z=signal.resample_poly(np.concatenate(history),RATE//g,rate//g)[FRAME:2*FRAME]
+                    if len(z)!=FRAME:raise ValueError("resampling length")
+                    y=np.rint(np.clip(z,-1,32767/32768)*32768).astype("<i2")
+                    if np.max(np.abs(y.astype(np.int32)))>12:self.verified=True
+                    self.append(y)
+            except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as e:
+                self.failure=type(e).__name__
+            finally:
+                p=self.proc;self.proc=None
+                if p and p.poll() is None:p.terminate()
+                self.discontinuity();self.verified=False;self.stage="disconnected"
+            if not self.closed:time.sleep(1.)
+    def close(self):
+        self.closed=True
+        if self.proc and self.proc.poll() is None:self.proc.terminate()
+
+class MultiEcho(Echo):
+    """Speex multichannel playback reference, one microphone, N far-end channels."""
+    def __init__(self,channels,filter_ms=350,frame=160):
+        self.frame=frame;self.channels=channels
+        self.lib=C.CDLL(str(Path(__file__).resolve().parent/"aec-speexdsp-build"/"build"/"Release"/"libspeexdsp.dll"))
+        ptr=C.POINTER(C.c_int16)
+        self.lib.speex_echo_state_init_mc.argtypes=[C.c_int,C.c_int,C.c_int,C.c_int];self.lib.speex_echo_state_init_mc.restype=C.c_void_p
+        self.lib.speex_echo_ctl.argtypes=[C.c_void_p,C.c_int,C.c_void_p];self.lib.speex_echo_ctl.restype=C.c_int
+        self.lib.speex_echo_state_destroy.argtypes=[C.c_void_p]
+        self.lib.speex_echo_state_reset.argtypes=[C.c_void_p]
+        self.lib.speex_echo_cancellation.argtypes=[C.c_void_p,ptr,ptr,ptr]
+        self.state=self.lib.speex_echo_state_init_mc(frame,int(RATE*filter_ms/1000),1,channels)
+        if not self.state:raise RuntimeError("Speex multichannel init")
+        sr=C.c_int(RATE)
+        if self.lib.speex_echo_ctl(self.state,24,C.byref(sr))!=0:self.close();raise RuntimeError("Speex rate")
+    def process(self,near,far):
+        a=np.ascontiguousarray(near,dtype=np.int16)
+        b=np.ascontiguousarray(far,dtype=np.int16)
+        if a.ndim!=1 or b.shape!=(len(a),self.channels) or len(a)%self.frame:raise ValueError("PCM interleaved reference shape")
+        out=np.empty_like(a);p=C.POINTER(C.c_int16)
+        for i in range(0,len(a),self.frame):
+            self.lib.speex_echo_cancellation(self.state,a[i:i+self.frame].ctypes.data_as(p),b[i:i+self.frame].ctypes.data_as(p),out[i:i+self.frame].ctypes.data_as(p))
+        return out
+
+class _NoFilter:
+    def reset(self):pass
+    def close(self):pass
+
+class Alignment(AlignedEcho):
+    """Independent physical/network alignment from the original unchanged mic."""
+    def __init__(self,ref):
+        super().__init__(ref,echo=_NoFilter())
+    def prepare(self,near):
+        self.count+=len(near);self.mics.append(near.copy())
+        if len(self.mics)>=12 and (self.count//FRAME)%5==0:self._estimate()
+        gen,_lo,end,recent,stamp=self.ref.snapshot(FRAME)
+        level=recent.astype(np.float64)
+        info={"mode":"unavailable","correlation":round(self.correlation,3),"referenceStage":getattr(self.ref,"stage",None),
+              "referenceGeneration":gen,"referenceFailure":getattr(self.ref,"failure",None),
+              "referenceSamples":end,"referenceAgeMs":round((time.monotonic()-stamp)*1000,1) if stamp else None,
+              "referenceVerified":bool(getattr(self.ref,"verified",True)),
+              "referenceLatestRms":round(float(np.sqrt(np.mean(level*level))),2) if len(level) else None,
+              "referenceLatestPeak":round(float(np.max(np.abs(level))),2) if len(level) else None,
+              "receivedFramesTotal":getattr(self.ref,"received_frames_total",None),
+              "nonzeroFramesTotal":getattr(self.ref,"nonzero_frames_total",None),
+              "lastNonzeroAgeMs":round((time.monotonic()-self.ref.last_nonzero)*1000,1) if getattr(self.ref,"last_nonzero",0) else None}
+        if callable(getattr(self.ref,"metadata",None)):info.update(self.ref.metadata())
+        if getattr(self.ref,"expected_active",True) is False:
+            # This physical output only renders in the linked group. Inactive
+            # membership isn't missing coverage; active with no reference is.
+            info["mode"]="inactive";return None,info
+        # Silence is only trustworthy if source is known working. An ungranted
+        # Mac CoreAudio permission may itself look like zero-valued samples.
+        if not getattr(self.ref,"verified",True):return None,info
+        if self.ref.end>=2*RATE and time.monotonic()-self.ref.last<.5:
+            _g,_lo,_hi,recent,_stamp=self.ref.snapshot(2*RATE)
+            if len(recent)==2*RATE and np.max(np.abs(recent.astype(np.int32)))<=12:
+                info["mode"]="silent-reference";return None,info
+        if self.offset is None or self.ref.generation!=self.generation or time.monotonic()-self.ref.last>1:
+            info["mode"]="aligning";return None,info
+        base=self.count-len(near)+self.offset
+        lead=960
+        if getattr(self.ref,"adaptive_lead",False):
+            # Local WASAPI loopback does not necessarily have a network-sized
+            # 60ms lookahead. Choose the causal filter's reference lead from
+            # actual buffered coverage; keep stable until generation/path
+            # changes or data cannot satisfy the current lead.
+            available=end-(base+len(near))
+            if available<0:info["mode"]="aligning";return None,info
+            key=(gen,self.offset)
+            if getattr(self,"_lead_key",None)!=key:
+                self._lead_key=key;self._selected_lead=max(0,min(960,((available-160)//160)*160))
+            elif self._selected_lead>available:
+                self._selected_lead=max(0,((available-160)//160)*160)
+            lead=self._selected_lead
+        start=base+lead
+        far=self.ref.get(start,len(near),self.generation)
+        if far is None:info["mode"]="aligning";return None,info
+        info.update(mode="aligned",referenceRms=float(np.sqrt(np.mean(far.astype(float)**2))),offset=self.offset,leadSamples=lead)
+        return far,info
+
+def can_initialize_from_guided(shadow,generation,mic_count):
+    return (shadow.offset is not None and shadow.generation==generation and shadow.guided_match_count>=3
+            and shadow.confirmed>=2 and shadow.correlation>=.31 and bool(shadow.last_match)
+            and 0<=mic_count-shadow.last_match<=int(.8*RATE))
+
+def can_flush_verified_quiet(selected,sig,sources,trained):
+    return trained>=RATE and all(k in sources and sources[k].get("mode")=="silent-reference" and
+        sources[k].get("alignmentHeld") and sources[k].get("referenceVerified",False) and
+        (sources[k]["referenceGeneration"],sources[k]["offset"],sources[k].get("leadSamples",960))==old
+        for k,old in zip(selected,sig))
+
+def covered_causal_quiet(ref,end,length,generation,mic_end_ms,*,wall=time.time,clock=time.monotonic,pause=time.sleep,stats=None):
+    """Read actual required causal interval; only cold future-buffer deficit may wait.
+    Never label absent samples silent. Bounded by two existing capture frames;
+    a queued/stale capture never waits. No normal aligned path delay.
+    """
+    data=ref.get(end-length,length,generation)
+    if data is not None:return np.max(abs(data.astype(np.int32)))<=12
+    wait_ms=2*FRAME*1000/RATE
+    capture_age=wall()*1000-mic_end_ms
+    if (ref.generation!=generation or not getattr(ref,"verified",False) or
+        end<=ref.end or end-length<max(0,ref.end-len(ref.data)) or
+        not 0<=capture_age<wait_ms):return False
+    # Only wait for genuine producer samples that have not arrived yet.
+    # The capture timestamp and required end stay FIXED during the wait.
+    deadline=clock()+(wait_ms-capture_age)/1000.
+    while clock()<deadline:
+        if ref.generation!=generation or not getattr(ref,"verified",False):return False
+        if ref.end>=end:
+            data=ref.get(end-length,length,generation)
+            return data is not None and np.max(abs(data.astype(np.int32)))<=12
+        pause(min(.005,max(0.,deadline-clock())))
+    # On Windows the last scheduled sleep can wake after the deadline.
+    # Recheck the original interval once, without waiting another tick.
+    if stats is not None:stats["deadlineChecks"]+=1
+    if ref.generation!=generation or not getattr(ref,"verified",False) or clock()-ref.last>.5 or ref.end<end:return False
+    data=ref.get(end-length,length,generation)
+    valid=data is not None and len(data)==length and np.max(abs(data.astype(np.int32)))<=12
+    if valid and stats is not None:stats["deadlineCovered"]+=1
+    return valid
+
+class RainAlignmentWithShadow(Alignment):
+    """Existing Rain alignment remains the real filter input; an independent
+    multiband shadow corroborates unique bulk delay for numeric path receipts."""
+    def __init__(self,ref):
+        from aec_guided_rain_alignment_candidate import GuidedRainAlignment
+        super().__init__(ref);self.shadow=GuidedRainAlignment(ref);self._native_status=None;self._native_status_check=0.;self._native_clock_anchor=None;self._mic_end_ms=None
+    def reset_capture(self):
+        super().reset_capture()
+        self._checked_shadow_match=None;self._reacquire_candidate=None;self._reacquire_scores=None
+        if hasattr(self,"shadow"):self.shadow.reset_capture()
+    def close(self):
+        self.shadow.close();super().close()
+    def set_frame_time(self,ms):
+        from aec_guided_rain_alignment_candidate import native_reference_anchor
+        self.shadow.set_frame_time(ms);self._mic_end_ms=ms
+        now=time.monotonic()
+        if now>=self._native_status_check:
+            self._native_status_check=now+.4
+            try:self._native_status=json.loads(self.shadow.group.read_text(encoding="utf-8-sig"))
+            except (OSError,ValueError):self._native_status=None
+        self._native_clock_anchor=None
+        if ms is not None and self._native_status is not None:
+            try:self._native_clock_anchor=native_reference_anchor(self._native_status,self.ref.metadata(),self.ref.generation,time.time()*1000)
+            except (ValueError,TypeError,KeyError,StopIteration):pass
+    def _causal(self,offset):
+        from aec_guided_rain_alignment_candidate import causal_offset
+        return self._native_clock_anchor is None or causal_offset(self._native_clock_anchor,self._mic_end_ms,self.count,offset)
+    def _historical_silence(self):
+        if not getattr(self.ref,"verified",False) or time.monotonic()-self.ref.last>.5:return False
+        anchor=self._native_clock_anchor
+        if anchor is None:return self._mic_end_ms is not None and abs(time.time()*1000-self._mic_end_ms)<4*FRAME*1000/RATE
+        if self.offset is not None and self.generation==self.ref.generation and self._causal(self.offset):
+            end=self.count+self.offset+getattr(self,"_selected_lead",960);length=2*RATE
+        else:
+            # No trusted offset yet: only a fully retained causal search span
+            # can establish silence. Do not infer it from newer samples.
+            index,utc,unc=anchor;end=round(index+(self._mic_end_ms+unc-utc)*RATE/1000);length=int(4.5*RATE)
+            if not hasattr(self,"_quiet_stats"):self._quiet_stats={"deadlineChecks":0,"deadlineCovered":0}
+            return covered_causal_quiet(self.ref,end,length,self.ref.generation,self._mic_end_ms,stats=self._quiet_stats)
+        far=self.ref.get(end-length,length,self.ref.generation)
+        return far is not None and np.max(abs(far.astype(np.int32)))<=12
+    def _estimate(self):
+        gen,_,_,recent,stamp=self.ref.snapshot(2*RATE)
+        if gen==self.generation and self.offset is not None and getattr(self.ref,"verified",False) and len(recent)==2*RATE and time.monotonic()-stamp<.5 and np.max(abs(recent.astype(np.int32)))<=12 and self._historical_silence():return
+        # Native timing can disprove a held offset (future reference), but
+        # never initializes cancellation on timing alone. A fresh independent
+        # waveform candidate must establish the replacement.
+        if self._native_clock_anchor is not None and self.offset is not None and not self._causal(self.offset):
+            self.offset=self.candidate=None;self.confirmed=0;self._causal_rejections=getattr(self,"_causal_rejections",0)+1
+        if self.offset is None and can_initialize_from_guided(self.shadow,gen,self.count) and self._causal(self.shadow.offset):
+            self.generation=gen;self.offset=self.candidate=self.shadow.offset;self.confirmed=self.shadow.confirmed;self.correlation=self.shadow.correlation;self.last_estimate=self.count
+            return
+        # When a verified native timestamp exists, only the bounded causal
+        # guided search may choose a new offset; the old arrival-index search
+        # can match reference samples from several seconds in the future.
+        if self._native_clock_anchor is None:super()._estimate()
+    def _reacquire(self):
+        # Legacy estimator holds corrections smaller than 120 ms indefinitely.
+        # Independently corroborated current-generation waveform may relocate a
+        # held Rain alignment, but a timing prior alone may never do so.
+        shadow=self.shadow; gen=self.ref.generation
+        if (self.offset is None or self.generation!=gen or shadow.generation!=gen
+            or not getattr(self.ref,'verified',False) or time.monotonic()-self.ref.last>.5
+            or shadow.offset is None or not self._causal(shadow.offset) or abs(shadow.offset-self.offset)<int(.03*RATE)
+            or shadow.confirmed<2 or shadow.correlation<.31 or not shadow.last_match
+            or not 0<=self.count-shadow.last_match<=int(.8*RATE)
+            or getattr(self,'_checked_shadow_match',None)==shadow.last_match):return False
+        self._checked_shadow_match=shadow.last_match
+        near=np.concatenate(tuple(self.mics))[-12000:]; start=self.count-len(near)
+        if len(near)<FRAME*6:return False
+        b=signal.sosfilt(self.sos,near.astype(np.float32)/32768)
+        def score(offset):
+            x=self.ref.get(start+offset-8,len(near)+16,gen)
+            if x is None:return None
+            a=signal.sosfilt(self.sos,x.astype(np.float32)/32768)
+            return max(abs(float(np.dot(a[i:i+len(b)],b)))/(np.linalg.norm(a[i:i+len(b)])*np.linalg.norm(b)+1e-12) for i in range(17))
+        held=score(self.offset); proposed=score(shadow.offset)
+        if held is None or proposed is None:return False
+        self._reacquire_scores=(round(held,3),round(proposed,3))
+        # Two separate current waveform windows must each materially favor the
+        # same candidate. Never move because of silence or unrelated near speech.
+        if proposed<.32 or proposed-held<.12:
+            self._reacquire_candidate=None;return False
+        previous=getattr(self,'_reacquire_candidate',None)
+        self._reacquire_candidate=(gen,shadow.offset,shadow.last_match)
+        if previous is None or previous[0]!=gen or abs(previous[1]-shadow.offset)>int(.005*RATE) or shadow.last_match-previous[2]<int(.2*RATE):return False
+        self.offset=self.candidate=shadow.offset;self.confirmed=shadow.confirmed;self.correlation=shadow.correlation;self.last_estimate=self.count
+        self._reacquire_candidate=None;self._reacquire_count=getattr(self,'_reacquire_count',0)+1
+        return True
+    def prepare(self,near):
+        f,info=super().prepare(near);_,s=self.shadow.prepare(near)
+        if self.offset is not None and not self._causal(self.offset):
+            self.offset=self.candidate=None;self.confirmed=0;self._causal_rejections=getattr(self,"_causal_rejections",0)+1
+            f=None;info.update(mode="aligning",offset=None,referenceRms=None)
+        historical_active=info.get("mode")=="silent-reference" and not self._historical_silence()
+        if hasattr(self,"_quiet_stats"):info["causalQuiet"]=dict(self._quiet_stats)
+        if historical_active:info.update(mode="aligning",offset=self.offset)
+        if self._reacquire() or (historical_active and self.offset is not None and self.generation==self.ref.generation and self._causal(self.offset)):
+            # Recompute frame reference at the corrected offset without adding
+            # the same mic frame a second time. Bank signature resets Rain only.
+            lead=info.get('leadSamples',960);base=self.count-len(near)+self.offset
+            f=self.ref.get(base+lead,len(near),self.generation)
+            if f is None:info.update(mode='aligning',offset=self.offset)
+            else:info.update(mode='aligned',offset=self.offset,leadSamples=lead,referenceRms=float(np.sqrt(np.mean(f.astype(float)**2))))
+        from aec_guided_rain_alignment_candidate import implied_delay_ms
+        info.update(reacquisitionCount=getattr(self,'_reacquire_count',0),reacquisitionWaveformScores=getattr(self,'_reacquire_scores',None),nativeCausalRejections=getattr(self,'_causal_rejections',0),nativeImpliedDelayMs=round(implied_delay_ms(self._native_clock_anchor,self._mic_end_ms,self.count,self.offset),2) if self._native_clock_anchor is not None and self.offset is not None else None,nativeCausalClockUncertaintyMs=self._native_clock_anchor[2] if self._native_clock_anchor is not None else None)
+        agrees=self.offset is not None and s.get("offset") is not None and abs(self.offset-s["offset"])<=int(.012*RATE)
+        info.update(nativeTimingShadowAgreement=bool(agrees),nativeTimingShadowCorrelation=s.get("correlation"),nativeTimingShadowCompetingPeak=s.get("competingPeak"),nativeTimingShadowLastMatchAgeMs=s.get("lastMatchAgeMs"),nativeTimingShadowLastMatchSample=self.shadow.last_estimate,nativeTimingShadowConfirmations=self.shadow.confirmed)
+        info.update(nativeTimingShadowOffset=self.shadow.offset,observedDelayPeaks=self.shadow.guided_peaks,observedDelayTracks=self.shadow.guided_tracks,guidedPriorCount=self.shadow.guided_prior_count)
+        if info.get("mode")=="silent-reference" and self.offset is not None and self.generation==info.get("referenceGeneration"):
+            info.update(alignmentHeld=True,offset=self.offset,leadSamples=getattr(self,"_selected_lead",960),referenceRms=0.)
+        return f,info
+
+def condition_echo_inputs(echo,near,refs,max_scale=8.):
+    """Common reversible internal integer conditioning for low-level room
+    samples. Same scale for microphone and every reference, preserve output
+    units before existing AGC; no change to acoustic/speaker or mic gain.
+    """
+    a=np.asarray(near,dtype=np.int16);b=np.asarray(refs,dtype=np.int16)
+    peak=max(1,int(np.max(abs(a.astype(np.int32)))),int(np.max(abs(b.astype(np.int32)))))
+    scale=max(1.,min(float(max_scale),30000./peak))
+    if scale<=1.:return echo.process(a,b),1.
+    x=np.rint(a.astype(np.float32)*scale).astype(np.int16);y=np.rint(b.astype(np.float32)*scale).astype(np.int16)
+    result=echo.process(x,y)
+    return np.rint(result.astype(np.float32)/scale).astype(np.int16),scale
+
+class MultiAlignedEcho:
+    """Each active render source has its own delay; joint MISO echo filter.
+    Retain independent filter banks so transient Mac outages cannot erase the
+    existing Rain-only adaptation. Source switches/generation changes reset
+    only affected filter banks. No unaligned source is pre-mixed/subtracted.
+    """
+    def __init__(self,refs,calibration=None):
+        from aec_multiband_candidate import MultibandAlignment
+        from aec_native_calibrated_alignment_candidate import NativeCalibratedAlignment
+        self.alignments={k:(NativeCalibratedAlignment(v,k,calibration) if calibration and k in ("box-toshiba-hdmi:ch1","box-toshiba-hdmi:ch2","__HB_installation_label_081a2c2dde42a4__-speaker") else MultibandAlignment(v) if k=="mac" or getattr(v,"alignment_method",None)=="multiband" else RainAlignmentWithShadow(v) if (k=="rain" or k.startswith("rain:ch")) and getattr(v,"endpoint",None) else Alignment(v)) for k,v in refs.items()}
+        self.banks={}
+        from aec_reference_monitor_candidate import ReferenceProjectionMonitor
+        self.reference_metrics=ReferenceProjectionMonitor()
+    def reset_capture(self):
+        self.reference_metrics.gap()
+        for a in self.alignments.values():a.reset_capture()
+        for e,_sig,_trained in self.banks.values():e.close()
+        self.banks.clear()
+    def process(self,raw,frame_end_ms=None):
+        near=np.asarray(raw,dtype=np.int16)
+        if len(near)!=FRAME:return near,{"mode":"passthrough","reason":"frame size"}
+        far={};sources={}
+        for k,a in self.alignments.items():
+            if hasattr(a,"set_frame_time"):a.set_frame_time(frame_end_ms)
+            f,inf=a.prepare(near);inf.update(micSampleCount=a.count,lastAlignmentSample=a.last_estimate,alignmentConfirmations=a.confirmed,heldOffset=a.offset,heldLeadSamples=getattr(a,"_selected_lead",960));sources[k]=inf
+            if f is not None:far[k]=f
+        self.intercom_frame=(frame_end_ms,far,sources)  # ephemeral same-frame references; no retention
+        # A previously aligned, currently verified-silent channel remains in
+        # the existing joint filter basis while its partner is active; this
+        # avoids retraining on every stereo pan or quiet channel. A source
+        # with unknown timing/coverage is never fabricated as silence.
+        if far:
+            for selected,(_echo,sig,trained) in self.banks.items():
+                if trained<RATE or not set(far).issubset(set(selected)):continue
+                extras=[]
+                for k,old in zip(selected,sig):
+                    q=sources.get(k,{})
+                    if k in far:continue
+                    if q.get("mode")=="silent-reference" and q.get("referenceVerified") and q.get("alignmentHeld") and (q.get("referenceGeneration"),q.get("offset"),q.get("leadSamples",960))==old:extras.append(k)
+                    else:break
+                else:
+                    for k in extras:far[k]=np.zeros_like(near)
+                    break
+        # One fixed active set per bank; independent channels passed interleaved.
+        keys=tuple(k for k in self.alignments if k in far);modes={k:v["mode"] for k,v in sources.items()}
+        unavailable=[k for k,m in modes.items() if m not in ("aligned","silent-reference","inactive")]
+        info={"mode":"passthrough","referenceStage":"stream" if far or any(m=="silent-reference" for m in modes.values()) else "unavailable",
+              "sources":sources,"referenceCoverage":"partial" if unavailable else "complete","unavailableSources":unavailable,
+              "aligned":bool(far)}
+        if not keys:
+            for selected,(echo,sig,trained) in self.banks.items():
+                if can_flush_verified_quiet(selected,sig,sources,trained):
+                    z=np.zeros_like(near) if len(selected)==1 else np.zeros((len(near),len(selected)),dtype=np.int16)
+                    echo.process(np.zeros_like(near),z)
+            self.reference_metrics.gap()
+            if not unavailable:info["mode"]="silent-reference"
+            elif any(m=="silent-reference" for m in modes.values()):info["mode"]="partial-silent-reference"
+            return near,info
+        nr=float(np.sqrt(np.mean(near.astype(float)**2)))
+        # While a new joint filter learns, Rain's existing mono filter remains
+        # available. One-source banks use exactly the preexisting native Echo.
+        choices=[keys]
+        rain_keys=tuple(k for k in keys if k=="rain" or k.startswith("rain:ch"))
+        if rain_keys and rain_keys!=keys:choices.append(rain_keys)
+        for selected in choices:
+            sig=tuple((sources[k]["referenceGeneration"],sources[k]["offset"],sources[k].get("leadSamples",960)) for k in selected)
+            bank=self.banks.get(selected)
+            if bank is None or bank[1]!=sig:
+                if bank:bank[0].close()
+                bank=(Echo() if len(selected)==1 else MultiEcho(len(selected)),sig,0)
+            echo,_,trained=bank
+            refs=far[selected[0]] if len(selected)==1 else np.column_stack([far[k] for k in selected])
+            result,conditioning_scale=condition_echo_inputs(echo,near,refs)
+            trained+=len(near);self.banks[selected]=(echo,sig,trained)
+            rr=float(np.sqrt(np.mean(result.astype(float)**2)))
+            fr=max(sources[k].get("referenceRms",0.) or 0. for k in selected)
+            info.update(referenceRms=round(fr,2),nearRms=round(nr,2),residualRms=round(rr,2),trainedMs=trained*1000//RATE,internalConditioningScale=round(conditioning_scale,3),
+                        correlation=max(sources[k]["correlation"] for k in selected))
+            # A zero/quiet CURRENT far frame does not remove the causal
+            # acoustic tail from the already-trained native filter. It must
+            # still process real verified reference samples; no raw fallback.
+            # An unknown or unavailable source is never inferred silent.
+            reasons=info.setdefault("filterRejections",[])
+            quiet=fr<8
+            verified=all(sources[k].get("referenceVerified",False) and sources[k].get("mode") in ("aligned","silent-reference") for k in selected)
+            if trained<RATE:reasons.append("bank-training");continue
+            if quiet and not verified:reasons.append("quiet-reference-unverified");continue
+            if rr>nr*1.18+8:reasons.append("residual-quality");continue
+            info["filterResult"]="verified-quiet-tail" if quiet else "active-reference"
+            info["mode"]="cancelled";info["cancelledSources"]=list(selected)
+            if set(selected)!=set(keys):info["referenceCoverage"]="partial"
+            try:
+                metrics=self.reference_metrics.offer(near,result,refs,(selected,sig))
+                if metrics is not None:info["referenceCoherentMetrics"]=metrics
+            except (ValueError,RuntimeError):pass
+            return result,info
+        self.reference_metrics.gap()
+        info["cancelledSources"]=[]
+        return near,info
+    def close(self):
+        self.reset_capture()
+        self.reference_metrics.close()
+        for a in self.alignments.values():a.close()
+
+class TLSMacReference(MacReference):
+    """One enrolled Mac, TLS 1.3, exact client certificate, private LAN bind.
+    Start explicitly by constructing with the existing certificate directory.
+    No disk audio, no public HTTP route, no additional service credentials.
+    """
+    def __init__(self,host,port,certdir):
+        import socket,ssl,ipaddress
+        addr=ipaddress.ip_address(host)
+        if addr.version!=4 or not addr.is_private or addr.is_loopback or addr.is_unspecified:
+            raise ValueError("private LAN IPv4 required")
+        if not 1024<=port<=65535:raise ValueError("private listener port")
+        ReferenceBuffer.__init__(self)
+        self.stage="starting";self.failure=None;self.closed=False;self.proc=None;self.verified=False
+        self.received_frames_total=0;self.nonzero_frames_total=0;self.last_nonzero=0.
+        self.connection=None;self.listener=None
+        certdir=Path(certdir)
+        self.pin=ssl.PEM_cert_to_DER_cert((certdir/"client.crt").read_text())
+        self.ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ctx.minimum_version=self.ctx.maximum_version=ssl.TLSVersion.TLSv1_3
+        self.ctx.verify_mode=ssl.CERT_REQUIRED
+        self.ctx.load_verify_locations(cafile=str(certdir/"client.crt"))
+        self.ctx.load_cert_chain(str(certdir/"server.crt"),str(certdir/"server.key"))
+        self.host=host;self.port=port
+        self.thread=threading.Thread(target=self._run,daemon=True,name="mac-playback-tls");self.thread.start()
+    def _run(self):
+        import socket,ssl
+        try:
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as listener:
+                self.listener=listener
+                if hasattr(socket,"SO_EXCLUSIVEADDRUSE"):listener.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+                listener.bind((self.host,self.port));listener.listen(1);listener.settimeout(1)
+                self.stage="listening"
+                while not self.closed:
+                    try:raw,_peer=listener.accept()
+                    except socket.timeout:continue
+                    try:
+                        with raw:
+                            raw.settimeout(5)
+                            with self.ctx.wrap_socket(raw,server_side=True) as tls:
+                                self.connection=tls
+                                if tls.getpeercert(binary_form=True)!=self.pin:raise PermissionError("unexpected enrolled peer")
+                                tls.sendall(b"HBPCM1\r\n")
+                                tls.settimeout(100)
+                                with tls.makefile("rb",buffering=0) as f:
+                                    self.stage="awaiting-consent"
+                                    h=json.loads(f.readline(256))
+                                    tls.settimeout(5)
+                                    self._receive(tls,h)
+                    except (ValueError,OSError,RuntimeError,ssl.SSLError) as e:
+                        self.failure=type(e).__name__
+                    finally:
+                        self.connection=None;self.discontinuity();self.verified=False
+                        self.stage="listening"
+        except OSError as e:
+            self.failure=type(e).__name__
+        finally:
+            self.listener=None;self.stage="closed" if self.closed else "unavailable"
+    def _receive(self,tls,h):
+        import socket
+        if h.get("type")!="playback-pcm" or h.get("source")!="mac-system-output" or h.get("format")!="f32le" or h.get("channels")!=1:
+            raise ValueError("unexpected playback header")
+        rate=h.get("rate")
+        if type(rate) is not int or not 8000<=rate<=192000 or rate*FRAME%RATE:
+            raise ValueError("unsupported native sample rate")
+        from aec_stream_resample_candidate import CausalPCM16
+        count=rate*FRAME//RATE;resampler=CausalPCM16(rate);last_block=None
+        self.discontinuity();self.verified=False;self.stage="stream";self.failure=None
+        pending=bytearray()
+        while not self.closed:
+            try:
+                b=tls.recv(4*count-len(pending))
+            except socket.timeout:
+                if self.stage!="stream-idle":
+                    self.discontinuity();resampler=CausalPCM16(rate);last_block=None
+                self.stage="stream-idle"
+                continue
+            if not b:break
+            self.stage="stream"
+            pending.extend(b)
+            if len(pending)<4*count:continue
+            b=bytes(pending);pending.clear()
+            x=np.frombuffer(b,dtype="<f4")
+            if not np.all(np.isfinite(x)):raise ValueError("nonfinite PCM")
+            now=time.monotonic()
+            if last_block is not None and now-last_block>.5:
+                self.discontinuity();resampler=CausalPCM16(rate)
+            last_block=now
+            y=resampler.process(x)
+            if len(y)!=FRAME:raise ValueError("resampling length")
+            self.received_frames_total+=1
+            if np.max(np.abs(y.astype(np.int32)))>12:
+                self.verified=True;self.nonzero_frames_total+=1;self.last_nonzero=time.monotonic()
+            self.append(y)
+    def close(self):
+        self.closed=True
+        for x in (self.connection,self.listener):
+            if x is not None:
+                try:x.close()
+                except OSError:pass
+
+

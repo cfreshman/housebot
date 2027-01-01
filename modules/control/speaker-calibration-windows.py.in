@@ -1,0 +1,31 @@
+"""Single announced 1.5s original non-musical TV calibration; no system gain or default changes."""
+import argparse,hashlib,json,pathlib,struct,subprocess,sys,time,re,math,array
+p=argparse.ArgumentParser();p.add_argument("--device-uid",required=True);p.add_argument("--renderer",required=True);a=p.parse_args()
+RATE=48000;out=array.array("f")
+for i in range(RATE*3//2):
+ t=i/RATE;section=min(2,int(t/.5));u=t-.5*section
+ if u<.38:
+  env=max(0,min(1,u/.02,(.38-u)/.02))
+  f0=[700,1100,500][section];df=[2000,-650,2400][section]
+  value=.16*env*math.sin(2*math.pi*(f0*u+df*u*u/(2*.38)))
+ else:value=0
+ out.extend((value,value))
+if sys.byteorder!="little":out.byteswap()
+data=out.tobytes();pathlib.Path(r"__HB_root_platform_slash_79f01eb0b9ccb8__/work/dot-linked-speakers/box-tv-calibration-f32le.bin").write_bytes(data)
+proc=subprocess.Popen([a.renderer,"render","--device-uid",a.device_uid],stdin=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+try:
+ ready=proc.stderr.readline().decode(errors="replace")
+ if "Housebot group renderer ready" not in ready:raise RuntimeError(ready)
+ before=time.perf_counter_ns();wall=time.time_ns();after=time.perf_counter_ns();host=(before+after)//2;schedule=host+1_200_000_000
+ for i in range(0,len(data),480*8):
+  pcm=data[i:i+480*8];stamp=schedule+round(i/8/48000*1e9)
+  proc.stdin.write(struct.pack("<QII",stamp,len(pcm)//8,0)+pcm);proc.stdin.flush()
+ deadline=schedule+3_000_000_000;wait=(deadline-time.perf_counter_ns())/1e9
+ if wait>0:time.sleep(wait)
+ proc.stdin.close();receipt=proc.stderr.read().decode(errors="replace");rc=proc.wait(timeout=4)
+ found=re.search(r"first-rendered hostNs=(\d+) scheduledNs=(\d+)",receipt)
+ if rc or not found:raise RuntimeError(f"renderer receipt unavailable {rc}: {receipt}")
+ actual=int(found[1]);scheduled=int(found[2])
+ print(json.dumps({"deviceId":"box-hdmi","endpointUid":a.device_uid,"referenceSha256":hashlib.sha256(data).hexdigest(),"durationMs":1500,"peak":.16,"requestedHostNs":schedule,"rendererScheduledHostNs":scheduled,"rendererAtHostNs":actual,"rendererAtWallNs":wall+actual-host,"hostWallReadUncertaintyNs":after-before,"rendererReceipt":ready.strip()+"\n"+receipt.strip()}))
+finally:
+ if proc.poll() is None:proc.terminate();proc.wait(timeout=3)

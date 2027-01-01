@@ -1,0 +1,15 @@
+import sys,time,pathlib,subprocess
+root=pathlib.Path("__HB_root_home_slash_7ed55b71a2f211__")
+sys.path[:0]=[str(root/"research/rtmp-local-bakeoff"),str(root/"src/housebot/perception")]
+from direct_gopro import DirectGoPro
+from local_udp_fanout_nativecopy import LocalUdpFanout
+camera=DirectGoPro(root/"state/gopro-cohn/living.json")
+fanout=LocalUdpFanout(camera.ip,8555,clock_source="living",clock_path=root/"state/camera-clock-living.json")
+try:
+    time.sleep(2)
+    print("initial packet age",fanout.clock_probe.decoder_status().get("packetAge"),flush=True)
+    if fanout.clock_probe.decoder_status().get("packetAge",999)>2:
+        camera.start(8555)
+        print("restarted original SuperView transport",flush=True)
+    while True:time.sleep(5)
+finally:fanout.close()

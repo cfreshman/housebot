@@ -1,0 +1,75 @@
+'use strict';
+// Read published status only. Never issue a probe, reserve capacity, change
+// model, use a private URL, or override the scheduler's own admission decision.
+const {readFileSync,existsSync}=require('node:fs');
+const {createHash}=require('node:crypto');
+const {dirname,resolve}=require('node:path');
+function file(path){
+ try{return JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''))}catch{return null}
+}
+const stateOf=v=>typeof v==='string'&&/^[a-z][a-z-]{0,56}$/.test(v)?v:'unknown';
+function summarize(group,vision,decision,change,now=Date.now(),fallback=null){
+ if(!group||!Number.isInteger(group.supervisorPid)||!Number.isFinite(group.atUnix)||
+    !Number.isFinite(new Date(group.atUnix*1000).getTime()))return;
+ const same=row=>row?.supervisorPid===group.supervisorPid;
+ const status=(name,row)=>{
+   if(!same(row)||group[name+'State']!==row.state)return 'unknown';
+   if(row.state==='ready'&&(!Number.isInteger(row.serverPid)||group[name]!==row.serverPid))return 'unknown';
+   return stateOf(row.state);
+ };
+ const visual=status('vision',vision),judge=status('decision',decision);
+ const current=visual==='ready'&&vision.visionMode===group.visionMode?stateOf(group.visionMode):null;
+ const failed=same(change)&&change.state==='unavailable'&&Number.isFinite(change.atUnix)&&
+    change.atUnix<=group.atUnix&&visual==='unavailable'&&vision.reason===change.reason;
+ const fallbackEligible=visual==='unavailable'&&judge==='ready'&&group.state==='vision-unavailable'&&
+   group.dynamicVision===true&&now-group.atUnix*1000>=0&&now-group.atUnix*1000<=5000&&
+   Number.isFinite(group.ramAvailableMiB)&&group.ramAvailableMiB>=2048&&
+   Number.isFinite(group.gpuFreeMiB)&&group.gpuFreeMiB>=2048&&group.gpuFreeMiB<2950&&
+   fallback?.verified===true&&fallback?.switchPending===false;
+ // The still-image selector has an independent provider when the native
+ // supervisor reports vision-unavailable. Its lease and health check are
+ // part of the actual request. A configured route is not a ready model.
+ const alternate=group.state==='vision-unavailable'&&visual!=='ready'&&fallback?.alternateStills===true;
+ const onRequest=alternate||fallbackEligible;
+ const report={reportedAt:new Date(group.atUnix*1000).toISOString(),
+   ageMs:Math.round(now-group.atUnix*1000),decision:judge,descriptionService:onRequest?'on-demand-check-required':visual,
+   nativeDescriptionService:visual,
+   ...(alternate?{descriptionVariant:'vl',onDemand:true,stillProvider:'configured-alternate',
+     stillAdmission:'checked-by-describe-scene',healthVerified:false}:{}),
+   ...(Number.isFinite(group.ramAvailableMiB)&&Number.isFinite(group.gpuFreeMiB)?{capacitySnapshot:{hostAvailableMiB:group.ramAvailableMiB,deviceAvailableMiB:group.gpuFreeMiB,reservedForThisQuery:false}}:{}),
+   ...(fallbackEligible&&!alternate?{descriptionVariant:'vl',onDemand:true,contextTokens:4096,lastValidatedInferenceSeconds:fallback.inferenceSeconds}:{}),
+   ...(current?{residentVariant:current}:{}),
+   ...(failed&&change.reason==='replacement headroom unavailable'?
+     {lastSwitch:{requested:stateOf(change.requested),reason:'replacement memory unavailable',
+       reportedAt:new Date(change.atUnix*1000).toISOString()}}:{})};
+ const note=alternate
+   ?'For still images, describe_scene checks the configured alternate provider inside the request. Call it directly when a new view would help. No separate reservation tool or preflight is needed. Native device capacity does not measure that provider. A successful answer is not guaranteed. Audio and video use a different path.'
+   :fallbackEligible
+   ?'describe_scene checks capacity for a still inside the request. No separate preflight is needed. No visual provider is reserved. A later request can fail during admission or loading. This says nothing about clip or audio availability.'
+   :visual==='unavailable'
+   ?'A description model was unavailable at the report time. This leaves sensor coverage unknown. History, measurements and typed judgments have separate availability.'
+   :'Supervisor report only. Resident service, sensor availability and successful interpretation are separate checks.';
+ const recovery=report.lastSwitch&&group.dynamicVision&&!alternate?
+    'The supervisor rechecks capacity on demand. The last failure describes that request. A later change in resources may allow a different outcome.':undefined;
+ return {...report,note,...(recovery?{recovery}:{})};
+}
+function reported(cfg){
+ if(!cfg?.enabled||!cfg.localModelResidency||typeof cfg.describeSceneScript!=='string')return;
+ try{
+   const folder=resolve(dirname(cfg.describeSceneScript),'../local-decision-bakeoff-stage');
+   const read=name=>file(resolve(folder,name+'.json'));
+   const proof=read('vision-constrained-validation');
+   const digest=path=>{try{return createHash('sha256').update(readFileSync(path)).digest('hex')}catch{return null}};
+   const verified=proof?.schema===1&&proof?.result==='completed-normal-describe-scene'&&
+      proof.files?.residency===digest(resolve(folder,'model_residency.py'))&&
+      proof.files?.provider===digest(resolve(folder,'vision_constrained.py'))&&
+      proof.files?.identity===digest(resolve(dirname(cfg.describeSceneScript),'describe_scene_clip.py'));
+   // Read only the configured feature switch. Do not invoke a client,
+   // collect connection details or inspect a credential.
+   const alternateStills=existsSync(resolve(folder,'mac_lfm3_still_route.py'))&&
+     read('__HB_installation_label_df650b05e393c4__-lfm3-provider')?.enabled===true;
+   return summarize(read('group-model-service-status'),read('lfm3-service-status'),
+        read('sensenova-service-status'),read('vision-switch-status'),Date.now(),{verified,alternateStills,inferenceSeconds:proof?.inferenceSeconds,switchPending:existsSync(resolve(folder,'vision-switch-request.json'))});
+ }catch{return undefined}
+}
+module.exports={reported,summarize};

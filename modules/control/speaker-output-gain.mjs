@@ -1,0 +1,13 @@
+// Independent post-mix calibration; no source or system volume mutation.
+export class SpeakerOutputGain{
+ constructor(){this.current=1;this.targetDb=0;this.calibrationDb=0;this.volumePercent=100;this.targetMuted=false;this.peakLimited=0;this.maxInputPeak=0;this.maxOutputPeak=0;}
+ setDb(db){this.setControls({calibrationDb:db,volumePercent:100});}
+ setControls({calibrationDb=0,volumePercent=100}){if(!Number.isFinite(calibrationDb)||calibrationDb< -24||calibrationDb>18||!Number.isFinite(volumePercent)||volumePercent<0||volumePercent>100)throw Error('invalid speaker controls');this.calibrationDb=calibrationDb;this.volumePercent=volumePercent;this.targetMuted=volumePercent===0;this.targetDb=this.targetMuted?-96:calibrationDb+60*Math.log10(volumePercent/100);}
+
+ apply(samples){const target=this.targetMuted?0:10**(this.targetDb/20);if(target===1&&this.current===1)return samples;const out=new Float32Array(samples.length),alpha=1-Math.exp(-1/4800);let gain=this.current;
+ for(let i=0;i<samples.length;i+=2){gain+=(target-gain)*alpha;if(Math.abs(target-gain)<1e-7)gain=target;for(let ch=0;ch<2;ch++){const input=samples[i+ch],raw=input*gain,a=Math.abs(raw);this.maxInputPeak=Math.max(this.maxInputPeak,Math.abs(input));if(a>.95){this.peakLimited++;out[i+ch]=Math.sign(raw)*(.95+.05*Math.tanh((a-.95)/.05));}else out[i+ch]=raw;this.maxOutputPeak=Math.max(this.maxOutputPeak,Math.abs(out[i+ch]));}}
+ this.current=gain;return out;}
+ snapshot(){return {targetDb:this.targetDb,instantaneousDb:this.current>0?20*Math.log10(this.current):null,calibrationDb:this.calibrationDb,volumePercent:this.volumePercent,muted:this.targetMuted,peakLimitedSamples:this.peakLimited,maxInputPeak:this.maxInputPeak,maxOutputPeak:this.maxOutputPeak};}
+}
+export function parseOutputGain(value){if(typeof value==='number')value={calibrationDb:value,volumePercent:100};if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['calibrationDb','volumePercent'].includes(k)))throw Error('invalid output gain entry');const out={calibrationDb:value.calibrationDb??0,volumePercent:value.volumePercent??100};if(!Number.isFinite(out.calibrationDb)||out.calibrationDb< -24||out.calibrationDb>18||!Number.isFinite(out.volumePercent)||out.volumePercent<0||out.volumePercent>100)throw Error('invalid output gain controls');return out;}
+export function updateOutputGains(raw,allowed,map){if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid output gain map');for(const [id,value] of Object.entries(raw)){if(!allowed.has(id))throw Error('unknown speaker output');parseOutputGain(value);}for(const id of allowed){if(!map.has(id))map.set(id,new SpeakerOutputGain());map.get(id).setControls(parseOutputGain(raw[id]??0));}return map;}

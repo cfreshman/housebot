@@ -1,0 +1,106 @@
+.workTable{position:relative;display:flex;flex:1;min-height:0;min-width:0;width:100%;background:#f5f2e9;color:#171716;font:inherit}
+.workTable [hidden]{display:none!important}.tableViewport{position:relative;isolation:isolate;flex:1;min-height:320px;overflow:hidden;touch-action:none;background:#f5f2e9;background-image:radial-gradient(#b9b4a6 .8px,transparent .8px);cursor:grab}
+.tableWorld{position:absolute;width:1px;height:1px;left:0;top:0;transform-origin:0 0}.tableObject{position:absolute;box-sizing:border-box;border:1px solid #23211b;border-radius:7px;overflow:hidden;box-shadow:2px 3px 0 #17171618;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;padding:12px;text-align:left;white-space:normal;min-height:0;color:#25221b}
+.tableObject .tableKind{font-size:10px;text-transform:uppercase;color:#625b4e}.tableObject b{font-size:17px}.tableObject .tablePreview{font-size:13px;font-weight:400;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}.tableObject .tableAuthor{font-size:11px;margin-top:auto;color:#625b4e}.tableObject.landmark{border:0;box-shadow:none;background:transparent!important}.tableObject.landmark b{font-size:32px;text-transform:uppercase;letter-spacing:-.07em}.tableObject.landmark .tableAuthor,.tableObject.landmark .tableKind{display:none}.tableObject.document{border-radius:2px;background:white!important}.tableObject.document .tablePreview{font-family:Georgia,serif}.tableObject.image{background:white!important}.tableObject.image figure{width:100%;flex:1;min-height:0;margin:0}.tableObject.image img{width:100%;height:100%;object-fit:contain}.tableObject.image .tablePreview,.tableObject.image .tableKind,.tableWorld.far .tablePreview,.tableWorld.far .tableAuthor{display:none}
+.workTable button{font:inherit;color:inherit;touch-action:manipulation}.tableFloatTop{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:8px;z-index:20;max-width:510px;align-items:center}.tableSearchPill{display:flex;flex:1;min-width:0;align-items:center;gap:10px;background:white;border:1px solid #d2cec4;border-radius:999px;box-shadow:0 3px 10px #17171618;height:46px;padding:0 14px;color:#555;text-align:left}.tableSearchPill svg,.tableRound svg{width:23px;height:23px;flex:none}.tableRound{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;border:1px solid #d2cec4;background:white;box-shadow:0 3px 10px #17171618;padding:0;flex:none}.tableRound[aria-pressed=true]{background:#ffe16c;border-color:#151514}
+.tableNavigation{position:absolute;left:12px;right:12px;bottom:12px;z-index:20;display:flex;justify-content:space-between;pointer-events:none;gap:8px}.tableNavigation>*{pointer-events:auto}.tableNavigation .tableRound{margin-left:auto}.tableZoom{display:flex;align-items:center;background:white;border:1px solid #d2cec4;border-radius:999px;padding:3px;gap:5px;box-shadow:0 3px 10px #17171618;font-size:12px}.tableZoom button{width:36px;height:36px;min-height:36px;background:white;border-radius:50%;border:none;padding:0}
+.tableSelection{position:absolute;border:2px solid #245e96;background:#9bc4f22e;pointer-events:none;z-index:10}.tableSelectTray{position:absolute;bottom:12px;left:12px;right:12px;z-index:22;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:white;border:1px solid #cec9be;border-radius:17px;box-shadow:0 4px 18px #17171626;flex-wrap:wrap}.tableSelectTray>div{display:flex;gap:5px;flex-wrap:wrap}.tableSelectTray button{border:1px solid #c9c5bc;background:white;border-radius:10px;padding:9px;font-size:12px;min-height:42px}.tableSelectTray .tablePrimary{background:#ffce4f;border-color:#151514;font-weight:700}.tableStatus{position:absolute;top:66px;left:14px;z-index:24;font:12px/1.4 ui-monospace,monospace;border-radius:20px;padding:4px 9px;background:white;pointer-events:none}.tableStatus:empty{display:none}
+.tableFind,.tableDisplay{background:#fff;display:flex;flex:1;min-height:0;flex-direction:column}.tableFindBar{display:flex;align-items:center;gap:10px;padding:14px 12px}.tableSearchPill input{border:0;background:transparent;width:100%;flex:1;min-width:0;font:16px inherit}.tableFindCaption{font-size:12px;color:#625b4e;margin:4px 16px}.tableResults{padding:0 16px;overflow:auto}.tableResult{display:block;width:100%;padding:15px 1px;text-align:left;background:white;border:0;border-bottom:1px solid #e5e3dd;border-radius:0;font-weight:650;font-size:16px}
+.tablePaper{flex:1;min-height:0;overflow:auto;padding:clamp(20px,5vw,38px);width:100%;max-width:850px;margin:0 auto;overflow-wrap:anywhere}.tablePaper h2{font-size:clamp(28px,5vw,38px);line-height:1.12;letter-spacing:-.045em;margin:0 0 24px}.tableFullText{white-space:pre-wrap;font-size:17px;line-height:1.6;user-select:text}.tableDisplay[data-kind=document] .tableFullText{font:18px/1.65 Georgia,serif}.tablePaper figure{margin:0 0 18px}.tablePaper figure img{max-width:100%;height:auto;display:block;margin:auto;object-fit:contain}.tableCredit{font-size:12px;color:#655f53;margin-top:24px}.tableDisplayActions{flex:none;display:flex;justify-content:space-between;align-items:center;gap:14px;background:white;padding:10px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid #ddd}.tableDisplayActions button{min-height:44px;border:1px solid #ccc;background:white;border-radius:10px;padding:8px 12px}.tableDisplayActions .tableRound{border:0;box-shadow:none;font-size:25px}
+@media(hover:none) and (pointer:coarse){.tableZoom{display:none}}
+@media(max-width:470px){.tableSelectTray>div{flex:1 1 100%;justify-content:space-between}.tableSelectTray button{flex:1}.tableSelectTray .tableClear{flex:0 0 42px}.tablePaper{padding:22px 18px}}
+
+.workTable{flex-direction:column;background:var(--table-bg,#f5f2e9)}.tableViewport{background-color:var(--table-bg,#f5f2e9);background-image:radial-gradient(var(--table-grid,#b9b4a6) .8px,transparent .8px)}.tableHeading{display:flex;align-items:center;gap:12px;padding:8px 12px;min-width:0}.tableHeadingName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tableBack{background:#fff;border:1px solid #d2cec4;border-radius:10px;padding:6px 10px;flex:none}
+
+/* Chaptered tables share the standard pan, pinch, search and selection surface. */
+.atlasMap{min-height:44px;padding:0 16px;background:white;border:1px solid #0002;border-radius:26px;box-shadow:0 2px 4px #0001;font:600 14px/1 -apple-system,sans-serif}
+.atlasPane{--ink:#172332;--mark:#d4ed93;--paper:#fffcf5;--round:15px}
+.atlasPane[data-book=greeter]{--ink:#123d89;--mark:#8df0e6;--round:26px}
+.atlasPane[data-book=iii]{--ink:#2b2957;--mark:#bbf7e6;--round:9px}
+.atlasPane[data-book=donate]{--ink:#161714;--mark:#d3ff7a;--round:3px}
+.atlasPane[data-book=webcast]{--ink:#282525;--mark:#ffc266;--round:11px}
+.atlasPane[data-book=bitspace]{--ink:#1f2433;--mark:#74cbef;--round:1px}
+.atlasPane[data-book=pangaea]{--ink:#82361e;--mark:#ffe9a0;--round:12px}
+.atlasPane[data-book=logcal]{--ink:#184f44;--mark:#c2fa96;--round:16px}
+.atlasPane[data-book=freshman]{--ink:#20202d;--mark:#fca28c;--round:6px}
+.atlasPane[data-book=library]{--ink:#18343a;--mark:#f9dcb4;--round:5px}
+.atlasPane[data-book=postco]{--ink:#133874;--mark:#ffb592;--round:10px}
+.atlasPane[data-book=turtle]{--ink:#1f2426;--mark:#ffd540;--round:19px}
+.atlasPane[data-book=sheet]{--ink:#4c244a;--mark:#ffb587;--round:6px}
+.atlasPane[data-book=embeds]{--ink:#3f3291;--mark:#f8edaf;--round:22px}
+.workTable .tableObject.atlasObject{align-items:flex-start;justify-content:flex-start;text-transform:none;font:400 20px/1.28 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:-.3px;gap:8px;padding:19px 22px;border:1.6px solid #1819272e;border-radius:var(--round);box-shadow:0 3px 0 #0d192015;color:#18212a}
+.workTable .atlasObject b{font:700 24px/1.12 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:-.88px;text-transform:none;white-space:normal;overflow-wrap:anywhere;text-align:left;flex-shrink:0}
+.atlasObject .tableKind,.atlasTotal{font:600 14px/1.12 Noto,monospace;letter-spacing:.035em;color:inherit;display:block;text-transform:none;opacity:.75;white-space:pre}
+.workTable .atlasObject .tablePreview{font:400 19px/1.31 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:-.28px;-webkit-line-clamp:3;overflow:hidden;color:inherit}
+.workTable .atlasObject.atlas-cover{isolation:isolate;background:var(--ink)!important;color:#fffef8;border-color:transparent;gap:12px;box-shadow:0 5px 0 #15192924;padding:22px 24px}
+.atlas-cover .tableKind{color:var(--mark);opacity:1;letter-spacing:.14em}
+.workTable .atlas-cover b{font-size:39px;line-height:1;letter-spacing:-1.65px;max-width:77%}
+.workTable .atlas-cover .tablePreview{max-width:79%;font-size:20px;line-height:1.24}
+.atlasStamp{position:absolute;right:15px;top:21px;display:block;width:94px;height:94px;color:var(--mark);transform:rotate(-8deg)}
+.workTable .atlas-section.landmark{gap:8px;padding:12px 4px 10px 18px;border:none;border-left:9px solid var(--atlas-tone);border-radius:0;box-shadow:none;color:var(--ink)}
+.workTable .atlas-section b{font-size:30px;letter-spacing:-1.1px;line-height:1.08}
+.workTable .atlas-section .tablePreview,.workTable .atlas-route .tablePreview,.workTable .atlas-project .tablePreview,.workTable .atlas-portal .tablePreview{display:none}
+.workTable .atlas-route.atlasObject,.workTable .atlas-project.atlasObject,.workTable .atlas-portal.atlasObject{padding:14px 16px;gap:8px;justify-content:center}
+.workTable .atlas-route b,.workTable .atlas-project b,.workTable .atlas-portal b{font-size:23px;line-height:1.05;letter-spacing:-.65px;max-width:100%}
+.atlasPointer{position:absolute;right:14px;top:9px;font:500 23px/1 sans-serif}
+.atlasTotal{position:absolute;right:42px;top:15px;font-size:13px;letter-spacing:0}
+.workTable .atlas-route .tableKind{position:absolute;left:16px;top:14px}
+.workTable .atlas-route.atlasObject{padding-top:36px}
+.workTable .atlas-project.atlasObject{padding:7px 30px 7px 13px;gap:9px;justify-content:flex-start;align-items:center;flex-direction:row}
+.workTable .atlas-project b{font-size:20px;letter-spacing:-.5px}
+.atlas-project .atlasPointer{top:calc(50% - 12px);right:10px}
+.workTable .atlas-entry.atlasObject{background:linear-gradient(90deg,var(--atlas-tone) 10px,#fffef9 10px)!important;padding-left:28px}
+.workTable .atlas-entry.atlasObject[data-lead]{background:var(--atlas-tone)!important}
+.workTable[data-book=library] .atlas-entry b,.workTable[data-book=library] .atlas-cover b{font-family:Georgia,serif}
+.workTable[data-book=bitspace] .atlas-route b,.workTable[data-book=webcast] .atlas-cover b,.workTable[data-book=freshman] .atlas-cover b{font-family:Noto,monospace}
+.atlasReader.tableDisplay{background:var(--paper)!important;border-top:7px solid var(--atlas-tone)}
+.atlasReader .tablePaper{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:26px 23px;color:#18212a;overflow-wrap:anywhere}
+.atlasReader .tablePaper h2{font-size:29px;line-height:1.06;letter-spacing:-1.05px;margin:0 0 18px}
+.atlasReader .tableFullText{font:400 18px/1.49 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:-.15px;white-space:pre-wrap}
+.atlasReader .tableCredit{font:400 12px/1.5 Noto,monospace;color:#515560;margin:23px 0 18px;white-space:pre-line;overflow-wrap:anywhere}
+.atlasPaths{display:flex;flex-direction:column;gap:8px;margin:20px 0}
+.atlasPaths button{border-radius:12px;background:#191f290c;color:var(--ink);text-align:left;justify-content:flex-start;padding:12px 16px;font-size:16px;font-weight:600;min-height:45px}
+.atlasPaths button:first-child{background:var(--ink);color:white}
+.atlasPane .tableWorld.far .atlas-entry{justify-content:center}
+.atlasPane .tableWorld.far .atlas-entry b{font-size:28px}
+.atlasPane .tableWorld.far .atlas-entry .tableKind{display:none}
+.atlasPane .tableWorld.far .atlas-section b{font-size:32px}
+.workTable .atlas-portal.atlasObject{flex-direction:row;align-items:center;justify-content:flex-start;gap:16px;padding:5px 20px}
+.workTable .atlas-portal .atlasPointer{top:14px;right:18px}
+.workTable .atlas-section.landmark .tableKind{display:block}
+.workTable .atlas-section.landmark{padding-block:5px;justify-content:center}
+.workTable .atlas-section.landmark b{max-width:100%}
+.workTable .atlas-route .atlasTotal{font-size:14px}
+.atlasPane .tableWorld.far .atlas-entry b{font-size:26px}
+.atlasLabels{position:absolute;inset:0;pointer-events:none;z-index:15;overflow:hidden}
+.atlasPane .atlasLabels .atlasLabel{position:absolute;transform:translate(-50%,-50%);max-width:84px;border:1px solid #0003;box-shadow:0 2px 4px #0001;border-radius:10px;padding:6px 7px;pointer-events:auto;font:650 13px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.4px;overflow-wrap:anywhere;color:#161b24}
+.atlasPane .mapOverview{background-image:none}
+.atlasPane .mapOverview .tableObject.atlas-entry{box-shadow:none;background:var(--atlas-tone)!important;opacity:.78}
+.atlasPane .mapOverview .atlasObject>*{visibility:hidden}
+.atlasPane .mapOverview .atlas-section{opacity:0}
+.atlasEvidence{margin:19px 0 8px;font:500 14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;color:#475463}
+.atlasEvidence summary{cursor:pointer;padding:10px 0;color:var(--ink);font-weight:600}
+.atlasEvidence .tableCredit{margin:7px 0 14px}
+.atlasReader .tablePaper{padding:21px 20px}
+.atlasReader .tableFullText{font-size:17.5px}
+.atlasReader .atlasPaths{margin:10px 0 16px}
+.atlasPane .tableNavigation{bottom:9px}
+.atlasPane .tableFloatTop{top:9px}
+
+.atlasPane[data-book=projects] .atlas-cover .tablePreview{font-size:19px;line-height:1.14}
+.atlasPane[data-book=projects] .atlas-cover{padding:17px 22px;gap:8px}
+.atlasPane[data-book=projects] .atlasLabel{max-width:92px;padding-inline:5px}
+.atlasPane .atlasLabel{min-width:44px}
+.atlasPane .atlasMiniLinks{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
+.atlasPane .atlasMiniLinks line{stroke:var(--ink);stroke-width:1.3;opacity:.34;stroke-dasharray:3 4;stroke-linecap:round}
+.atlasPane .atlasLabel[data-index]{background:var(--ink)!important;color:white!important}
+.atlasPane .atlas-cover .tablePreview{font-size:19px;line-height:1.18}
+.atlasPane[data-book=donate] .atlas-cover b{font-size:37px}
+.atlasPane .atlas-route b{max-width:100%}
+.atlasPane .atlasLabels .atlasLabel{min-width:44px}
+.atlasPane .atlasLabels .atlasLabel[data-index]{font-weight:700}
+.atlasPane[data-book=projects] .atlasLabels .atlasLabel{max-width:90px;letter-spacing:-.55px;padding-inline:4px}
+
+.atlasEvidence summary{min-height:44px;touch-action:manipulation;display:flex;align-items:center;gap:8px}
+.atlasEvidence summary:before{content:"+";font-size:17px}
+.atlasEvidence[open] summary:before{content:"−"}

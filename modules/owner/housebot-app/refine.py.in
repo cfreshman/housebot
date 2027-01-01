@@ -1,0 +1,9 @@
+from pathlib import Path
+p=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/app.mjs')
+s=p.read_text(encoding='utf-8-sig')
+s=s.replace("function renderRoom(root,r){root.append(grid(metric('Confirmed people',r.occupancy?.confirmedPeople),metric('Camera sources',r.cameras?.length),metric('Calibration',r.calibration?.state)),panel('Room geometry',roomPlot(r),node('p','Top-down projection of the canonical mapped points and observed positions.','muted')),panel('Camera registrations',...(r.cameras||[]).map(c=>row(c.id,c.registrationStatus??c.status))))}","function renderRoom(root,r){const summary=grid(metric('Confirmed people',r.occupancy?.confirmedPeople),metric('Camera sources',r.cameras?.length),metric('Calibration',r.calibration?.state));summary.classList.add('room-summary');const map=panel('Room geometry',roomPlot(r),node('p','Top-down projection of canonical mapped points and observed positions.','muted'));map.classList.add('room-map');root.append(summary,map,panel('Camera registrations',...(r.cameras||[]).map(c=>row(c.id,c.registrationStatus??c.status))))}")
+# Add truly transient camera image, never retain after navigating; clear on pagehide.
+s=s.replace("box.append(row('Frame receipt',when(v.observedAt)))","receipt.textContent='Frame receipt · '+when(v.observedAt)")
+s=s.replace("const b=node('button','Get current frame');","const receipt=node('p','No frame requested','muted');const b=node('button','Get current frame');")
+s=s.replace("box.append(image,b);","box.append(image,b,receipt);")
+p.write_text(s)

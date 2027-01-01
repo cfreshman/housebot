@@ -1,0 +1,34 @@
+"""Local archive of only actual Housebot model tool calls, including original input bytes."""
+import datetime as dt,json,os,time,uuid
+from pathlib import Path
+CONFIG=Path('__HB_root_platform_slash_79f01eb0b9ccb8__/work/housebot-sensing/behavior-archive-config.json')
+def save(path,obj):
+    tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+    with tmp.open('x',encoding='utf-8') as f:json.dump(obj,f,ensure_ascii=False,separators=(',',':'),allow_nan=False);f.flush();os.fsync(f.fileno())
+    os.replace(tmp,path)
+def public_response(obj):
+    # Keep returned model response, not private model reasoning or hidden analysis fields.
+    if isinstance(obj,dict):return {k:public_response(v) for k,v in obj.items() if k.lower() not in ('reasoning','reasoning_content','thinking','analysis','chain_of_thought')}
+    if isinstance(obj,list):return [public_response(v) for v in obj]
+    return obj
+def call(tool,body,invoke,model=None,frame=None):
+    ident=None;path=None;record=None;start=time.monotonic()
+    try:
+        cfg=json.loads(CONFIG.read_text(encoding='utf-8-sig'));actor=json.loads(os.environ.get('HOUSEBOT_DECISION_ACTOR_CONTEXT','null'))
+        if cfg.get('enabled') and isinstance(actor,dict) and actor.get('kind')=='scheduled' and actor.get('agent') in cfg.get('agents',[]):
+            now=dt.datetime.now(dt.timezone.utc);ident=uuid.uuid4().hex;folder=Path(cfg['root'])/actor['agent']/now.strftime('%Y-%m-%d');folder.mkdir(parents=True,exist_ok=True);path=folder/(ident+'.json')
+            record={'schema':1,'kind':'model-tool-call','callId':ident,'actor':actor,'tool':tool,'at':now.isoformat(),'model':model,'frame':frame,'request':body,'state':'started'}
+            save(path,record)
+    except Exception:
+        # Archive is observational, never a new dependency of the user's live tool.
+        ident=None;path=None;record=None
+    try:result=invoke()
+    except Exception as e:
+        if path and record:
+            try:save(path,{**record,'state':'failed','elapsedSeconds':time.monotonic()-start,'errorType':type(e).__name__})
+            except Exception:pass
+        raise
+    if path and record:
+        try:save(path,{**record,'state':'completed','elapsedSeconds':time.monotonic()-start,'response':public_response(result)})
+        except Exception:ident=None
+    return result,ident

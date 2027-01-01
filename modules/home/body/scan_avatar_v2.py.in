@@ -1,0 +1,144 @@
+"""Local visual-hull avatar prototype from four actual scan silhouettes with rig metadata."""
+import json, math, struct
+from pathlib import Path
+import numpy as np, cv2, mediapipe as mp, trimesh
+from scipy.ndimage import gaussian_filter, binary_closing, binary_dilation, distance_transform_edt
+from skimage.measure import marching_cubes
+from mediapipe.tasks.python import BaseOptions
+from mediapipe.tasks.python.vision import PoseLandmarker,PoseLandmarkerOptions,RunningMode
+from PIL import Image,ImageDraw,ImageFont
+cv2.setNumThreads(1)
+root=Path(r'__HB_root_home_windows_23622f586946a3__\state\avatar-scans\scan-20261227-2100')
+src=root/'candidate-crops'
+selected={'front':'living-frame_0016.jpg','back':'living-frame_0026.jpg','side_right':'living-frame_0021.jpg','side_left':'living-frame_0031.jpg'}
+H=180;W=132;D=104
+opts=PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path=r'D:\HousebotModels\mediapipe\pose_landmarker_full.task'),
+    running_mode=RunningMode.IMAGE,num_poses=1,min_pose_detection_confidence=.35,min_pose_presence_confidence=.35,output_segmentation_masks=True)
+data={}
+with PoseLandmarker.create_from_options(opts) as model:
+    for name,file in selected.items():
+        im=np.array(Image.open(src/file).convert('RGB'))
+        r=model.detect(mp.Image(image_format=mp.ImageFormat.SRGB,data=im))
+        if not r.pose_landmarks or not r.segmentation_masks:raise RuntimeError('Unable to segment '+name)
+        m=np.asarray(r.segmentation_masks[0].numpy_view()).squeeze()>.5
+        n,l,stats,_=cv2.connectedComponentsWithStats(m.astype(np.uint8),8)
+        if n<2:raise RuntimeError('No foreground '+name)
+        m=l==(1+np.argmax(stats[1:,cv2.CC_STAT_AREA]))
+        yy,xx=np.where(m); top,bottom=int(yy.min()),int(yy.max())+1
+        xmid=float(np.median(xx[(yy>top+.32*(bottom-top))&(yy<top+.62*(bottom-top))]))
+        scale=(H-8)/max(1,bottom-top)
+        view_w=W if name in ('front','back') else D
+        # Map source crop to a common height-referenced silhouette and color canvas.
+        A=np.array([[scale,0,view_w/2-scale*xmid],[0,scale,4-scale*top]])
+        ii=cv2.warpAffine(im,A,(view_w,H),flags=cv2.INTER_LINEAR)
+        mm=cv2.warpAffine(m.astype(np.uint8),A,(view_w,H),flags=cv2.INTER_NEAREST)>0
+        joints=[]
+        for q in r.pose_landmarks[0]:
+            joints.append([scale*(q.x*im.shape[1]-xmid)+view_w/2,scale*(q.y*im.shape[0]-top)+4,q.visibility or 0])
+        # Extend real nearest foreground texture pixels, never use background pixels.
+        _,idx=distance_transform_edt(~mm,return_indices=True)
+        padded=ii[idx[0],idx[1]]
+        data[name]={'image':ii,'mask':mm,'texture':padded,'joints':np.array(joints),'source':file}
+        Image.fromarray(np.dstack((ii,mm.astype(np.uint8)*255))).save(root/f'avatar-{name}-mask.png')
+front=data['front']['mask'];back=data['back']['mask'][:,::-1]
+side=data['side_right']['mask'];other=data['side_left']['mask'][:,::-1]
+# Both opposing views constrain the silhouette; small shape variations softened before intersection.
+F=binary_closing(binary_dilation(front,iterations=2)&binary_dilation(back,iterations=2),iterations=1)
+S=binary_closing(binary_dilation(side,iterations=2)&binary_dilation(other,iterations=2),iterations=1)
+# Preserve actual body silhouette in a common image-height grid; visual hull is explicitly approximate.
+vox=np.zeros((H,W,D),dtype=bool)
+for y in range(H):
+    z=np.flatnonzero(S[y])
+    if len(z)<2:continue
+    z0,z1=z.min(),z.max();zc=(z0+z1)/2;zr=max(1,(z1-z0)/2)
+    run=np.flatnonzero(F[y]);groups=np.split(run,np.where(np.diff(run)>1)[0]+1)
+    for g in groups:
+        if len(g)<2:continue
+        x0,x1=g.min(),g.max();xc=(x0+x1)/2;xr=max(1,(x1-x0)/2)
+        xx,zz=np.ogrid[:W,:D]
+        # Round the cross-section to avoid a square extruded head or torso.
+        vox[y]|=(((xx-xc)/xr)**2+((zz-zc)/zr)**2<1.03)&F[y,:,None]&S[y,None,:]
+vol=gaussian_filter(vox.astype(np.float32),1.0)
+verts,faces,_,_=marching_cubes(vol,.46)
+y,x,z=verts.T
+positions=np.c_[(x-W/2)/(H-8),(H-4-y)/(H-8),(z-D/2)/(H-8)]
+mesh=trimesh.Trimesh(vertices=positions,faces=faces,process=True)
+# Outward normals after orienting volume coordinates.
+if mesh.volume<0:mesh.invert()
+pos=mesh.vertices
+ix=np.clip(np.rint(pos[:,0]*(H-8)+W/2).astype(int),0,W-1)
+iy=np.clip(np.rint(H-4-pos[:,1]*(H-8)).astype(int),0,H-1)
+iz=np.clip(np.rint(pos[:,2]*(H-8)+D/2).astype(int),0,D-1)
+norm=mesh.vertex_normals
+front_rgb=data['front']['texture'][iy,ix]; back_rgb=data['back']['texture'][iy,W-1-ix]
+right_rgb=data['side_right']['texture'][iy,iz];left_rgb=data['side_left']['texture'][iy,D-1-iz]
+colors=np.stack([front_rgb,back_rgb,right_rgb,left_rgb],axis=1)
+weights=np.stack([np.maximum(norm[:,2],0),np.maximum(-norm[:,2],0),np.maximum(norm[:,0],0),np.maximum(-norm[:,0],0)],axis=1)
+weights=weights**7+.001
+rgb=np.sum(colors*weights[:,:,None],axis=1)/weights.sum(axis=1)[:,None]
+rgb=np.clip(rgb,0,255).astype(np.uint8)
+mesh.visual.vertex_colors=np.c_[rgb,np.full(len(rgb),255,dtype=np.uint8)]
+mesh.export(root/'avatar-visual-hull-v2.glb')
+# Estimate anatomical rest joints from actual front and profile keypoints. Units normalized by body height.
+fj=data['front']['joints'];sj=data['side_right']['joints']
+def joint(i):
+    return np.array([(fj[i,0]-W/2)/(H-8),(H-4-fj[i,1])/(H-8),(sj[i,0]-D/2)/(H-8)])
+hip=(joint(23)+joint(24))/2;shoulder=(joint(11)+joint(12))/2
+joints=[('pelvis',-1,hip),('spine',0,(hip+shoulder)/2),('neck',1,shoulder),('head',2,joint(0))]
+for label,anchor,indices in [('left',2,(11,13,15)),('right',2,(12,14,16)),('left_leg',0,(23,25,27,31)),('right_leg',0,(24,26,28,32))]:
+    parent=anchor
+    for j,i in enumerate(indices):
+        joints.append((label+'_'+str(j),parent,joint(i)));parent=len(joints)-1
+# For each vertex, blend nearby skeletal joints based on closest point on their bones.
+J=np.stack([q[2] for q in joints])
+bone_dist=[]
+for i,(_,parent,j) in enumerate(joints):
+    if parent<0:a=j;b=j
+    else:a=J[parent];b=j
+    ab=b-a; t=np.clip(((pos-a)@ab)/max(ab@ab,1e-8),0,1)
+    distance=np.linalg.norm(pos-(a+t[:,None]*ab),axis=1)
+    bone_dist.append(distance)
+dist=np.stack(bone_dist,axis=1)
+idx=np.argsort(dist,axis=1)[:,:4].astype(np.uint16)
+ww=1/(np.take_along_axis(dist,idx,axis=1)+.025)**3
+ww=(ww/ww.sum(axis=1,keepdims=True)).astype(np.float32)
+# Write skinned GLB with actual scan colors and an approximate rest-skeleton.
+buf=bytearray(); views=[]; acc=[]
+def add(arr,ctype,kind,target=None,normalized=False,bounds=False):
+    arr=np.ascontiguousarray(arr);pad=(-len(buf))%4;buf.extend(b'\0'*pad);offset=len(buf);buf.extend(arr.tobytes())
+    v={'buffer':0,'byteOffset':offset,'byteLength':arr.nbytes}
+    if target:v['target']=target
+    views.append(v); ac={'bufferView':len(views)-1,'componentType':ctype,'count':arr.shape[0],'type':kind}
+    if normalized:ac['normalized']=True
+    if bounds:ac['min']=arr.min(0).tolist();ac['max']=arr.max(0).tolist()
+    acc.append(ac);return len(acc)-1
+P=add(pos.astype(np.float32),5126,'VEC3',34962,bounds=True)
+N=add(norm.astype(np.float32),5126,'VEC3',34962)
+C=add(np.c_[rgb,np.full(len(rgb),255,dtype=np.uint8)],5121,'VEC4',34962,True)
+JI=add(idx,5123,'VEC4',34962)
+JW=add(ww,5126,'VEC4',34962)
+I=add(mesh.faces.astype(np.uint32).reshape(-1),5125,'SCALAR',34963)
+mats=[]
+for j in J:
+    m=np.eye(4,dtype=np.float32);m[:3,3]=-j;mats.append(m.T.ravel())
+IBM=add(np.stack(mats),5126,'MAT4')
+nodes=[{'name':'Scanned avatar','mesh':0,'skin':0}]
+for i,(name,parent,j) in enumerate(joints):
+    translation=j if parent<0 else j-J[parent]
+    node={'name':name,'translation':translation.tolist()}
+    ch=[k+1 for k,(_,p,_) in enumerate(joints) if p==i]
+    if ch:node['children']=ch
+    nodes.append(node)
+gltf={'asset':{'version':'2.0','generator':'Housebot local visual hull avatar'},
+      'scene':0,'scenes':[{'nodes':[0,1]}],'nodes':nodes,'meshes':[{'primitives':[{'attributes':{'POSITION':P,'NORMAL':N,'COLOR_0':C,'JOINTS_0':JI,'WEIGHTS_0':JW},'indices':I,'material':0}]}],
+      'materials':[{'pbrMetallicRoughness':{'metallicFactor':0,'roughnessFactor':1},'doubleSided':True}],
+      'skins':[{'joints':list(range(1,len(nodes))),'inverseBindMatrices':IBM,'skeleton':1}],
+      'buffers':[{'byteLength':len(buf)}],'bufferViews':views,'accessors':acc}
+j=json.dumps(gltf,separators=(',',':')).encode();j+=b' '*((-len(j))%4);buf+=b'\0'*((-len(buf))%4)
+glb=struct.pack('<4sII',b'glTF',2,12+8+len(j)+8+len(buf))+struct.pack('<I4s',len(j),b'JSON')+j+struct.pack('<I4s',len(buf),b'BIN\0')+buf
+(root/'avatar-rigged-prototype-v2.glb').write_bytes(glb)
+meta={'method':'approximate visual hull from real four-view silhouettes and photographed vertex colors; actual rig with approximate anatomical rest joints, live retargeting not yet validated',
+      'source_views':selected,'vertices':len(pos),'triangles':len(mesh.faces),'joints':[{'name':name,'parent':p,'position':j.tolist()} for name,p,j in joints],
+      'units':'unit height, not metric'}
+(root/'avatar-model-manifest-v2.json').write_text(json.dumps(meta,indent=2))
+print(json.dumps({'vertices':len(pos),'triangles':len(mesh.faces),'rig_joints':len(joints),'glb_bytes':len(glb),'source_views':selected}))

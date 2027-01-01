@@ -1,0 +1,12 @@
+{
+  "id": "enrollment",
+  "version": "0.1",
+  "entry": ["node", "tools/service.mjs", "--data", "<external home directory>"],
+  "requires": ["node-24", "python-3.12", "sqlite3", "private-storage", "same-origin-https"],
+  "provides": ["owner-enrollment", "screen-enrollment", "browser-capability-registration"],
+  "acquisition": [],
+  "clock": "host-wall-time-for-invitation-expiration",
+  "readiness": "owner authorized list and completed device registration after resume",
+  "supervision": "one OS service manager",
+  "placement": "any supported server meeting the listed requirements"
+}

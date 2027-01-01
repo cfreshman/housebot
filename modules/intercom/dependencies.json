@@ -1,0 +1,14 @@
+{
+  "livekitServer":"1.14.1",
+  "livekitClient":"2.26.3",
+  "livekitServerSdk":"2.21.0",
+  "clientArtifact": {
+    "archive":"livekit-client-2.26.3.tgz",
+    "npmArchiveSha1":"dc1304f824ae21180a8a9cfd5e1d06cd144928c0",
+    "file":"package/dist/livekit-client.umd.js",
+    "bytes":655696,
+    "sha256":"D82D9D2075FD0B0DFB28D3F00F2E6149932F2F04289F00C29F0BBB18CC246EAC",
+    "license":"Apache-2.0",
+    "licenseSha256":"09E8A9BCEC8067104652C168685AB0931E7868F9C8284B66F5AE6EDAE5F1130B"
+  }
+}

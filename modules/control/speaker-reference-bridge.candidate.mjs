@@ -1,0 +1,61 @@
+import net from 'node:net';
+import {timingSafeEqual} from 'node:crypto';
+const MAX_BACKLOG=128*1024, MAX_AUTH=160;
+const PIPE='\\\\.\\pipe\\housebot-physical-render-reference-v1';
+const validToken=t=>typeof t==='string'&&/^[a-f0-9]{64}$/i.test(t);
+function safeEqual(a,b){return validToken(a)&&validToken(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))}
+export class PhysicalReferenceLane {
+ constructor({deviceId,outputUid,send}) {
+  if(typeof deviceId!=='string'||!deviceId||typeof outputUid!=='string'||!outputUid)throw Error('enrolled physical output identity required');
+  this.deviceId=deviceId;this.outputUid=outputUid;this.send=send;this.active=false;this.revision=-1;this.epoch=0;this.sequence=0;
+ }
+ presence(snapshot,force=false) {
+  const active=!!snapshot?.groups?.some(g=>g.active_render_members?.includes(this.deviceId));
+  const revision=Number.isSafeInteger(snapshot?.revision)?snapshot.revision:-1;
+  if(active!==this.active||revision!==this.revision){this.active=active;this.revision=revision;this.epoch++;this.sequence=0;force=true}
+  if(force)this.send({type:'physical-reference-presence',deviceId:this.deviceId,outputUid:this.outputUid,active:this.active,revision:this.revision,epoch:this.epoch});
+ }
+ forward(ref) {
+  if(!this.active||ref?.deviceId!==this.deviceId||ref.kind!=='physical-render-reference'||ref.rate!==48000||ref.channels!==1||!Number.isFinite(ref.captureTimeMs)||!Buffer.isBuffer(ref.pcm)||ref.pcm.length<4||ref.pcm.length%4||ref.pcm.length>4096*4)return false;
+  for(let i=0;i<ref.pcm.length;i+=4)if(!Number.isFinite(ref.pcm.readFloatLE(i)))return false;
+  this.send({type:'physical-render-reference',deviceId:this.deviceId,outputUid:this.outputUid,revision:this.revision,epoch:this.epoch,sequence:this.sequence++,rate:48000,channels:1,format:'f32le',captureTimeMs:ref.captureTimeMs,discontinuity:!!ref.discontinuity,clockBasis:'group hub monotonic mapped from native renderer clock; not acoustic emission time',pcm:ref.pcm.toString('base64')});
+  return true;
+ }
+}
+export function createPhysicalReferenceBridge({deviceId,outputUid,token,pipe=PIPE}) {
+ if(!validToken(token))throw Error('owner-local reference capability required');
+ if(pipe!==PIPE)throw Error('dedicated local named pipe required');
+ let subscriber=null,pendingSocket=null,latestSnapshot=null;
+ const send=obj=>{
+  if(!subscriber||subscriber.destroyed)return false;
+  const data=JSON.stringify(obj)+'\n';
+  if(subscriber.writableLength+data.length>MAX_BACKLOG){subscriber.destroy();subscriber=null;return false}
+  return subscriber.write(data);
+ };
+ const lane=new PhysicalReferenceLane({deviceId,outputUid,send});
+ const server=net.createServer(socket=>{
+  if(subscriber||pendingSocket){socket.destroy();return}
+  pendingSocket=socket;let auth='';
+  socket.setTimeout(2500,()=>socket.destroy());
+  function initial(data){
+   auth+=data.toString('ascii');
+   if(auth.length>MAX_AUTH){socket.destroy();return}
+   const i=auth.indexOf('\n');if(i<0)return;
+   if(i!==auth.length-1||!safeEqual(auth.slice(0,i).trim(),token)){socket.destroy();return}
+   socket.off('data',initial);socket.on('data',()=>socket.destroy());socket.setTimeout(0);
+   pendingSocket=null;subscriber=socket;
+   send({type:'physical-reference-authenticated',deviceId,outputUid});
+   lane.presence(latestSnapshot,true);
+  }
+  socket.on('data',initial);
+  socket.on('error',()=>{});
+  socket.on('close',()=>{if(subscriber===socket)subscriber=null;if(pendingSocket===socket)pendingSocket=null});
+ });
+ return {
+   async start(){await new Promise((ok,fail)=>{server.once('error',fail);server.listen(pipe,()=>{server.removeListener('error',fail);ok()})})},
+   presence(snapshot){latestSnapshot=snapshot;lane.presence(snapshot)},
+   forward(ref){return lane.forward(ref)},
+   close(){subscriber?.destroy();pendingSocket?.destroy();server.close()},
+ };
+}
+export const physicalReferencePipe=PIPE;

@@ -1,0 +1,30 @@
+"""Read-only Kiosk Slide archive via existing pinned Mac mTLS."""
+import hashlib,json,os,re,ssl,urllib.request
+from pathlib import Path
+SHA=re.compile(r'[a-f0-9]{64}\Z')
+class SlideClient:
+ def __init__(self,base=None,opener=None,tls=None):
+  self.base=(base or os.environ.get('KIOSKSLIDE_ARCHIVE_URL') or 'https://__HB_host_ip_53ae0a396c43b8__:18765/kioskslide').rstrip('/')
+  self.opener=opener;self.tls=Path(tls or Path.home()/'dev/turtle-hares/Kiosk/archive-tls')
+ def connection(self):
+  if self.opener is None:
+   if not self.base.startswith('https://'):raise ValueError('Pinned archive requires HTTPS')
+   ctx=ssl.create_default_context(cafile=str(self.tls/'server.crt'));ctx.load_cert_chain(str(self.tls/'client.crt'),str(self.tls/'client.key'))
+   self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ctx))
+  return self.opener
+ def catalog(self,cutoff):
+  with self.connection().open(self.base+'/catalog?after='+str(int(cutoff)),timeout=8) as r:return json.load(r)
+ def source(self,id):
+  if not isinstance(id,str) or not SHA.fullmatch(id):raise ValueError('Invalid slide ID')
+  with self.connection().open(self.base+'/source/'+id,timeout=12) as r:
+   b=r.read()
+   if r.headers.get('X-Archive-Sha256')!=id or hashlib.sha256(b).hexdigest()!=id:raise ValueError('Slide checksum mismatch')
+   return b
+def actual_slide(rows,cutoff,seen,stamp):
+ if not isinstance(rows,list):return
+ for row in rows:
+  if not isinstance(row,dict):continue
+  id=row.get('id');at=stamp(row.get('completedAt'));size=row.get('sourceBytes')
+  if not isinstance(id,str) or not SHA.fullmatch(id) or row.get('sourceSha256')!=id or not at or at<=cutoff or type(size)!=int or size<=0 or not isinstance(row.get('title'),str) or not row['title'].strip():continue
+  key='slide:'+id
+  if key not in seen:yield {'key':key,'kind':'slide','id':id,'sha256':id,'completedAt':at,'sourceBytes':size,'name':row['title']}

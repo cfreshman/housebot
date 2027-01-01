@@ -1,0 +1,178 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom {}
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+    [PreserveSig]int EnumAudioEndpoints(int flow,uint mask,out IMMDeviceCollection collection);
+    [PreserveSig]int GetDefaultAudioEndpoint(int flow,int role,out IMMDevice device);
+    [PreserveSig]int GetDevice([MarshalAs(UnmanagedType.LPWStr)]string id,out IMMDevice device);
+    [PreserveSig]int RegisterEndpointNotificationCallback(IntPtr callback);
+    [PreserveSig]int UnregisterEndpointNotificationCallback(IntPtr callback);
+}
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceCollection {
+    [PreserveSig]int GetCount(out uint count);
+    [PreserveSig]int Item(uint i,out IMMDevice device);
+}
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+    [PreserveSig]int Activate(ref Guid iid,uint clsctx,IntPtr activation,[MarshalAs(UnmanagedType.IUnknown)]out object instance);
+    [PreserveSig]int OpenPropertyStore(uint access,out IPropertyStore store);
+    [PreserveSig]int GetId([MarshalAs(UnmanagedType.LPWStr)]out string id);
+    [PreserveSig]int GetState(out uint state);
+}
+[StructLayout(LayoutKind.Sequential)]struct PropertyKey {public Guid fmtid;public uint pid;}
+[StructLayout(LayoutKind.Explicit,Size=24)]struct PropVariant {[FieldOffset(0)]public ushort vt;[FieldOffset(8)]public IntPtr ptr;}
+[ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPropertyStore {
+    [PreserveSig]int GetCount(out uint count);
+    [PreserveSig]int GetAt(uint i,out PropertyKey key);
+    [PreserveSig]int GetValue(ref PropertyKey key,out PropVariant value);
+    [PreserveSig]int SetValue(ref PropertyKey key,ref PropVariant value);
+    [PreserveSig]int Commit();
+}
+[StructLayout(LayoutKind.Sequential,Pack=2)]struct WaveFormat {public ushort tag,channels;public uint rate,avgBytes;public ushort align,bits,cbSize;}
+[ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioClient {
+    [PreserveSig]int Initialize(int mode,uint flags,long bufferDuration,long periodicity,IntPtr format,IntPtr sessionGuid);
+    [PreserveSig]int GetBufferSize(out uint frames);
+    [PreserveSig]int GetStreamLatency(out long latency);
+    [PreserveSig]int GetCurrentPadding(out uint padding);
+    [PreserveSig]int IsFormatSupported(int mode,IntPtr format,out IntPtr closest);
+    [PreserveSig]int GetMixFormat(out IntPtr format);
+    [PreserveSig]int GetDevicePeriod(out long defaultPeriod,out long minimumPeriod);
+    [PreserveSig]int Start();
+    [PreserveSig]int Stop();
+    [PreserveSig]int Reset();
+    [PreserveSig]int SetEventHandle(IntPtr handle);
+    [PreserveSig]int GetService(ref Guid iid,[MarshalAs(UnmanagedType.IUnknown)]out object service);
+}
+
+[ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioCaptureClient {
+    [PreserveSig]int GetBuffer(out IntPtr data,out uint frames,out uint flags,out ulong devicePosition,out ulong qpcPosition);
+    [PreserveSig]int ReleaseBuffer(uint frames);
+    [PreserveSig]int GetNextPacketSize(out uint frames);
+}
+sealed record NativeFormat(int Rate,int Channels,int Bits,int ValidBits,uint ChannelMask,string Subtype,int Align,int Tag);
+static class Program {
+    static readonly Guid AudioClientId=new("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"),CaptureClientId=new("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+    static readonly Guid FloatSubtype=new("00000003-0000-0010-8000-00AA00389B71"),PcmSubtype=new("00000001-0000-0010-8000-00AA00389B71");
+    const uint LOOPBACK=0x00020000, EVENTCALLBACK=0x00040000, SILENT=2;
+    static void Check(int hr){if(hr<0)Marshal.ThrowExceptionForHR(hr);}
+    static string Id(IMMDevice d){Check(d.GetId(out string id));return id;}
+    static IAudioClient Client(IMMDevice d){var iid=AudioClientId;Check(d.Activate(ref iid,23,IntPtr.Zero,out object o));return (IAudioClient)o;}
+    static IMMDevice ExactRender(IMMDeviceEnumerator e,string uid) {
+       // Enumerate only active render endpoints. Never accept microphone UID,
+       // nor silently fall back to the system default or a different endpoint.
+       Check(e.EnumAudioEndpoints(0,1,out var list));
+       try{Check(list.GetCount(out uint c));for(uint i=0;i<c;i++){
+          Check(list.Item(i,out var d));
+          if(StringComparer.OrdinalIgnoreCase.Equals(Id(d),uid)){Check(d.GetState(out uint state));if(state==1)return d;}
+          Marshal.ReleaseComObject(d);
+       }}finally{Marshal.ReleaseComObject(list);}
+       throw new InvalidOperationException("Exact enrolled active render endpoint is unavailable");
+    }
+    static NativeFormat Parse(IntPtr p) {
+       var f=Marshal.PtrToStructure<WaveFormat>(p);
+       if(f.rate<8000||f.rate>192000||f.channels<1||f.channels>8)throw new InvalidDataException("unsupported mix shape");
+       Guid subtype=f.tag==3?FloatSubtype:f.tag==1?PcmSubtype:Guid.Empty;
+       int valid=f.bits;uint mask=0;
+       if(f.tag==0xfffe&&f.cbSize>=22){
+           valid=unchecked((ushort)Marshal.ReadInt16(p,18));mask=unchecked((uint)Marshal.ReadInt32(p,20));
+           subtype=Marshal.PtrToStructure<Guid>(p+24);
+       }
+       if(subtype!=FloatSubtype&&subtype!=PcmSubtype)throw new InvalidDataException("unsupported mix subtype");
+       if(subtype==FloatSubtype&&f.bits!=32)throw new InvalidDataException("unsupported float container");
+       if(subtype==PcmSubtype&&f.bits!=16&&f.bits!=24&&f.bits!=32)throw new InvalidDataException("unsupported PCM container");
+       if(valid<1||valid>f.bits||f.align!=f.channels*((f.bits+7)/8))throw new InvalidDataException("invalid native mix layout");
+       return new((int)f.rate,f.channels,f.bits,valid,mask,subtype==FloatSubtype?"ieee-float":"pcm",f.align,f.tag);
+    }
+    static object Header(string uid,NativeFormat f,long period,long latency) => new {
+       type="physical-playback-pcm",source="wasapi-loopback",endpointUid=uid,format="f32le",rate=f.Rate,channels=f.Channels,
+       nativeBits=f.Bits,nativeValidBits=f.ValidBits,nativeTag=f.Tag,nativeSubtype=f.Subtype,channelMask=f.ChannelMask,
+       devicePeriodMs=period/10000.0,streamLatencyMs=latency/10000.0,packetHeader="u64 devicePositionFrames,u64 qpcPosition100ns,u32 frames,u32 flags",
+       clockBasis="WASAPI endpoint device frames and QPC 100ns; not acoustic emission time"
+    };
+    static float[] Decode(byte[] data,int frames,NativeFormat f) {
+       var result=new float[checked(frames*f.Channels)];
+       if(data.Length!=checked(frames*f.Align))throw new InvalidDataException("native packet length");
+       if(f.Subtype=="ieee-float"){Buffer.BlockCopy(data,0,result,0,data.Length);for(int i=0;i<result.Length;i++)if(!float.IsFinite(result[i]))throw new InvalidDataException("nonfinite PCM");return result;}
+       int bytes=f.Bits/8;double scale=Math.Pow(2,f.Bits-1);
+       for(int i=0;i<result.Length;i++){int at=i*bytes;int v=bytes switch{2=>BitConverter.ToInt16(data,at),3=>(data[at]|data[at+1]<<8|(sbyte)data[at+2]<<16),4=>BitConverter.ToInt32(data,at),_=>throw new InvalidDataException("container")};result[i]=(float)(v/scale);}
+       return result;
+    }
+    static int Describe(IMMDeviceEnumerator e,string uid) {
+       var d=ExactRender(e,uid);try{var a=Client(d);try{Check(a.GetMixFormat(out var p));try{var f=Parse(p);Check(a.GetDevicePeriod(out long period,out _));Console.WriteLine(JsonSerializer.Serialize(Header(Id(d),f,period,0)));return 0;}finally{Marshal.FreeCoTaskMem(p);}}finally{Marshal.ReleaseComObject(a);}}finally{Marshal.ReleaseComObject(d);}
+    }
+    static int Capture(IMMDeviceEnumerator e,string uid) {
+       var d=ExactRender(e,uid); var a=Client(d);IAudioCaptureClient? cap=null;bool started=false,done=false;
+       Console.CancelKeyPress+=(s,v)=>{v.Cancel=true;done=true;};
+       try{
+          Check(a.GetMixFormat(out var p)); NativeFormat f;
+          try{f=Parse(p);Check(a.Initialize(0,LOOPBACK|EVENTCALLBACK,0,0,p,IntPtr.Zero));}finally{Marshal.FreeCoTaskMem(p);}
+          using var ev=new EventWaitHandle(false,EventResetMode.AutoReset);
+          Check(a.SetEventHandle(ev.SafeWaitHandle.DangerousGetHandle()));
+          var iid=CaptureClientId;Check(a.GetService(ref iid,out object obj));cap=(IAudioCaptureClient)obj;
+          Check(a.GetDevicePeriod(out long period,out _));Check(a.GetStreamLatency(out long latency));
+          using var stdout=Console.OpenStandardOutput();using var writer=new BinaryWriter(stdout);
+          byte[] h=System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Header(Id(d),f,period,latency))+"\n");
+          writer.Write(h);writer.Flush();
+          Check(a.Start());started=true;
+          while(!done){
+             // Idle endpoint can provide no loopback packets: do not synthesize
+             // silent PCM or report a false timestamp. Read only real packets.
+             ev.WaitOne(100);Check(cap.GetNextPacketSize(out uint size));
+             while(size>0){
+                Check(cap.GetBuffer(out IntPtr ptr,out uint n,out uint flags,out ulong devicePos,out ulong qpcPos));
+                float[] frame;
+                try{
+                   if(n==0||n>f.Rate*2)throw new InvalidDataException("unexpected packet frames");
+                   if((flags&SILENT)!=0)frame=new float[checked((int)n*f.Channels)];
+                   else{if(ptr==IntPtr.Zero)throw new InvalidDataException("missing nonsilent packet");byte[] data=new byte[checked((int)n*f.Align)];Marshal.Copy(ptr,data,0,data.Length);frame=Decode(data,(int)n,f);}
+                }finally{Check(cap.ReleaseBuffer(n));}
+                // Release WASAPI buffer before writing the local pipe.
+                writer.Write(devicePos);writer.Write(qpcPos);writer.Write(n);writer.Write(flags);
+                byte[] bytes=new byte[checked(frame.Length*4)];Buffer.BlockCopy(frame,0,bytes,0,bytes.Length);writer.Write(bytes);writer.Flush();
+                Check(cap.GetNextPacketSize(out size));
+             }
+          }
+          return 0;
+       }finally{if(started)a.Stop();if(cap!=null)Marshal.ReleaseComObject(cap);Marshal.ReleaseComObject(a);Marshal.ReleaseComObject(d);}
+    }
+    static int SelfTest(){
+       var f=new NativeFormat(48000,2,32,32,3,"ieee-float",8,0xfffe);
+       // Numerical synthetic layout only; no device opened or playback.
+       var v=new float[]{.25f,-.25f,0f,0f};var bytes=new byte[16];Buffer.BlockCopy(v,0,bytes,0,16);
+       var decoded=Decode(bytes,2,f);if(!decoded.SequenceEqual(v))throw new Exception("float interleaved mismatch");
+       var p=new NativeFormat(48000,1,16,16,0,"pcm",2,1);
+       var x=Decode(new byte[]{0,128,0,0,255,127},3,p);if(x[0]!=-1||x[1]!=0||x[2]<.9999f)throw new Exception("PCM conversion");
+       Console.WriteLine("Synthetic float/stereo and PCM16 conversion passed; no audio endpoint opened");
+       return 0;
+    }
+
+    // Anonymous stdin pipe is an owner lifetime lease, not an audio/control interface.
+    // Its writer is held only by the spawning wake process. EOF releases this
+    // exact capture even when WASAPI has no packets or its stdout is blocked.
+    static void StartParentLease(){
+        var input=Console.OpenStandardInput();
+        var guard=new Thread(()=>{
+            try{input.ReadByte();}catch(IOException){}
+            finally{Environment.Exit(0);}
+        }){IsBackground=true,Name="wake-parent-lifetime-lease"};
+        guard.Start();
+    }
+    [MTAThread]static int Main(string[] args){
+       try{
+          if(args.Length==1&&args[0]=="selftest")return SelfTest();
+           if(args.Length==1&&args[0]=="lease-selftest"){StartParentLease();Console.WriteLine("lease-ready");Thread.Sleep(Timeout.Infinite);return 0;}
+          if(!((args.Length==3&&args[0]=="describe")||(args.Length==4&&args[0]=="capture"&&args[3]=="--parent-lease-stdin"))||args[1]!="--device-uid"){Console.Error.WriteLine("Usage: WindowsPlaybackReference describe|capture --device-uid ID");return 2;}
+          if(args[0]=="capture")StartParentLease();
+           var e=(IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+          try{return args[0]=="describe"?Describe(e,args[2]):Capture(e,args[2]);}finally{Marshal.ReleaseComObject(e);}
+       }catch(Exception x){Console.Error.WriteLine(x.GetType().Name+": "+x.Message);return 3;}
+    }
+}

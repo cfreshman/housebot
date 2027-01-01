@@ -1,0 +1,34 @@
+import sqlite3, json, datetime as dt, bisect, sys
+from pathlib import Path
+import numpy as np
+from scipy.optimize import least_squares
+sys.path.insert(0,r'__HB_root_home_windows_23622f586946a3__\src\housebot\world')
+from floor_tracking import project
+root=Path(r'__HB_root_home_windows_23622f586946a3__\state');base=root/'calibration';cal=json.loads((base/'floor-plane-experiment.json').read_text());tr=json.loads((base/'reference-display-transform.json').read_text());B=np.array(tr['basis']);n=np.array(cal['normal_display']);d=cal['offset_display'];live=cal['living'];R=np.array(live['R_world_to_camera']);C=np.array(live['position_display']);rel=json.loads((base/'human-relative-recent.json').read_text())['results'][0];A=np.array(rel['R']);T=np.array(rel['T_unit']);stretch=rel['stretch'];offset=rel['offset_seconds'];db=sqlite3.connect(root/'observations.sqlite')
+def rows(s):
+ return [(dt.datetime.fromisoformat(t).timestamp(),json.loads(p)['poses']) for t,p in db.execute("SELECT observed_at,payload FROM observations WHERE source=? AND kind='pose' AND observed_at>='2026-12-28T01:45:00+00:00' ORDER BY observed_at",(s,))]
+a,b=rows('living'),rows('kitchen');bt=[r[0] for r in b];samples=[]
+def norm(q):
+ v=(np.array([q['x']*1920,q['y']*1080])-np.array([960,540]))/live['f'];v[0]*=1-stretch*min((v[0]*live['f']/960)**2,1);r=np.linalg.norm(v);t=r
+ for _ in range(8):t-=(t+live['k']*t**3-r)/(1+3*live['k']*t*t)
+ if t>1.5:return None
+ return v*np.tan(t)/max(r,1e-8)
+for i,(t,p) in enumerate(a):
+ if len(p)!=1:continue
+ j=bisect.bisect_left(bt,t+offset);q0=[b[k] for k in (j-1,j) if 0<=k<len(b)]
+ if not q0:continue
+ tt,q=min(q0,key=lambda z:abs(z[0]-t-offset))
+ if abs(tt-t-offset)>.25 or len(q)!=1:continue
+ for k in (27,28,29,30,31,32):
+  if min(p[0][k].get('visibility',0),q[0][k].get('visibility',0))<.8:continue
+  u=project(p[0][k],live,B,n,d,C,R); v=norm(q[0][k])
+  if u is None or v is None:continue
+  if np.any(np.abs(u[[0,2]])>8):continue
+  x=(u-C)@B.T@R.T
+  samples.append((i,x,v,u))
+if len(samples)<30:raise RuntimeError('too few matched visible feet')
+train=[s for s in samples if s[0]%5!=0];test=[s for s in samples if s[0]%5==0]
+def residual(scale,arr):
+ x=np.array([s[1] for s in arr]);y=np.array([s[2] for s in arr]);q=x@A.T+scale[0]*T;return (q[:,:2]/np.maximum(q[:,2,None],1e-4)-y).ravel()
+fit=least_squares(residual,[3.],args=(train,),bounds=(.1,20),loss='soft_l1',f_scale=.02);scale=float(fit.x[0]);r=np.linalg.norm(residual([scale],test).reshape(-1,2),axis=1);ck=C+(-scale*T@A@R)@B;rk=A@R
+out={'method':'relative essential geometry from actual human joint correspondences; baseline scale fitted from living-room floor foot intersections','position_display':ck.tolist(),'R_world_to_camera':rk.tolist(),'f':live['f'],'cx':960,'cy':540,'k':live['k'],'stretch':stretch,'approximate':True,'scale':scale,'train_samples':len(train),'heldout_samples':len(test),'heldout_median_approx_pixels':float(np.median(r)*live['f']),'heldout_p90_approx_pixels':float(np.percentile(r,90)*live['f']),'height_over_floor':float(n@ck+d),'relative_heldout_inlier_ratio':rel['heldout_inlier_ratio']};print(json.dumps(out,indent=2));(base/'kitchen-relative-floor-evaluation.json').write_text(json.dumps(out,indent=2))

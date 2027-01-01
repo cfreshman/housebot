@@ -1,0 +1,89 @@
+"""Versioned clean-output tap. Raw source retains old fixed protocol.
+No blocking microphone reads; processing quality accompanies every retained clean window.
+"""
+import json,queue,struct,subprocess,threading,time
+from pathlib import Path
+from collections import deque
+FRAME=1280;WIN=15600
+
+def window_quality(frames):
+    if len(frames)!=13:raise ValueError('one 975ms clean window expected')
+    totals={'cancelledSamples':0,'verifiedSilentSamples':0,'passthroughSamples':0,'partialCoverageSamples':0};modes={};missing=set()
+    for i,(_,_,q) in enumerate(frames):
+        n=FRAME if i else WIN-12*FRAME;mode=q.get('mode','unverified');coverage=q.get('referenceCoverage','unknown');modes[mode]=modes.get(mode,0)+n
+        if mode=='cancelled' and q.get('processed') is True:totals['cancelledSamples']+=n
+        elif mode=='silent-reference' and coverage=='complete' and q.get('processed') is True:totals['verifiedSilentSamples']+=n
+        else:totals['passthroughSamples']+=n
+        if coverage!='complete':totals['partialCoverageSamples']+=n
+        missing.update(str(v) for v in q.get('unavailableSources',[])[:16])
+    return {'schema':1,'sampleCount':WIN,**totals,'modes':modes,'unavailableSources':sorted(missing)[:16],
+            'fullyVerified':totals['partialCoverageSamples']==0 and totals['passthroughSamples']==0,
+            'source':'output of AEC processing; passthrough is unverified, not noise-cancelled'}
+
+def postgain_window_quality(frames):
+    """Derived room microphone samples already accepted by the shared pink gate.
+    No substitution, invented silence, guest track, or forwarded-call claim.
+    """
+    if len(frames)!=13:raise ValueError('one contiguous postgain window required')
+    q=[row[2] for row in frames];epoch=q[0].get('captureEpoch');indices=[x.get('captureSampleEnd') for x in q]
+    if not isinstance(epoch,str) or not epoch or any(x.get('captureEpoch')!=epoch or x.get('voiceInputEligible') is not True or x.get('processed') is not True or x.get('referenceCoverage') not in ('complete','rain-only') or x.get('mode') not in ('cancelled','silent-reference') or x.get('unavailableSources') for x in q):raise ValueError('unverified postgain window')
+    if any(type(x) is not int for x in indices) or any(b-a!=FRAME for a,b in zip(indices,indices[1:])):raise ValueError('postgain capture discontinuity')
+    sequence=q[-1].get('captureWindowSequence')
+    if type(sequence) is not int or sequence<0:raise ValueError('exact archive window sequence required')
+    modes={};gain=[]
+    for i,x in enumerate(q):
+        count=FRAME if i else WIN-12*FRAME;mode=x['mode'];modes[mode]=modes.get(mode,0)+count
+        gain.append({'samples':count,'startDb':x.get('gainStartDb'),'endDb':x.get('gainEndDb'),'mode':x.get('gainMode')})
+    return {'schema':1,'sampleCount':WIN,'cancelledSamples':modes.get('cancelled',0),'verifiedSilentSamples':modes.get('silent-reference',0),'passthroughSamples':0,'partialCoverageSamples':0,'modes':modes,'unavailableSources':[],'fullyVerified':True,'voiceInputEligibleSamples':WIN,'source':'actual verified-pink shared microphone after gain; pre-send, consumer may gate or queue','processingStage':'shared-mic-postgain','captureEpoch':epoch,'captureSampleEnd':indices[-1],'captureWindowSequence':sequence,'gainFrames':gain}
+
+class AudioEventTap:
+ def __init__(self,source='pc-mic'):
+  self.source=source;self.annotated=source in ('pc-mic-echo-cancelled','pc-mic-postgain');self.q=queue.Queue(maxsize=1);self.ring=deque(maxlen=13);self.n=0;self.closed=False
+  self.t=threading.Thread(target=self._run,daemon=True,name='audio-event-tap');self.t.start()
+ def gap(self):self.ring.clear();self.n=0
+ def offer(self,pcm,at,quality=None,*,emit=None):
+  if self.closed or len(pcm)!=2560:return False
+  if self.ring and not 40<=at-self.ring[-1][1]<=120:self.gap()
+  if self.source=='pc-mic-postgain' and (not quality or quality.get('voiceInputEligible') is not True):self.gap();return False
+  self.ring.append((pcm,at,quality or {}));self.n+=1
+  # Raw tap drives the exact same publication tick for the derived source.
+  if len(self.ring)<13 or (self.n<6 if emit is None else not emit):return False
+  self.n=0;raw=b''.join(p for p,_,_ in self.ring)[-31200:]
+  if self.annotated:
+   try:metadata=postgain_window_quality(list(self.ring)) if self.source=='pc-mic-postgain' else window_quality(list(self.ring))
+   except ValueError:self.gap();return False
+   meta=json.dumps(metadata,separators=(',',':'),allow_nan=False).encode('utf-8');payload=struct.pack('<QI',at,len(meta))+meta+raw
+  else:payload=struct.pack('<Q',at)+raw
+  try:self.q.put_nowait(payload)
+  except queue.Full:
+   try:self.q.get_nowait()
+   except queue.Empty:pass
+   try:self.q.put_nowait(payload)
+   except queue.Full:pass
+  return True
+ def _run(self):
+  py=Path(r'__HB_root_home_windows_23622f586946a3__\.venv\Scripts\python.exe');script=Path(r'__HB_root_home_windows_23622f586946a3__\src\housebot\perception')/('audio_events_quality_candidate.py' if self.annotated else 'audio_events.py')
+  while not self.closed:
+   proc=None
+   try:
+    proc=subprocess.Popen([str(py),'-u',str(script),'--source',self.source],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0),bufsize=0)
+    while not self.closed and proc.poll() is None:
+     try:payload=self.q.get(timeout=.5)
+     except queue.Empty:continue
+     if time.time()*1000-struct.unpack('<Q',payload[:8])[0]>600:continue
+     while payload:
+      n=proc.stdin.write(payload)
+      if not n:raise BrokenPipeError()
+      payload=payload[n:]
+   except (OSError,ValueError):pass
+   finally:
+    if proc is not None:
+     try:proc.stdin.close();proc.wait(timeout=2)
+     except (OSError,subprocess.TimeoutExpired):
+      try:proc.kill();proc.wait(timeout=2)
+      except (OSError,subprocess.TimeoutExpired):pass
+   if not self.closed:time.sleep(2.)
+ def close(self):self.closed=True
+
+if __name__=='__main__':
+ q=[(bytes(2560),i*80,{'mode':'cancelled','referenceCoverage':'complete','processed':True})for i in range(13)];q[0]=(q[0][0],q[0][1],{'mode':'passthrough','referenceCoverage':'partial','unavailableSources':['__HB_installation_label_081a2c2dde42a4__-speaker']});v=window_quality(q);assert v['sampleCount']==15600 and v['passthroughSamples']==240 and v['cancelledSamples']==15360 and not v['fullyVerified'];print(v)

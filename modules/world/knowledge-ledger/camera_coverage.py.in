@@ -1,0 +1,174 @@
+"""Compare the image footprints of two visible observations. No scene inference.
+
+Callers first apply observation, knowledge and authorization filters. Only
+native decisions with the exact evidence and full receipt digests can supply
+legacy fields. No poses, later registrations or nearby frames are joined.
+"""
+from contextlib import closing
+from functools import lru_cache
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+
+import knowledge_ledger as ledger
+
+_CONFIG=Path('__HB_root_platform_slash_79f01eb0b9ccb8__/work/housebot-sensing/neutrino-decision-config.json')
+
+
+def _hex(x):
+    return isinstance(x,str) and re.fullmatch('[a-f0-9]{64}',x) is not None
+
+
+@lru_cache(maxsize=128)
+def _numeric_decision(source_id,receipt_sha):
+    """Cache only the numeric fields used here, by immutable identity."""
+    cfg=json.loads(_CONFIG.read_bytes())
+    paths=dict.fromkeys(x.get('evidenceDb') for x in [cfg,*cfg.get('backends',{}).values()])
+    for path in paths:
+        if not path or not Path(path).is_file():continue
+        try:
+            with closing(ledger.ro(Path(path))) as db:
+                row=db.execute('SELECT receipt FROM decision_evidence WHERE id=?',(source_id,)).fetchone()
+        except sqlite3.Error:
+            continue
+        if not row:continue
+        doc=json.loads(row[0])
+        raw=json.dumps({k:v for k,v in doc.items() if k!='receivedAt'},sort_keys=True,
+                       separators=(',',':'),allow_nan=False).encode()
+        if ledger.digest(doc)!=receipt_sha or hashlib.sha256(raw).hexdigest()!=source_id:
+            continue
+        frames=_scope(ledger.decision_metadata(doc),ledger.stamp(doc['observedAt']))
+        if len(frames)==1 and doc.get('answer',{}).get('type')=='box':
+            import sys
+            stage=str(Path(__file__).resolve().parents[1]/'question-loop-stage')
+            if stage not in sys.path:sys.path.append(stage)
+            from localization_quality import prediction
+            info=prediction(doc)
+            if info:frames[0]['localization']=info
+        return frames
+    return None
+
+
+def _frame(view,when):
+    source=view.get('source')
+    crop=view.get('region') or {}
+    parent=view.get('parentSha256') or (view.get('sha256') if not crop else None)
+    if not source or not _hex(parent):return None
+    size=crop.get('parentSize') if crop else [view.get('width'),view.get('height')]
+    if not isinstance(size,list) or len(size)!=2 or not all(type(n) is int and n>0 for n in size):
+        return None
+    w,h=size
+    bounds=crop.get('pixelBounds') if crop else [0,0,w,h]
+    if not isinstance(bounds,list) or len(bounds)!=4 or not all(type(n) is int for n in bounds):
+        return None
+    x,y,r,b=bounds
+    if not (0<=x<r<=w and 0<=y<b<=h):return None
+    obs=view.get('observedAt') or ledger.iso(when)
+    t=ledger.stamp(obs)
+    clock=view.get('clock') or view.get('captureClock') or {}
+    epoch=view.get('lensEpoch')
+    lens=view.get('lensContext') or {}
+    packet=view.get('decisionRayWitness') or view.get('staticWorldProjection') or {}
+    proof=packet.get('alignment') or {}
+    reg=lens.get('registrationSha256')
+    gen=lens.get('cameraRegistrationGeneration')
+    aligned=(bool(gen and epoch) and _hex(reg) and lens.get('epoch')==epoch
+             and lens.get('phase')=='settled' and lens.get('cameraGeometryValid') is True
+             and lens.get('cameraGeometryAuthority')=='independent-camera-registration')
+    bound=(aligned and proof.get('verifiedSameView') is True
+           and proof.get('observedAt')==obs and proof.get('frameSha256')==parent
+           and proof.get('source')==source and proof.get('lensEpoch')==epoch
+           and proof.get('registrationSha256')==reg and proof.get('registrationGeneration')==gen
+           and _hex(packet.get('mapTransformSha256'))
+           and (proof.get('sameViewEvidence') or {}).get('status')=='stable')
+    return dict(source=source,at=t,parent=parent,bounds=tuple(bounds),size=tuple(size),
+                optics=(reg,gen,epoch,clock.get('transportEpoch'),clock.get('decoderEpoch')),
+                aligned=aligned,bound=bound,mapHash=packet.get('mapTransformSha256'))
+
+def _scope(meta,when):
+    f=meta.get('frame') or meta
+    views=f.get('views') or [f]
+    q=meta.get('question') or {}
+    index=q.get('imageIndex') if isinstance(q,dict) else None
+    if index is not None:
+        if type(index) is not int or index<0:return ()
+        if f.get('views'):
+            if index>=len(views):return ()
+            views=[views[index]]
+        elif index!=0 and meta.get('targetImageIndex')!=index:
+            return ()
+    return tuple(x for v in views if (x:=_frame(v,when)) is not None)
+
+
+def _visible(row):
+    fields=row.keys()
+    if row['source_kind'] not in ('local-scene-description','decision_evidence'):return ()
+    if (row['source_kind']=='decision_evidence' and 'receipt_sha' in fields and 'source_id' in fields
+            and _hex(row['receipt_sha']) and _hex(row['source_id'])):
+        try:
+            result=_numeric_decision(row['source_id'],row['receipt_sha'])
+            if result is not None:return result
+        except (ValueError,TypeError,KeyError,AttributeError,IndexError,OSError):pass
+    return _scope(json.loads(row['metadata']),row['observed_at'])
+
+
+def _overlap(a,b):
+    if a['size']!=b['size']:return None
+    x,y,r,t=a['bounds'];u,v,s,w=b['bounds']
+    overlap=max(0,min(r,s)-max(x,u))*max(0,min(t,w)-max(y,v))/((r-x)*(t-y))
+    return round(overlap,8)
+
+
+def _basis(a,b):
+    if a['parent']==b['parent']:
+        return 'sameFrame' if a['at']==b['at'] else 'sameImageBytes'
+    if not (a['aligned'] and b['aligned'] and all(a['optics']) and a['optics']==b['optics']):
+        return 'unknown'
+    if a['bound'] and b['bound'] and a['mapHash']==b['mapHash']:
+        return 'frameAligned'
+    return 'conditional'
+
+def compare_cameras(original_row,later_row):
+    """Return per-camera counts and range of fractions of earlier image areas.
+
+    Fractions use actual integer pixels in equal-sized parent rasters.
+    Frame alignment describes a recorded optical check. Conditional means
+    matching recent authority only. Reuse is not independent corroboration.
+    No result certifies identity, object visibility, depth or continuity.
+    """
+    try:
+        earlier=_visible(original_row);later=_visible(later_row)
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError):
+        return []
+    result=[]
+    for source in sorted({v['source'] for v in earlier} & {v['source'] for v in later}):
+        a=[v for v in earlier if v['source']==source]
+        b=[v for v in later if v['source']==source]
+        by_basis={}
+        for previous in a:
+            for current in b:
+                basis=_basis(previous,current)
+                fraction=_overlap(previous,current)
+                if fraction is None:basis='unknown'
+                by_basis.setdefault(basis,[]).append(fraction)
+        support=[]
+        for basis,values in sorted(by_basis.items()):
+            entry={'basis':basis,'pairs':len(values)}
+            if basis!='unknown':
+                entry['earlierCropFractionRange']=[min(values),max(values)]
+            support.append(entry)
+        item={'source':source,'earlierViews':len(a),'laterViews':len(b),'coverage':support}
+        if (len(a)==len(b)==1 and original_row['source_kind']==later_row['source_kind']=='decision_evidence'
+                and '"boxMeasurement"' in (original_row['metadata'] or '')
+                and '"boxMeasurement"' in (later_row['metadata'] or '')):
+            from measured_rectangles import measured_regions
+            values=measured_regions(original_row,later_row,a[0],b[0],support[0]['basis'])
+            if values:item['measuredBoxRegions']=values
+        if len(a)==len(b)==1 and a[0].get('localization') and b[0].get('localization'):
+            from measured_rectangles import compare_predictions
+            comparison=compare_predictions(a[0],b[0],support[0]['basis'])
+            if comparison:item['predictedBoxes']=comparison
+        result.append(item)
+    return result

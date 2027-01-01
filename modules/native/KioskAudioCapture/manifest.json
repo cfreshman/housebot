@@ -1,0 +1,7 @@
+{
+ "manifest_version":3,"name":"Housebot Kiosk Audio","version":"0.1.0",
+ "description":"Send only the explicitly selected kiosk tab audio to the local Housebot speaker group.",
+ "permissions":["tabCapture","offscreen","nativeMessaging"],
+ "action":{"default_title":"Start/stop this kiosk tab's speaker group audio"},
+ "background":{"service_worker":"worker.js"}
+}

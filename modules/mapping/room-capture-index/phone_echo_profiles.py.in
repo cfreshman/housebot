@@ -1,0 +1,33 @@
+"""Replay already captured phone chirps through Housebot's existing FFT matched
+filter. The acoustic response is a candidate, not a labeled reflecting surface."""
+import json,sys,subprocess
+from pathlib import Path
+import numpy as np,av
+RATE=16000
+def run(folder):
+    r=folder/'reconstruction';det=json.loads((r/'phone-chirp-check.json').read_bytes())
+    obs=[q['match']['videoSeconds'] for q in det['observations'] if q['match'] and q['match']['candidate']]
+    if not obs:return
+    ev=[e for l in (folder/'timeline.jsonl').read_bytes().splitlines() for e in json.loads(l)['record']['events']]
+    cfg=next(e[2]['sweep'] for e in ev if e[0]=='signals')
+    audio_settings=next(e[2]['audio'] for e in ev if e[0]=='open')
+    n=round(RATE*cfg['seconds']);t=np.arange(n)/RATE;a,b=cfg['fromHz'],cfg['toHz'];d=cfg['seconds']
+    ref=(cfg['peak']*np.sin(np.pi*np.arange(n)/n)**2*np.sin(2*np.pi*(a*t+(b-a)*t*t/(2*d)))).astype('f')
+    pre=.05;extra=.10;size=round((pre+d+extra)*RATE);windows=[np.zeros(size,np.float32) for _ in obs]
+    with av.open(str(folder/'video.mp4')) as feed:
+        s=feed.streams.audio[0];resample=av.AudioResampler(format='fltp',layout='mono',rate=RATE)
+        for pkt in feed.decode(s):
+            for f in resample.resample(pkt):
+                if f.pts is None:continue
+                x=f.to_ndarray().ravel();clock=float(f.pts*f.time_base)
+                for z,u in zip(windows,obs):
+                    i=round((clock-u+pre)*RATE);lo=max(0,i);hi=min(len(z),i+len(x))
+                    if lo<hi:z[lo:hi]=x[lo-i:hi-i]
+    args={'reference':ref.tolist(),'windows':[z.tolist() for z in windows],'rate':RATE,'bw':b-a}
+    js="const fs=require('fs');const {analyze}=require('__HB_root_platform_slash_79f01eb0b9ccb8__/HousebotConversation/acoustic-ranging.cjs');const x=JSON.parse(fs.readFileSync(0,'utf8')); console.log(JSON.stringify(x.windows.map(recorded=>analyze({reference:x.reference,recorded,sampleRateHz:x.rate,referenceBandwidthHz:x.bw,sourceId:'phone-speaker',receiverId:'phone-microphone',referenceId:'room-capture-chirp'}))))"
+    q=subprocess.run(['node','-e',js],input=json.dumps(args),text=True,capture_output=True,check=True)
+    results=json.loads(q.stdout)
+    out={'status':'reflections-candidate-only','audioSettings':audio_settings,'bandwidthHz':b-a,'recordings':[dict(t=t,analysis=a) for t,a in zip(obs,results)],'wallGeometryVerified':False}
+    p=r/'phone-echo-profiles.json';tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps(out,allow_nan=False,indent=2));tmp.replace(p)
+    print(json.dumps(dict(cues=len(obs),detected=sum(bool(x['peaks']) for x in results),multiplePeaks=sum(len(x['peaks'])>1 for x in results),echoCancellation=audio_settings.get('echoCancellation'))))
+if __name__=='__main__':run(Path(sys.argv[1]))

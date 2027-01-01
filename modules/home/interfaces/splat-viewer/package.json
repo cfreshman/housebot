@@ -1,0 +1,17 @@
+{
+  "name": "splat-viewer",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node browser-check.mjs"
+  },
+  "description": "Local measured-room Gaussian renderer; no external resources",
+  "dependencies": {
+    "@sparkjsdev/spark": "2.5.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "private": true
+}

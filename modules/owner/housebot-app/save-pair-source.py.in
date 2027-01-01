@@ -1,0 +1,13 @@
+from pathlib import Path
+import json,hashlib,shutil
+d=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage');stage=d/'deploy-239-pair';repo=Path('__HB_root_platform_slash_79f01eb0b9ccb8__')
+rows=json.loads((stage/'manifest.json').read_text())['rows'];sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+def local(t):return repo/('hub/'+t if t=='housebot-lane.mjs' else 'messages/'+t)
+for r in rows:assert sha(local(r['target']))==r['before'],r['target']
+backup=d/'canonical-pair-backup';backup.mkdir()
+for r in rows:
+ p=local(r['target'])
+ if p.exists():dst=backup/r['target'];dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,dst)
+for r in rows:
+ p=local(r['target']);shutil.copy2(stage/'payload'/r['target'],p);assert sha(p)==r['after']
+print('Exact authored seven-file source update preserved')

@@ -1,0 +1,66 @@
+import {profileStore} from './sensor-names.mjs'
+import {createOwnerSharedReadProvider} from './owner-shared-reader.mjs';
+import {mapProjection} from '../guest-progressive-map-stage/real-reader.progressive-candidate.mjs';
+import {createOwnerArchiveProvider} from './owner-archive-provider.mjs';import {fileURLToPath} from 'node:url';
+import {loadDesk} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/credentials.mjs'
+import {link} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/link.mjs'
+import {channel} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public/keys.mjs'
+import {machine} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/config/machines.mjs'
+import senseCatalog from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/HousebotConversation/sense-tools.cjs'
+import {startHousebotPublisher} from './housebot-publisher.intercom-integrated.candidate.mjs'
+import {createLocalHousebotProvider} from './housebot-provider.mjs'
+import {join} from 'node:path'
+import {mkdir,writeFile,rename} from 'node:fs/promises'
+import {readExternalCameraStream} from './external-camera-preview.mjs';
+import {ownerDisplayStream} from './owner-camera-availability.mjs';
+import {createCameraStreamProvider} from './camera-stream-provider.mjs'
+import {progressiveRoomAssets} from '../guest-progressive-map-stage/progressive-room-assets.mjs';
+import {createRoomAssetProvider} from './room-asset-provider.mjs'
+import {createPairAuthority,startPairingLoopback} from './housebot-pairing.mjs'
+import {createStationIntercomBridge} from './station-intercom-owner-bridge.mjs'
+import {opticalService} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/camera-sync.mjs'
+import {setTimeout as delay} from 'node:timers/promises'
+import {readFileSync} from 'node:fs'
+import {mountOwnerIntercom} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/Housebot/intercom/intercom-owner-mount.mjs'
+import {createGuestOwnerRequester} from './guest-owner-requester.mjs'
+// Separate owner-local process. Do not start until deployed hub has the tested lane.
+if(!process.argv.includes('--approved-housebot-publisher'))throw Error('Explicit operator activation required')
+const root=join(process.env.LOCALAPPDATA,'OrbitLocal'),base=machine.hubOrigin,post=link(base)
+const media=createCameraStreamProvider({ffmpeg:process.env.HOUSEBOT_FFMPEG,enabled:process.env.HOUSEBOT_LOCAL_RTSP==='1',externalStream:async id=>{const external=await readExternalCameraStream(id);return external?.codec==='h264'?external:await ownerDisplayStream(id,{state:process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state'})}})
+const assets=progressiveRoomAssets(createRoomAssetProvider({state:process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state'}),{previewDir:'__HB_root_home_slash_7ed55b71a2f211__/research/guest-progressive-map-stage/precomputed'})
+const baseProvide=createLocalHousebotProvider({media,assets,agentCatalog:async()=>senseCatalog.senseTools.map(x=>({name:x.function.name,description:x.function.description}))})
+const status=phase=>void writeFile(join(process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state','housebot-app-publisher.json'),JSON.stringify({phase,at:Date.now(),pid:process.pid,mediaEnabled:process.env.HOUSEBOT_LOCAL_RTSP==='1'})).catch(()=>{})
+import {createRoomCaptureStore} from './room-capture-store.mjs'
+import {createSpatialCheck} from './room-endpoints.mjs'
+const spatial=createSpatialCheck({state:process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',hub:process.env.TH_LINKED_SPEAKER_ROOT||fileURLToPath(new URL('../../../turtle-hares/work/dot-linked-speakers/',import.meta.url)),intercom:join(root,'intercom-host-mic-status.json')})
+const roomCapture=createRoomCaptureStore({spatial,root:join(process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state','room-captures'),owner:()=>ownerCode})
+let ownerCode=null,seq=0;const authority=createPairAuthority({file:join(root,'housebot-pairing.json'),origin:base,owner:()=>ownerCode});const stationIntercom=createStationIntercomBridge({provide:(req,ctx)=>intercom.provide(req,ctx),active:()=>!!ownerCode&&!!intercom});const pairing=startPairingLoopback(authority,{stationIntercom});const optical=opticalService();let stop=false,pub=null;function close(){stop=true;pub?.close();pairing.close();optical.end()}process.once('SIGTERM',close);process.once('SIGINT',close)
+const names=profileStore({state:process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',authority,owner:()=>ownerCode})
+let intercom=null,archive=null,sharedRead=null;
+while(!stop){
+ try{const desk=await loadDesk(root);if(!desk)throw Error('No existing pair');const peer=await post('status',{},desk.token)
+ if(!peer.paired||!peer.code||!peer.pk)throw Error('No existing pair')
+ ownerCode=peer.code;const keys=await channel(desk,peer.pk,'pc',peer.code),viewers=new Map()
+ const viewerKeys=async id=>{const grant=await authority.lookup(id);if(!grant)return null;if(!viewers.has(id))viewers.set(id,await channel(desk,grant.pk,'pc',id));return viewers.get(id)}
+
+ if(process.argv.includes('--approved-housebot-intercom-owner')){
+  try{intercom=await mountOwnerIntercom({instanceRoot:root,origin:base,peer,desk,authority,activeOwner:()=>ownerCode})}catch{intercom=null;console.log('Intercom unavailable; paired Housebot read/owner invitation retained')}
+ }
+ let received=0,responded=0,failed=0
+ const opticalReceipt=async(op,result,error=false)=>{try{const dir=join(process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state','optical-sync');await mkdir(dir,{recursive:true});const dest=join(dir,'request-status.json'),tmp=dest+'.'+process.pid+'.tmp';await writeFile(tmp,JSON.stringify({schema:1,updatedAt:Date.now(),pid:process.pid,received,responded,failed,op,hasReply:!!result,error:!!error,cameras:(result?.cameras||[]).map(c=>({id:c.id,ready:c.ready,recognitionCount:c.recognitionCount??0,matched:c.count??0,measured:!!c.fit,reason:c.reason}))}));await rename(tmp,dest)}catch{}}
+ archive=createOwnerArchiveProvider({python:'__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe',script:fileURLToPath(new URL('./owner_archive_read.py',import.meta.url)),state:process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',modules:'__HB_root_home_slash_7ed55b71a2f211__/research/question-loop-stage',authorize:async ctx=>{if(!ownerCode||ownerCode!==peer.code||ctx?.active?.()===false)return null;if(!ctx?.viewerId)return 'owner:'+peer.code;const g=await authority.lookup(ctx.viewerId);return g?.scope==='housebot-app'&&g.owner===peer.code?'viewer:'+ctx.viewerId:null}});
+  const guestOwner=createGuestOwnerRequester({origin:base,ownerCode:peer.code,desktopToken:desk.token,authority,activeOwner:()=>ownerCode});
+ const ownerSharedRequest=async(route,input)=>{const r=await fetch(base+'/v1/housebot-guest/'+route,{method:'POST',headers:{'Content-Type':'application/json',Origin:base,'x-th-key':desk.token},body:JSON.stringify({...input,device:peer.code}),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(13000)});if(!r.ok)throw Error('Owner read unavailable');const p=await r.json();if(p.ok!==true)throw Error('Owner read unavailable');return p.result};
+ sharedRead=createOwnerSharedReadProvider({ownerCode:peer.code,activeOwner:()=>ownerCode,authority,assets,mapProjection,rawRoom:async()=>{const r=await fetch('http://127.0.0.1:18773/api/housebot',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error('Room unavailable');const bytes=await r.arrayBuffer();if(bytes.byteLength>2700000)throw Error('Room too large');return JSON.parse(Buffer.from(bytes).toString('utf8'))},listCapabilities:input=>ownerSharedRequest('owner-app-read-capabilities',input),requestOwnerRead:input=>ownerSharedRequest('owner-app-real-read',input),requestOwnerRevoke:input=>ownerSharedRequest('owner-app-read-revoke',input)});
+ const provide=async(request,ctx)=>{
+ if(request.op.startsWith('sensor.names.'))return names.provide(request,ctx)
+ if(request.op==='owner.shared.inventory'&&sharedRead)return names.applyCapabilities(await sharedRead.request(request,ctx))
+ if(request.op==='sensor.enroll.inspect'||request.op==='sensor.enroll.approve')return authority.manageSensor(request.op,request.input,ctx);if(request.op==='room.capture')return roomCapture(request,ctx);if(sharedRead?.handles(request.op))return sharedRead.request(request,ctx);if(guestOwner.handles(request.op))return guestOwner.request(request,ctx);if(request.op.startsWith('archive.'))return archive.provide(request,ctx);if(request.op.startsWith('intercom.owner.')){if(!intercom)throw Error('Intercom disabled');return intercom.provide(request,ctx)}if(request.op!=='camera.sync')return baseProvide(request);received++;let op='invalid',result=null;try{const box=request.input?.box,device=ctx.viewerId??peer.code;if(!box||box.device!==device||box.from!=='phone')throw Error('Invalid optical envelope');const msg=await ctx.reader.open(box);op=['open','run','close'].includes(msg.op)?msg.op:'invalid';await optical.receive({...box,seq:++seq,at:Date.now()},msg,ctx.reader,device,ctx.active,async answer=>{result=answer});if(result)responded++;await opticalReceipt(op,result);return {result}}catch(e){failed++;await opticalReceipt(op,null,true);throw e}}
+ pub=await startHousebotPublisher({url:base.replace(/^http/,'ws')+'/realtime/v1?lane=housebot',ticket:()=>post('socket-ticket',{device:peer.code},desk.token),keys,provide,admit:input=>authority.admit(input,desk.pk),viewerKeys,onState:status})
+ await pub.closed;await sharedRead?.shutdown();sharedRead=null;archive?.close();archive=null;await intercom?.close();intercom=null;ownerCode=null;optical.end();media.closeAll();pub=null
+ }catch{await sharedRead?.shutdown().catch(()=>{});sharedRead=null;archive?.close();archive=null;await intercom?.close().catch(()=>{});intercom=null;ownerCode=null;optical.end();status('unavailable');pub?.close();media.closeAll();pub=null}if(!stop)await delay(3000)
+}
+
+
+
+

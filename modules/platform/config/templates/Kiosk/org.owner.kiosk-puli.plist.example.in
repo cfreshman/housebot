@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>org.__HB_installation_label_d0b4bbc92bb102__.kiosk-puli</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__HB_home_directory_f3518f477fc974__/dev/turtle-hares/puli30b-bench/.venv312/bin/python</string>
+		<string>-u</string>
+		<string>__HB_home_directory_f3518f477fc974__/dev/turtle-hares/Kiosk/puli_adapter.py</string>
+		<string>8766</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>__HB_home_directory_f3518f477fc974__/dev/turtle-hares/Kiosk/puli-adapter.log</string>
+	<key>StandardOutPath</key>
+	<string>__HB_home_directory_f3518f477fc974__/dev/turtle-hares/Kiosk/puli-adapter.log</string>
+	<key>WorkingDirectory</key>
+	<string>__HB_home_directory_f3518f477fc974__/dev/turtle-hares/Kiosk</string>
+</dict>
+</plist>

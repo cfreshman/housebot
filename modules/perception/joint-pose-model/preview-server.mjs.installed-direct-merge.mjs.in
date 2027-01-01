@@ -1,0 +1,264 @@
+import {readExternalCameraFeed} from './external-camera-preview.mjs'
+import {readLatestSenseQuery} from './station-housebot-sense-read.mjs';
+import {housebotPairingRoute} from './station-housebot-pairing-route.mjs';
+import {housebotIntercomRoute} from './station-housebot-intercom-route.mjs';
+import {livingStatsRoute} from './living-stats-route.mjs';
+import {readWakeFeedback} from './housebot-wake-feedback.mjs';
+import {preference,setPreference} from '../../messages/native-voice.mjs';
+import {writeFileSync,readFileSync,existsSync,unlinkSync} from 'node:fs';
+import {proxyHousebotVideo} from './station-housebot-native-video.mjs'
+import {stationCameraRoute} from './station-paired-video-route.mjs'
+import {createMicRmsStream} from './mic-rms-stream.mjs';
+import {machine as thMachineConfig} from '../../config/machines.mjs'
+import {proxyFeatureStream,wantsFeatureStream} from './feature-stream.mjs';
+import http from 'node:http';
+import {readHousebot} from './station-housebot-read.mjs';
+import {readHousebotFeed} from './station-housebot-feed.mjs';
+import {pipeline} from 'node:stream/promises';
+import {createStationWebcastMarkers} from '../../control/station-webcast-markers.mjs';
+import {rainNowPlaying} from '../../control/rain-now-playing.mjs';
+import {createRainStream} from '../../control/rain-stream.mjs';
+import {readFile,open} from 'node:fs/promises';
+import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {loadDesk} from '../../messages/credentials.mjs';
+import {link} from '../../messages/link.mjs';
+import {boardKey,unpackRows} from '../../messages/public/board-data.mjs';
+import {boardAttention} from './board-attention.mjs';
+import {readAgentRoster} from './agent-roster-read.mjs';
+import {readCloudActivity} from './station-housebot-cloud-read.mjs';
+import {recordingArchiveSummary} from './recording-summary.mjs';
+import {iiiRSS} from './iii-rss.mjs';
+const iiiFeed=iiiRSS();
+import {readStationMessage} from './station-message-read.mjs';
+import {readStationReports,readStationSignals} from '../../control/station-report-store.mjs';
+import {stationProjectionPath,selectStationProjection} from '../../control/station-local-stream.mjs';
+import {readStationTalk} from '../../control/station-talk-projection.mjs';
+import {rainTimers} from '../../control/rain-timers.mjs';
+import {readProviderUsage} from '../../control/provider-usage.mjs';
+import {readStationMain} from './station-main-read.mjs';
+import {makeStationKiosk3d} from './station-kiosk3d-read.mjs';
+import {makeStationObjects} from './station-object-read.mjs';
+import {failureGenerationVersion} from './station-object-version.mjs';
+import {openKiosk3DFailures} from '../../KioskArchive/kiosk3d-failures.mjs';
+import {kiosk3dProgressFiles} from '../../KioskArchive/kiosk3d-progress.mjs';
+import {readRainStorage} from './rain-storage-read.mjs';
+import {makeStationKiosk2} from './station-kiosk2-read.mjs';
+const kiosk2=makeStationKiosk2();
+const kiosk3d=makeStationKiosk3d();
+const objects=makeStationObjects();
+const failures=openKiosk3DFailures();
+const kioskProgress=kiosk3dProgressFiles();
+const here=dirname(fileURLToPath(import.meta.url)),local=join(process.env.LOCALAPPDATA||'','OrbitLocal'),base='http://127.0.0.1:18772';
+let attention={value:null,at:0,error:true};
+async function poll(){
+ try{const desk=await loadDesk(local);if(!desk)throw Error();const p=link(thMachineConfig.hubOrigin);const r=await p('board-read',{},desk.token,AbortSignal.timeout(8000));const b=await unpackRows(await boardKey(desk.token),r.rows);attention={value:boardAttention(b),at:Date.now(),error:false}}
+ catch{attention={...attention,error:true}}finally{setTimeout(poll,60000).unref()}
+}
+poll();
+let rainStorage={value:null,at:0,error:true};async function rainStoragePoll(){try{rainStorage={value:await readRainStorage(),at:Date.now(),error:false}}catch{rainStorage={...rainStorage,error:true}}finally{setTimeout(rainStoragePoll,60000).unref()}}void rainStoragePoll();
+let agents={value:null,at:0,error:true};async function roster(){try{agents={value:await readAgentRoster(),at:Date.now(),error:false}}catch{agents={...agents,error:true}}finally{setTimeout(roster,10000).unref()}}roster();
+let providerUsage=null;async function providerPoll(){try{providerUsage=await readProviderUsage()}catch{}finally{setTimeout(providerPoll,120000).unref()}}void providerPoll();
+let recordings={value:null,at:0,error:true};function recordingPoll(){try{recordings={value:recordingArchiveSummary(local),at:Date.now(),error:false}}catch{recordings={...recordings,error:true}}}recordingPoll();setInterval(recordingPoll,60000).unref();
+const sources=new Map([['/','index.html'],['/station.css','station.css'],['/station.js','station.js'],['/ambient-viz.js','ambient-viz.js'],['/station-main-view.mjs','station-main-view.mjs'],['/station-kiosk3d.mjs','station-kiosk3d.mjs']]);
+const mimes={'index.html':'text/html; charset=utf-8','station.css':'text/css; charset=utf-8','station.js':'text/javascript; charset=utf-8','ambient-viz.js':'text/javascript; charset=utf-8','station-main-view.mjs':'text/javascript; charset=utf-8','station-kiosk3d.mjs':'text/javascript; charset=utf-8'};
+const companionFiles=new Map([['table-pane.css','text/css; charset=utf-8'],['table-pane.mjs','text/javascript; charset=utf-8'],['table-data.mjs','text/javascript; charset=utf-8'],['deployment-profile.mjs','text/javascript; charset=utf-8']]);
+let currentTalk=null,talkPollBusy=false,observedAcceptance=0;
+async function pollCurrentTalk(){
+ if(talkPollBusy)return;talkPollBusy=true;
+ try{
+  // Local accepted receipt projection only. No additional Rain request unless
+  // a current projection actually exists; ordinary audio proxy is unchanged.
+  const accepted=await readStationTalk(local,[],0);
+  if(!accepted){currentTalk=null;return}
+  if(accepted.at!==observedAcceptance){currentTalk=accepted;observedAcceptance=accepted.at;}
+  const observedAt=Date.now(),result=await rainTimers({op:'list'});
+  if(!Array.isArray(result.timers))throw Error('Receipt list unavailable');
+  currentTalk=await readStationTalk(local,result.timers,observedAt);
+ }catch{currentTalk=null}finally{talkPollBusy=false}
+}
+void pollCurrentTalk();setInterval(pollCurrentTalk,1500).unref();
+// Existing browser audio-status polling sees a newly submitted exact local
+// projection immediately; no additional Rain poll or waiting for slow SSH.
+function mergeTalkProjection(observed,localProjection){
+ const entries=x=>[x,...(Array.isArray(x?.queue)?x.queue:[])].filter(t=>t&&typeof t.id==='string'&&['pending','firing'].includes(t.state));
+ const local=entries(localProjection),known=new Map(entries(observed).map(t=>[t.id,t]));
+ const rows=local.map(t=>known.get(t.id)||t).sort((a,b)=>(a.state==='firing'?0:1)-(b.state==='firing'?0:1)||(a.startedAt??a.at)-(b.startedAt??b.at));
+ const failedIds=Array.isArray(observed?.failedIds)?observed.failedIds:[],primary=rows[0];
+ return primary?{...primary,queue:rows.slice(1),failedIds}:failedIds.length?{queue:[],failedIds}:null
+}
+
+
+// Dedicated local read-only projection. Never consume model logs or raw tool payloads.
+let stationProjection='glimmer';
+async function readStationEvents(){
+ const selection=selectStationProjection(agents,stationProjection);const selectedModel=selection.modelId;stationProjection=selectedModel;
+ const meta={source:selectedModel,active:selection.active,label:selection.label};
+ if(!selection.verified)return {...meta,events:[]};
+ let file;try{file=await open(stationProjectionPath(selectedModel),'r');const info=await file.stat();if(!info.isFile()||info.size>65536)return {...meta,events:[]};const buffer=Buffer.alloc(info.size);const {bytesRead}=await file.read(buffer,0,buffer.length,0);if(bytesRead!==info.size)return {...meta,events:[]};const value=JSON.parse(buffer.toString('utf8'));const now=Date.now();if(value.modelId!==selectedModel||!Array.isArray(value.events)||!selection.active&&value.run!==null)return {...meta,events:[]};
+ return {...meta,run:typeof value.run==='string'&&/^[\w.:-]{1,160}$/.test(value.run)?value.run:null,events:value.events.slice(-40).filter(e=>e&&typeof e.id==='string'&&/^[\w.:-]{1,160}$/.test(e.id)&&Number.isFinite(e.at)&&e.at>now-1800000&&e.at<=now+5000&&['output','tool','status','progress'].includes(e.kind)&&typeof e.text==='string'&&e.text.trim()).map(e=>({id:e.id,at:e.at,kind:e.kind,text:e.text.replace(/\r\n?/g,'\n').replace(/[\x00-\x09\x0b-\x1f\x7f]/g,' ').slice(0,240)}))};
+ }catch{return {...meta,events:[]}}finally{await file?.close().catch(()=>{})}
+}
+
+const shared=new Set(['/api/audio','/api/features','/particle.vert','/particle.frag','/font-sans.woff2','/font-mono.ttf','/logo.svg']);
+const markerMediaStream=createRainStream();
+const markerMedia=createStationWebcastMarkers({control:(action,value)=>rainNowPlaying(action,value,{stream:markerMediaStream}),awake:async()=>{try{const h=JSON.parse(await readFile(join(local,'hibernate-controller.json'),'utf8'));return h.enabled===false}catch(error){return error.code==='ENOENT'}}});
+const micRmsStream=createMicRmsStream();
+http.createServer(async(req,res)=>{
+ if(await markerMedia.handler(req,res))return;
+ if(req.url?.startsWith('/api/housebot/station-camera-read')&&await stationCameraRoute(req,res))return;
+ if(req.url?.startsWith('/api/housebot/video/')){await proxyHousebotVideo(req,res,new URL(req.url,'http://127.0.0.1').pathname);return}
+ if(req.url?.startsWith('/api/housebot/pairing')&&await housebotPairingRoute(req,res))return;
+ if(req.url?.startsWith('/api/housebot/intercom')&&await housebotIntercomRoute(req,res))return;
+ if(req.url==='/api/jarvis/control'){
+  const reply=(code,value)=>{res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
+  const pauseMarker=join(here,'../../work/housebot-wake/station-paused');
+  const host=req.headers.host||'';if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||!/^(127\.0\.0\.1|localhost|\[::1\]):[0-9]+$/.test(host)){reply(403,{error:'Local Station only'});return}
+  if(req.method==='GET'){reply(200,{enabled:!!preference(local)&&!existsSync(pauseMarker)});return}
+  if(req.method!=='POST'||req.headers.origin!==`http://${host}`||req.headers['x-station-jarvis']!=='1'){reply(403,{error:'Local Station action required'});return}
+  const action=req.headers['x-jarvis-action'];try{
+   const resume=join(local,'jarvis-station-resume.json'),prior=preference(local);let device=prior?.device;
+   if(action==='stop'){writeFileSync(pauseMarker,'paused');if(prior&&device)writeFileSync(resume,JSON.stringify({device}));reply(200,{enabled:false});return}
+   if(action==='enable'){if(!device)device=JSON.parse(readFileSync(resume,'utf8')).device;if(!device)throw Error('Enable from paired Chat first');setPreference(local,true,device);if(existsSync(pauseMarker))unlinkSync(pauseMarker);reply(200,{enabled:true});return}
+   reply(400,{error:'Unknown action'});
+  }catch(e){reply(409,{error:String(e.message||e)})}return
+ }
+ if(req.method!=='GET'){res.writeHead(405);res.end();return}
+ try{const u=new URL(req.url,'http://127.0.0.1');let data,type;
+ if(await livingStatsRoute(req,res,u,here))return;
+ if(u.pathname==='/solar-granulation.mp4'){
+ const video=await readFile(join(here,'solar-granulation.mp4'));const range=req.headers.range;let start=0,end=video.length-1;
+ if(range){const m=/^bytes=(\d+)-(\d*)$/.exec(range);if(!m){res.writeHead(416,{'Content-Range':'bytes */'+video.length});res.end();return}start=Number(m[1]);end=m[2]?Math.min(Number(m[2]),end):end;if(start>end||start>=video.length){res.writeHead(416,{'Content-Range':'bytes */'+video.length});res.end();return}}
+ const part=video.subarray(start,end+1),headers={'Content-Type':'video/mp4','Content-Length':part.length,'Accept-Ranges':'bytes','Cache-Control':'public,max-age=86400','X-Content-Type-Options':'nosniff'};if(range)headers['Content-Range']='bytes '+start+'-'+end+'/'+video.length;res.writeHead(range?206:200,headers);res.end(part);return
+ }
+ else if(u.pathname==='/api/hibernate'){
+  let h;try{h=JSON.parse(await readFile(join(local,'hibernate-controller.json'),'utf8'))}catch(error){if(error.code==='ENOENT')h={enabled:false,version:0};else throw error}
+  if(typeof h?.enabled!=='boolean'||!Number.isSafeInteger(h.version)||h.version<0)throw Error('Invalid display power state');
+  // Expose only measured counts, not owner IDs, receipts, labels or messages.
+  const current=Number.isSafeInteger(h.measuredAt)&&h.measuredAt<=Date.now()&&Date.now()-h.measuredAt<=60000;
+  const workerCount=current&&Number.isSafeInteger(h.workerCount)&&h.workerCount>=0?h.workerCount:null;
+  const hosts=current&&Array.isArray(h.hosts)?h.hosts:null;
+  const computers=hosts?.filter(x=>['pc','__HB_installation_label_081a2c2dde42a4__','__HB_installation_label_df650b05e393c4__','rain'].includes(x?.id));
+  const unknown=x=>!x||!['active','pending','draining','resuming','hibernated'].includes(x.state);
+  const progress={workerCount,pendingComputers:computers?computers.filter(x=>!unknown(x)&&x.state!=='hibernated').length:null,unconfirmedComputers:computers?computers.filter(unknown).length:null,unconfirmed:!!hosts?.some(unknown),allHostsHibernated:!!hosts?.length&&hosts.every(x=>x?.state==='hibernated')};
+  data=Buffer.from(JSON.stringify({hibernate:{enabled:h.enabled,version:h.version,...progress}}));type='application/json';
+ }
+ else if(u.pathname==='/api/reload-generation'){
+  let generation='0';try{({generation}=JSON.parse(await readFile(join(here,'reload-generation.json'),'utf8')))}catch(error){if(error.code!=='ENOENT')throw error}
+  if(typeof generation!=='string'||!(/^(?:0|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(generation)))throw Error('Invalid Station reload generation');
+  data=Buffer.from(JSON.stringify({generation}));type='application/json';
+ }
+ else if(u.pathname==='/api/glimmer'){data=Buffer.from(JSON.stringify(await readStationEvents()));type='application/json'}
+ else if(u.pathname==='/api/housebot/cloud-activity'){data=Buffer.from(JSON.stringify(await readCloudActivity(agents)));type='application/json'}
+ else if(['/station-housebot-cloud.mjs','/station-housebot-cloud.css','/station-housebot-intercom.mjs','/station-housebot-intercom.css'].includes(u.pathname)){data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}
+ else if(u.pathname==='/api/iii'){const entry=iiiFeed();data=Buffer.from(JSON.stringify(entry));type='application/json'}
+ else if(u.pathname==='/api/kiosk3d/current'){data=Buffer.from(JSON.stringify(await kiosk3d.current()));type='application/json'}
+ else if(u.pathname==='/api/kiosk3d/model'){data=await kiosk3d.model(u.searchParams.get('id'),u.searchParams.get('sha'));if(!data){res.writeHead(404);res.end();return}type='model/gltf-binary'}
+ else if(u.pathname==='/api/kiosk2'){data=Buffer.from(JSON.stringify({items:await kiosk2.catalogue()}));type='application/json'}
+ else if(u.pathname==='/api/kiosk2/frame'){
+  const frame=await kiosk2.frame(u.searchParams.get('id'));if(!frame){res.writeHead(404);res.end();return}
+  const etag='"'+frame.sha256+'"';if(req.headers['if-none-match']===etag){res.writeHead(304,{ETag:etag});res.end();return}
+  res.writeHead(200,{'Content-Type':'image/png','Content-Length':frame.bytes.length,'Cache-Control':'private, max-age=31536000, immutable','X-Content-Type-Options':'nosniff',ETag:etag});res.end(frame.bytes);return
+ }
+ else if(u.pathname==='/station-kiosk2.mjs'||u.pathname==='/station-kiosk2.css'){data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css':'text/javascript'}
+ else if(u.pathname==='/api/objects/progress'){data=Buffer.from(JSON.stringify(await kioskProgress.read()));type='application/json'}
+ else if(u.pathname==='/api/objects'){
+  const query=(u.searchParams.get('q')||'').trim();if(query.length>600){res.writeHead(400);res.end();return}
+  data=Buffer.from(JSON.stringify(await objects.catalogue(query)));type='application/json'
+ }
+ else if(u.pathname==='/api/objects/failures'){
+  const q=(u.searchParams.get('q')||'').trim()
+  const items=await Promise.all((await failures.catalogue(q)).map(async item=>({...item,generationVersion:await failureGenerationVersion(failures,await failures.detail(item.id))})))
+  data=Buffer.from(JSON.stringify({items}));type='application/json'
+ }
+ else if(u.pathname==='/api/objects/failure-detail'){
+  const record=await failures.detail(u.searchParams.get('id'));if(!record){res.writeHead(404);res.end();return}
+  data=Buffer.from(JSON.stringify({...record,generationVersion:await failureGenerationVersion(failures,record)}));type='application/json'
+ }
+ else if(u.pathname==='/api/objects/failure-media'){
+  const artifact=await failures.media(u.searchParams.get('id'),u.searchParams.get('name'))
+  if(!artifact){res.writeHead(404);res.end();return}
+  const etag='"'+artifact.sha256+'"'
+  if(req.headers['if-none-match']===etag){res.writeHead(304,{ETag:etag});res.end();return}
+  res.writeHead(200,{'Content-Type':artifact.mime,'Content-Length':artifact.bytes,'Cache-Control':'private, no-cache','X-Content-Type-Options':'nosniff',ETag:etag})
+  await pipeline(artifact.stream(),res);return
+ }
+ else if(u.pathname==='/api/objects/detail'){
+  const record=await objects.detail(u.searchParams.get('id'));if(!record){res.writeHead(404);res.end();return}
+  data=Buffer.from(JSON.stringify(record));type='application/json'
+ }
+ else if(u.pathname==='/api/objects/thumbnail'){
+  const thumbnail=await objects.thumbnail(u.searchParams.get('id'),u.searchParams.get('modelSha256'),u.searchParams.get('sourceSha256'));if(!thumbnail){res.writeHead(404);res.end();return}
+  const etag='"'+thumbnail.sha256+'"';if(req.headers['if-none-match']===etag){res.writeHead(304,{'Cache-Control':'private, no-cache',ETag:etag});res.end();return}
+  res.writeHead(200,{'Content-Type':'image/webp','Content-Length':thumbnail.bytes.length,'Cache-Control':'private, no-cache','X-Content-Type-Options':'nosniff',ETag:etag});res.end(thumbnail.bytes);return
+ }
+ else if(u.pathname==='/api/objects/media'){
+  const artifact=await objects.media(u.searchParams.get('id'),u.searchParams.get('name'))
+  if(!artifact){res.writeHead(404);res.end();return}
+  const etag='"'+artifact.sha256+'"'
+  if(req.headers['if-none-match']===etag){res.writeHead(304,{ETag:etag});res.end();return}
+  res.writeHead(200,{'Content-Type':artifact.mime,'Content-Length':artifact.bytes,'Cache-Control':'private, no-cache','X-Content-Type-Options':'nosniff',ETag:etag})
+  await pipeline(artifact.stream(),res);return
+ }
+ else if(u.pathname==='/station-objects.mjs'||u.pathname==='/station-objects.css'){
+  data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css':'text/javascript'
+ }
+ else if(u.pathname==='/kiosk3d-viewer.mjs'){data=await readFile(join(here,'../../KioskArchive/kiosk3d-viewer.mjs'));type='text/javascript; charset=utf-8'}
+
+ else if(['/station-paired-video.mjs','/owner-shared-read-client.mjs','/guest-livekit-camera.candidate.mjs','/livekit-client.umd.js','/livekit-client.e2ee.worker.mjs'].includes(u.pathname)){data=await readFile(join(here,u.pathname.slice(1)));type='text/javascript; charset=utf-8'}
+ else if(u.pathname==='/mediamtx-webrtc-reader.mjs'){data=await readFile(join(here,'mediamtx-webrtc-reader.mjs'));type='text/javascript; charset=utf-8'}
+ else if(/^\/api\/housebot\/feed\/[a-z0-9][a-z0-9-]{0,79}$/.test(u.pathname)){
+  if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)){res.writeHead(403);res.end();return}
+  const source=u.pathname.split('/').at(-1),frame=['kitchen','living'].includes(source)?await readHousebotFeed(source):await readExternalCameraFeed(source)
+  if(!frame){res.writeHead(404,{'Cache-Control':'no-store'});res.end();return}
+  res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':frame.buffer.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Housebot-Observed-At':frame.meta.observedAt,'X-Housebot-Frame-Version':frame.meta.version,'X-Housebot-Detections':frame.meta.detections??'unknown',...(frame.meta.sha256?{'X-Housebot-Frame-Sha256':frame.meta.sha256}:{})});res.end(frame.buffer);return
+ }
+ else if(u.pathname.startsWith('/housebot/splat-viewer/')){
+  const state=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',viewer=join(state,'..','src','housebot','interfaces','splat-viewer'),prefix='/housebot/splat-viewer/'
+  const files=new Map([['',[join(viewer,'index.html'),'text/html; charset=utf-8']],['index.html',[join(viewer,'index.html'),'text/html; charset=utf-8']],['room-viewer.mjs',[join(viewer,'room-viewer.mjs'),'text/javascript; charset=utf-8']],['forest-mode.mjs',[join(state,'..','research','forest-rig-stage','forest-mode.mjs'),'text/javascript; charset=utf-8']],['heatmap-room.mjs',[join(state,'..','research','heatmap-stage','heatmap-room.mjs'),'text/javascript; charset=utf-8']],['floor-tiles.json',[join(state,'..','research','heatmap-stage','actual-floor-tiles.json'),'application/json']],['floor-dwell.json',[join(state,'verified-floor-dwell.json'),'application/json']],['candidate-room-coarse.ply',[join(state,'..','research','dream-priority-resume-20261228','candidate-room-coarse.ply'),'application/octet-stream']],['candidate-mesh-coarse.ply',[join(state,'..','research','dream-priority-resume-20261228','candidate-mesh-coarse.ply'),'application/octet-stream']],['candidate-room-medium.ply',[join(state,'..','research','dream-priority-resume-20261228','candidate-room-medium.ply'),'application/octet-stream']],['candidate-mesh-medium.ply',[join(state,'..','research','dream-priority-resume-20261228','candidate-mesh-medium.ply'),'application/octet-stream']],['candidate-orientation-coarse.bin',[join(state,'..','research','dream-priority-resume-20261228','candidate-orientation-coarse.bin'),'application/octet-stream']],['candidate-orientation-medium.bin',[join(state,'..','research','dream-priority-resume-20261228','candidate-orientation-medium.bin'),'application/octet-stream']],['candidate-orientation-full.bin',[join(state,'..','research','dream-priority-resume-20261228','candidate-orientation-full.bin'),'application/octet-stream']],['candidate-lod.json',[join(state,'..','research','dream-priority-resume-20261228','progressive-lod-manifest.json'),'application/json']],['candidate-room.ply',[join(state,'..','research','dream-priority-resume-20261228','supported-candidate.ply'),'application/octet-stream']],['candidate-mesh.ply',[join(state,'calibration','normal-light-20261227-2212','scan','dream-depth-mesh','measured-open-surface.ply'),'application/octet-stream']],['room.ply',[u.searchParams.get('scan')==='bright'?join(state,'reconstruction','brush','run-6000-128-fullres','room_6000.ply'):join(state,'calibration','normal-light-20261227-2212','scan','splat-2560-15000','normal_room_14000.ply'),'application/octet-stream']],['calibration',[u.searchParams.get('scan')==='bright'?join(state,'calibration','reference-display-transform.json'):join(state,'calibration','normal-light-20261227-2212','scan','final-preparation','normal-to-station-transform.json'),'application/json']],['floor',[join(state,'calibration','floor-plane-experiment.json'),'application/json']],['architecture',[join(state,'calibration','normal-light-20261227-2212','scan','architectural-wireframe.json'),'application/json']],...['spark.module.min.js','three.module.min.js','three.core.min.js','Pass.js'].map(n=>['vendor/'+n,[join(viewer,'vendor',n),'text/javascript; charset=utf-8']])])
+  const file=files.get(u.pathname.slice(prefix.length));if(!file){res.writeHead(404);res.end();return}
+  const handle=await open(file[0],'r');try{const stat=await handle.stat();if(!stat.isFile())throw Error('Not a regular file');res.writeHead(200,{'Content-Type':file[1],'Content-Length':stat.size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'"});await pipeline(handle.createReadStream(),res)}finally{await handle.close().catch(()=>{})}return
+ }
+ else if(u.pathname==='/api/housebot/mic-stream'){micRmsStream.open(res);return}
+ else if(u.pathname==='/api/housebot/dense-room'){data=await readFile(join(process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state','calibration','dense-room-display.json'));type='application/json; charset=utf-8'}
+ else if(u.pathname==='/api/housebot/avatar'){data=await readFile('__HB_root_home_slash_7ed55b71a2f211__/state/avatar-scans/scan-20261227-2100/avatar-rigged-prototype-v3.glb');type='model/gltf-binary'}
+ else if(u.pathname==='/api/housebot'){const state=await readHousebot(undefined,undefined,{stationProvisional:true});state.latestSenseQuery=await readLatestSenseQuery();data=Buffer.from(JSON.stringify(state));type='application/json; charset=utf-8'}
+ else if(['/station-housebot-lens-math.mjs','/station-housebot-lens-overlay.mjs'].includes(u.pathname)){data=await readFile(join(here,u.pathname.slice(1)));type='text/javascript; charset=utf-8'}
+ else if(['/station-housebot-pairing.mjs','/station-housebot-pairing.css'].includes(u.pathname)){data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}
+ else if(u.pathname==='/housebot-pairing-qrcode.mjs'){data=await readFile(join(here,'../../KioskArchive/LoadingSite/qrcode-generator.mjs'));type='text/javascript; charset=utf-8'}
+ else if(u.pathname==='/station-housebot.mjs'||u.pathname==='/station-housebot-avatar.mjs'||u.pathname==='/station-housebot-dense.mjs'||u.pathname==='/station-housebot-rig.mjs'||u.pathname==='/station-housebot.css'){data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}
+ else if(u.pathname==='/api/main-table'){data=Buffer.from(JSON.stringify(await readStationMain(local)));type='application/json'}
+ else if(u.pathname.startsWith('/companion/')&&companionFiles.has(u.pathname.slice(11))){const file=u.pathname.slice(11);data=await readFile(join(here,'../../messages/site/public',file));type=companionFiles.get(file)}
+
+ else if(u.pathname==='/api/compute-puzzle/telemetry'){
+  let box=null;try{
+   const x=JSON.parse(await readFile(join(process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state','perception-health.json'),'utf8'));
+   const valid=(total,available)=>Number.isFinite(total)&&Number.isFinite(available)&&total>0&&available>=0&&available<=total;
+   if(typeof x.at==='string'){
+    const pools={};
+    if(valid(x.ram?.totalMiB,x.ram?.availableMiB))pools.ram={totalMiB:x.ram.totalMiB,availableMiB:x.ram.availableMiB,basis:'OS aggregate'};
+    if(valid(x.gpu?.totalMiB,x.gpu?.freeMiB))pools.gpu={totalMiB:x.gpu.totalMiB,availableMiB:x.gpu.freeMiB,basis:'GPU aggregate'};
+    box={at:x.at,pools,cpuPct:Number.isFinite(x.cpu?.utilizationPct)?x.cpu.utilizationPct:null};
+   }
+  }catch{}
+  data=Buffer.from(JSON.stringify({box}));type='application/json; charset=utf-8'
+ }
+ else if(u.pathname==='/compute-puzzle/'||u.pathname==='/compute-puzzle'||u.pathname==='/compute-puzzle/style.css'||u.pathname==='/compute-puzzle/app.mjs'||u.pathname==='/compute-puzzle/catalog.json'){
+  const f=u.pathname==='/compute-puzzle/style.css'?['compute-puzzle.css','text/css; charset=utf-8']:u.pathname==='/compute-puzzle/app.mjs'?['compute-puzzle.mjs','text/javascript; charset=utf-8']:u.pathname==='/compute-puzzle/catalog.json'?['compute-catalog.txt','application/json; charset=utf-8']:['compute-puzzle.html','text/html; charset=utf-8'];
+  data=await readFile(join(here,f[0]));type=f[1]
+ }
+ else if(sources.has(u.pathname)){const f=sources.get(u.pathname);data=await readFile(join(here,f));type=mimes[f]}
+ else if(u.pathname==='/api/status'){const r=await fetch(base+'/api/status',{redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();const j=await r.json();if(j.board?.value)j.board.value.oldest=attention.value;j.boardAttention={at:attention.at,error:attention.error};j.agents=agents;j.providerUsage=providerUsage;j.recordings=recordings;j.rainStorage=rainStorage;j.stationMessage={value:await readStationMessage(local),at:Date.now(),error:false};try{j.stationReports=await readStationReports(local)}catch{j.stationReports=[]}try{j.stationSignals=await readStationSignals(local)}catch{j.stationSignals=[]}data=Buffer.from(JSON.stringify(j));type='application/json'}
+ else if(u.pathname==='/api/features'&&wantsFeatureStream(req)){proxyFeatureStream(res);return}
+else if(u.pathname==='/api/audio'){
+ const r=await fetch(base+'/api/audio',{redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();
+ const j=await r.json();j.stationTalk=mergeTalkProjection(currentTalk,await readStationTalk(local,[],0));j.housebotWake=await readWakeFeedback(local,fileURLToPath(new URL('../../work/housebot-wake/',import.meta.url)));data=Buffer.from(JSON.stringify(j));type='application/json';
+ }
+ else if(shared.has(u.pathname)||/^\/three\/[A-Za-z0-9_./-]+\.js$/.test(u.pathname)&&!u.pathname.includes('..')){
+ const r=await fetch(base+u.pathname,{redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok){res.writeHead(r.status);res.end();return};data=Buffer.from(await r.arrayBuffer());type=r.headers.get('content-type')||'application/octet-stream'}
+ else{res.writeHead(404);res.end();return}
+ if(u.pathname==='/')console.log('[station-page] '+Date.now());
+ res.writeHead(200,{'Content-Type':type,'Content-Length':data.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; font-src 'self'; media-src 'self' blob:; img-src 'self' data: blob: http: https:; connect-src 'self' blob: https://__HB_host_1c2e468f1c64dd__ wss://__HB_host_1c2e468f1c64dd__; worker-src 'self' blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(data)
+ }catch{if(res.headersSent)res.destroy();else{res.writeHead(503);res.end()}}
+}).listen(Number(process.env.TH_STATION_PREVIEW_PORT||18773),'127.0.0.1',()=>console.log('Station experimental preview only'));
+

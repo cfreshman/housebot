@@ -1,0 +1,23 @@
+"""Capture-only microphone pipe; writes the rolling hour of PCM for on-demand Omni. No classifier."""
+import argparse,json,os,struct,sys,time
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'research'/'question-loop-stage'))
+from audio_ring_writer_stdlib_candidate import put_audio
+WIN=15600
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--state',type=Path,default=Path(r'__HB_root_home_slash_7ed55b71a2f211__/state/audio-events.json'));p.add_argument('--source',choices=['pc-mic','pc-mic-echo-cancelled'],default='pc-mic');a=p.parse_args();previous=None
+    if a.source=='pc-mic-echo-cancelled' and a.state.name=='audio-events.json':a.state=a.state.with_name('audio-events-clean.json')
+    while True:
+        h=sys.stdin.buffer.read(8)
+        if len(h)!=8:return
+        at=struct.unpack('<Q',h)[0];b=sys.stdin.buffer.read(WIN*2)
+        if len(b)!=WIN*2:return
+        if previous is not None and at<=previous:continue
+        previous=at
+        if time.time()-at/1000>1:continue
+        try:
+            put_audio(a.state.parent,b,at,a.source);done=time.time();value={'schema':1,'source':a.source,'model':'PCM rolling microphone buffer (no classifier)','observedAt':at/1000,'lastSuccessAt':done,'sampleAgeMs':round((done-at/1000)*1000,2),'active':[],'recent':[],'rawAudioRetained':True,'rawAudioPersistence':'rolling 3600-second local audio ring','audioRetentionSeconds':3600}
+            tmp=a.state.with_suffix('.tmp');tmp.write_text(json.dumps(value,separators=(',',':')),encoding='utf-8');os.replace(tmp,a.state)
+        except (OSError,ValueError,RuntimeError):pass
+if __name__=='__main__':main()

@@ -1,0 +1,29 @@
+"""Assess a user-labeled time interval from existing local observation rows, no recording."""
+import argparse,collections,json,statistics
+from spatial_evidence import Evidence,parse_stamp
+from contextlib import closing
+from pathlib import Path
+p=argparse.ArgumentParser();p.add_argument('--source',required=True);p.add_argument('--start',required=True);p.add_argument('--end',required=True);p.add_argument('--label',required=True);p.add_argument('--out')
+a=p.parse_args();e=Evidence(r'__HB_root_home_slash_7ed55b71a2f211__/state',r'__HB_root_home_slash_7ed55b71a2f211__')
+start=parse_stamp(a.start);end=parse_stamp(a.end)
+if not start or not end or not 0<(end-start).total_seconds()<=300:raise ValueError('use interval with UTC timezone, <=5 minutes')
+with closing(e.db()) as c:
+ if not e.known(c,a.source):raise ValueError('unknown source')
+ rows=c.execute("SELECT id,source,observed_at,kind,payload FROM observations WHERE source=? AND observed_at>=? AND observed_at<=? AND kind='pose' ORDER BY observed_at",(a.source,start.isoformat(),end.isoformat())).fetchall()
+ parsed=[e.pose_row(row,True) for row in rows]
+counts=collections.Counter(x['detectionCount'] for x in parsed)
+dur=(end-start).total_seconds();ts=[parse_stamp(x['timing']['observedAt']) for x in parsed]
+track_counts=collections.Counter(str(p['sensorTrackId']) for x in parsed for p in x['poses'] if p['sensorTrackId'] is not None)
+supported={key:[] for key in ('upper','hips','feet')}
+upper={'nose','left_ear','right_ear','left_shoulder','right_shoulder','left_elbow','right_elbow','left_wrist','right_wrist'}
+hips={'left_hip','right_hip'};feet={'left_ankle','right_ankle','left_heel','right_heel','left_foot_index','right_foot_index'}
+for x in parsed:
+ for q in x['poses']:
+  good={name for name,v in q['joints'].items() if v['inFrame'] and v['jointSupport'] is not None and v['jointSupport']>=.5}
+  for key,b in [('upper',upper),('hips',hips),('feet',feet)]:supported[key].append(len(good&b))
+gaps=[(b-a).total_seconds() for a,b in zip([start]+ts,ts+[end])]
+qualified=[x for x in parsed if x['detectionCount']>0];present_ts=[parse_stamp(x['timing']['observedAt']) for x in qualified]
+present_gaps=[(b-a).total_seconds() for a,b in zip([start]+present_ts,present_ts+[end])]
+result={'label':a.label,'source':a.source,'window':[start.isoformat(),end.isoformat()],'seconds':dur,'observations':len(parsed),'observationHz':len(parsed)/dur,'detectionCountHistogram':dict(counts),'framesWithDetection':len(qualified),'fractionWithDetection':len(qualified)/len(parsed) if parsed else None,'longestGapBetweenObservationsSeconds':max(gaps),'longestGapBetweenPositiveSamplesSeconds':max(present_gaps),'sensorTrackIds':dict(track_counts),'supportedVisibleJointMedian':{key:statistics.median(v) if v else None for key,v in supported.items()},'firstEvidenceId':parsed[0]['evidenceId'] if parsed else None,'lastEvidenceId':parsed[-1]['evidenceId'] if parsed else None,'note':'Label supplied by user; per-frame detections and sensor track IDs only, not persistent identities or surveyed world position. Positive samples are model output, not proof occupancy.'}
+if a.out:Path(a.out).write_text(json.dumps(result,indent=2))
+print(json.dumps(result,indent=2))

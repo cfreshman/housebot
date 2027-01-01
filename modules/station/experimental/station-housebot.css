@@ -1,0 +1,248 @@
+.audio-panel:not([data-housebot-mode=recording])>:not(#housebot-mini){display:none!important}
+#housebot-mini{display:flex;flex:1;flex-direction:column;min-height:0;gap:8px}
+.hb-mini-head,.hb-head,.hb-camera-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.hb-mini-head h2{font-size:clamp(16px,1.4vw,26px)}
+.hb-mini-head button{background:none;border:0;color:var(--ink);font:inherit;cursor:pointer;text-align:left;padding:0;line-height:1.3}
+.hb-mini-head button:hover{color:var(--green)}
+.hb-mini-head small,.hb-caption,.hb-muted{color:var(--dim);font-size:13px;line-height:1.35}
+.hb-scene{display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;background:#080c0d;border-radius:8px;overflow:hidden}
+#hb-mini-scene{flex:1;min-height:60px}
+.hb-scene svg{width:100%;height:100%;display:block}
+.hb-cloud{stroke:#7db9b0;stroke-width:1.5;opacity:.84;fill:none}
+.hb-bone{stroke:#85e3bc;stroke-width:2;stroke-linecap:round}
+.hb-joint{fill:#b9ffde}
+.hb-camera-marker{fill:var(--gold);stroke:#fff;stroke-width:.7}
+.hb-camera-frame{fill:#101b1d;stroke:#41605c;stroke-width:1}
+.hb-svg-label{fill:#aebfbb;font:12px var(--mono)}
+#station-housebot-view{display:grid;grid-row:2;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:16px;min-height:0;flex:1;overflow:hidden}
+.hb-main,.hb-side{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
+.hb-main{padding:18px}.hb-side{overflow:auto}
+.hb-head h2{font-size:clamp(22px,2vw,34px)}
+.hb-head small{font:12px var(--mono);color:var(--green);text-align:right}
+#hb-room-scene{flex:1;min-height:260px;touch-action:none;cursor:grab}
+#hb-room-scene:active{cursor:grabbing}
+.hb-camera-card,.hb-learning{background:#000;border-radius:8px;padding:14px;line-height:1.5}
+.hb-camera-card small{color:var(--dim);font-size:13px}
+.hb-camera-card p{margin-top:5px}
+.hb-camera-head strong{font-size:17px;text-transform:capitalize}
+.hb-side h3{font-size:15px;margin:0;color:var(--muted)}
+.hb-live{color:var(--green)}
+#hb-cameras{display:grid;gap:8px}
+.hb-learning{flex:1;min-height:100px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.hb-learning .hb-head strong{font-size:32px}
+#hb-reflection{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);font-size:14px;line-height:1.55}
+@media(max-width:900px){#station-housebot-view{grid-template-columns:1fr;overflow:auto}.hb-side{overflow:visible}#hb-room-scene{min-height:40dvh}}
+
+.hb-camera-preview{height:122px;min-width:0;background:#080c0d;border-radius:6px;margin-top:8px}.hb-camera-preview svg{display:block;width:100%;height:100%}
+
+#hb-cameras{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px;align-items:start}
+.hb-camera-card{padding:12px;min-width:0}
+.hb-camera-card small{display:block;font-size:12px;line-height:1.35}
+.hb-camera-card p{margin-top:3px;font-size:12px;line-height:1.3}
+.hb-camera-head{gap:5px;flex-wrap:wrap}
+.hb-camera-preview{height:auto;min-width:0;background:#080c0d;border-radius:6px;margin-top:8px;overflow:hidden}
+.hb-camera-preview svg{display:block;width:100%;height:auto}
+.hb-camera-empty{font:26px var(--sans);fill:#aebfbb}
+.hb-camera-preview .hb-bone{stroke-width:4;vector-effect:non-scaling-stroke}
+.hb-camera-preview .hb-joint{r:3.5}
+.hb-side{gap:10px;min-height:0}
+.hb-learning{min-height:130px;flex:1 1 auto;overflow:auto;padding:15px;scrollbar-width:thin}
+.hb-learning .hb-head{flex-shrink:0}
+#hb-reflection{min-height:0;overflow-wrap:anywhere}
+@media(max-width:900px){.hb-learning{flex:none;min-height:200px}.hb-side{overflow:visible}}
+
+.hb-sensing{background:#000;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px;flex-shrink:0;min-width:0}.hb-sensing h3{font-size:15px;line-height:1.35;color:var(--muted)}.hb-sensing .hb-camera-card{background:#11191b;padding:10px;border-radius:6px}
+
+.hb-floor-outline{fill:#203b38;fill-opacity:.85;stroke:#8bc7ba;stroke-width:1.6;stroke-linejoin:round}
+.hb-cloud.hb-cloud-secondary{stroke:#759c95;stroke-width:.9;opacity:.22}
+.hb-camera-stem{stroke:#e4be56;stroke-width:.8;stroke-dasharray:3 3;opacity:.7}
+.hb-camera-anchor{fill:#e4be56}
+.hb-position-ring{fill:#70e6af;fill-opacity:.14;stroke:#8afbc7;stroke-width:1.4}
+.hb-position-dot{fill:#c0ffdf;stroke:#0d392a;stroke-width:1}
+.hb-position-label{fill:#ffad91;font:12px var(--sans);paint-order:stroke;stroke:#1c0b07;stroke-width:2;stroke-linejoin:round}
+.hb-floor-outline{fill:#442922;stroke:#f18f70}
+.hb-cloud{stroke:#f08b71}
+.hb-cloud.hb-cloud-secondary{stroke:#bb7662;opacity:.25}
+.hb-bone{stroke:#ff9a78}
+.hb-joint{fill:#ffc0ad}
+.hb-camera-marker{fill:#ff704e;stroke:#ffe2d6}
+.hb-camera-stem{stroke:#fa987a}
+.hb-camera-anchor{fill:#fa987a}
+.hb-position-ring{fill:#ff794f;stroke:#ff977a}
+.hb-position-dot{fill:#ffe0cc;stroke:#783221}
+.hb-live,#hb-full-status{color:#ff916f}
+.hb-mini-head button:hover{color:#ff916f}
+
+.hb-wall-face{fill:#fb8a61;fill-opacity:.105;stroke:#ff9c7c;stroke-opacity:.86;stroke-width:1.2;stroke-linejoin:round}
+.hb-cloud.hb-cloud-has-walls{opacity:.31;stroke-width:1.15}
+
+.hb-room-bone{stroke:#ff9a78;stroke-width:2.5;stroke-linecap:round}
+.hb-room-joint{fill:#ffc0ad}
+.hb-room-head{fill:#ffab8d;stroke:#ffe5d7;stroke-width:.7}
+
+.hb-camera-forward{stroke:#ffbd8a;stroke-width:1.8;stroke-linecap:round}
+.hb-camera-arrow-head{fill:#ffbd8a;stroke:#1b110d;stroke-width:.4}
+.hb-camera-marker{fill:#ff9e62;stroke:#ffe2d6}
+.hb-camera-stem{stroke:#ffab7f;opacity:.53}
+.hb-camera-label{font:12px var(--mono);fill:#ffd1b0;paint-order:stroke;stroke:#111514;stroke-width:2;stroke-linejoin:round}
+.hb-camera-relocating{opacity:.52}
+.hb-camera-relocating .hb-camera-marker{fill:none;stroke-dasharray:2 2}
+.hb-registration{color:var(--muted);font-size:12px}
+.hb-camera-angle{color:#ffbd8a;font-size:12px}
+.hb-wall-face{stroke-opacity:.76;fill-opacity:.085}
+.hb-wall-face.hb-wall-foreground{stroke-opacity:.24;fill-opacity:.018;stroke-dasharray:3 2}
+.hb-floor-outline{stroke-width:1.35}
+
+.hb-visibility-envelope{fill:#623b2d;fill-opacity:.66;stroke:#ff9a71;stroke-width:1.8;stroke-linejoin:round}
+.hb-cloud.hb-cloud-envelope{opacity:.26;stroke-width:1.05}
+.hb-wall-face.hb-wall-evidence{fill-opacity:0;stroke-opacity:.18;stroke-width:.9;stroke-dasharray:3 3}
+.hb-wall-face.hb-wall-evidence.hb-wall-foreground{fill-opacity:0;stroke-opacity:.065}
+
+.hb-dense-room{pointer-events:none}
+.hb-dense-envelope-edge{fill:none;stroke:#ff9771;stroke-width:1.2;stroke-opacity:.74;stroke-linejoin:round}
+.hb-cloud.hb-cloud-dense{opacity:.06}
+.hb-wall-face.hb-wall-dense{stroke-opacity:.05;fill-opacity:0}
+.hb-wall-face.hb-wall-dense.hb-wall-foreground{stroke-opacity:.025}
+
+.hb-feed-preview{position:relative;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;background:#080c0d;overflow:hidden;min-height:0}
+.hb-feed-preview img{display:block;width:100%;height:100%;object-fit:contain;background:#080c0d}
+.hb-feed-badge{position:absolute;bottom:5px;left:5px;padding:3px 6px;background:#080b0cbd;border-radius:3px;color:#ffbd8a;line-height:1.3;font:10px var(--mono);pointer-events:none}
+.hb-feed-badge.hb-feed-stale{color:var(--muted);background:#101516d9}
+
+#station-housebot-view{grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr)}
+.hb-side{overflow:hidden}
+.hb-sensing{flex:1 1 auto;min-height:0;padding:12px;gap:8px}
+.hb-sensing-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;min-width:0}
+.hb-sensing-head h3{font-size:16px;flex-shrink:0}
+.hb-sensing-head small{font:11px/1.35 var(--mono);color:var(--muted);text-align:right;min-width:0}
+#hb-cameras{display:grid;grid-template-columns:1fr;grid-template-rows:none;grid-auto-rows:minmax(0,1fr);gap:9px;flex:1;min-height:0;min-width:0;align-items:stretch}
+.hb-sensing .hb-camera-card{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);min-height:0;gap:3px 9px;padding:9px}
+.hb-camera-head{justify-content:flex-start;gap:8px;grid-column:1;grid-row:1;flex-wrap:nowrap}
+.hb-camera-head strong{font-size:17px}
+.hb-camera-card>small{grid-row:1;grid-column:2;text-align:right;align-self:center;white-space:nowrap}
+.hb-camera-card>.hb-registration{grid-column:1;grid-row:2;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb-camera-card>.hb-camera-angle{grid-column:2;grid-row:2;text-align:right;margin:0;white-space:nowrap}
+.hb-camera-card>p.hb-muted{display:none}
+.hb-camera-card>.hb-feed-preview{grid-row:3;grid-column:1/-1;min-height:0;height:100%;aspect-ratio:auto!important;margin-top:0}
+.hb-feed-preview img{width:100%;height:100%;object-fit:contain}
+@media(min-width:901px) and (max-height:850px){#station-housebot-view{height:calc(100dvh - 155px);max-height:calc(100dvh - 155px);flex:none;min-height:0;grid-template-rows:minmax(0,1fr)}.hb-main,.hb-side,.hb-sensing,#hb-cameras{min-height:0}.hb-sensing{height:100%;flex:1 1 0}.hb-sensing #hb-cameras{height:0;flex:1 1 0}.hb-room-scene,#hb-room-scene{min-height:180px}}
+@media(max-width:900px){
+ #station-housebot-view{grid-template-columns:1fr;overflow:auto}
+ .hb-side{overflow:visible}.hb-sensing{flex:none}
+ #hb-cameras{grid-template-rows:none;grid-auto-rows:auto}
+ .hb-sensing .hb-camera-card{grid-template-rows:auto auto auto}
+ .hb-camera-card>.hb-feed-preview{height:auto;aspect-ratio:16/9!important}
+}
+@media(max-width:460px){.hb-sensing-head{flex-wrap:wrap}.hb-camera-card>small{font-size:10px}.hb-camera-head strong{font-size:15px}.hb-camera-card>.hb-registration,.hb-camera-card>.hb-camera-angle{font-size:10px}}
+
+/* Local Gaussian preview: one persistent room frame and its matched camera overlay. */
+#hb-room-scene,#hb-mini-scene{position:relative}.hb-splat-frame{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;pointer-events:none;z-index:1}.hb-splat-frame.hb-splat-ready{opacity:1;pointer-events:auto}.hb-splat-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+
+/* Compact sensing strip: actual mic RMS only, no additional diagnostic UI. */
+.hb-mic-strip{position:relative;flex:0 0 60px;min-width:0;overflow:hidden;border-radius:7px;background:#080c0d}.hb-mic-strip svg{width:100%;height:100%;display:block}.hb-mic-strip path{stroke:#ff714c;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}.hb-mic-strip span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#db8b77;font-size:11px}.hb-mic-strip span[hidden]{display:none}
+
+.hb-feed-preview video{display:block;width:100%;height:100%;object-fit:contain;background:#080c0d}.hb-feed-preview video[hidden],.hb-feed-preview img[hidden],.hb-native-overlay[hidden]{display:none}.hb-native-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
+.hb-bone,.hb-camera-preview .hb-bone{stroke-width:1;vector-effect:non-scaling-stroke}
+
+.hb-splat-status{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--text-muted,#a9abb5);font-size:13px;pointer-events:none;cursor:default}
+.hb-splat-loading-dot{width:7px;height:7px;border-radius:50%;background:#ff8b5e;animation:hb-room-loading 1.35s ease-in-out infinite}
+@keyframes hb-room-loading{50%{opacity:.24}}
+@media(prefers-reduced-motion:reduce){.hb-splat-loading-dot{animation:none}}
+.hb-splat-retry{pointer-events:auto;color:inherit;background:transparent;border:1px solid currentColor;border-radius:4px;font:inherit;padding:4px 10px;cursor:pointer}
+.hb-camera-preview .hb-bone{stroke-width:1.5;vector-effect:non-scaling-stroke}
+
+/* Wake activation uses normalized 0–1 scale, independent of RMS dB. */
+#hb-mic-strip #hb-mic-wake-raw{stroke:#b0b0b0;stroke-width:1.5;opacity:.92}
+#hb-mic-strip #hb-mic-wake-gated{stroke:#787878;stroke-width:1.2;stroke-dasharray:2 2;opacity:.8}
+#hb-mic-strip #hb-mic-wake-threshold{stroke:#929292;stroke-width:1;stroke-dasharray:4 5;opacity:.42}
+
+.hb-architecture-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.hb-architecture-overlay[hidden]{display:none}
+
+.hb-segmentation-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.hb-segmentation-overlay[hidden]{display:none}
+
+/* Housebot spatial plot only: electric blue geometry, lighter live pose and
+   readable labels. Camera/video overlays, segmentation, and other tabs retain
+   their independent palettes, line widths, and original pixels. */
+#hb-room-scene,#hb-mini-scene{--hb-spatial-geometry:#67a5ff;--hb-spatial-object:#67a5ff;--hb-spatial-label:#67a5ff;--hb-spatial-pose:#67a5ff;--hb-spatial-joint:#67a5ff;--hb-spatial-marker:#67a5ff;--hb-spatial-floor:#132c51;--hb-spatial-secondary:#67a5ff}
+:is(#hb-room-scene,#hb-mini-scene) .hb-floor-outline{fill:var(--hb-spatial-floor);stroke:var(--hb-spatial-geometry)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-wall-face{fill:var(--hb-spatial-geometry);stroke:var(--hb-spatial-pose)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-cloud{stroke:var(--hb-spatial-geometry)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-cloud.hb-cloud-secondary{stroke:var(--hb-spatial-secondary)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-visibility-envelope{fill:var(--hb-spatial-floor);stroke:var(--hb-spatial-geometry)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-dense-envelope-edge{stroke:var(--hb-spatial-geometry)}
+:is(#hb-room-scene,#hb-mini-scene) :is(.hb-room-bone,.hb-bone){stroke:var(--hb-spatial-pose)}
+:is(#hb-room-scene,#hb-mini-scene) :is(.hb-room-joint,.hb-joint){fill:var(--hb-spatial-joint)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-room-head{fill:var(--hb-spatial-pose);stroke:var(--hb-spatial-joint)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-position-ring{fill:var(--hb-spatial-marker);stroke:var(--hb-spatial-pose)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-position-dot{fill:var(--hb-spatial-joint);stroke:var(--hb-spatial-floor)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-position-label{fill:var(--hb-spatial-label);stroke:#0c1630}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-marker{fill:var(--hb-spatial-marker);stroke:#000;stroke-width:1;vector-effect:non-scaling-stroke}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-relocating .hb-camera-marker{fill:none}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-stem{stroke:var(--hb-spatial-secondary)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-forward{stroke:var(--hb-spatial-pose)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-arrow-head{fill:var(--hb-spatial-pose);stroke:#0c1630}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-anchor{fill:var(--hb-spatial-marker)}
+:is(#hb-room-scene,#hb-mini-scene) :is(.hb-camera-label,.hb-svg-label){fill:var(--hb-spatial-label)}
+
+/* Electric-blue room evidence over bright measured texture, plus House-only
+   audio RMS. The actual KWS activation/threshold traces remain gray. */
+:is(#hb-room-scene,#hb-mini-scene) .hb-room-rig{filter:drop-shadow(0 0 1px #081321)}
+#hb-mic-strip path{stroke:#67a5ff}
+#hb-mic-strip .hb-wake-feedback[data-state=idle]{color:#67a5ff}
+
+/* Unified light electric blue for all Housebot spatial and microphone
+   accents. Structural confidence remains encoded by opacity/line style;
+   the live camera segmentation layer is independent and unchanged. */
+#hb-mic-strip :is(path,#hb-mic-wake-raw,#hb-mic-wake-gated,#hb-mic-wake-threshold){stroke:#67a5ff}
+#hb-mic-strip span,#hb-mic-strip .hb-wake-feedback,#housebot-mini .hb-wake-feedback,#housebot-mini .hb-live,#hb-full-status,#hb-mini-head button:hover{color:#67a5ff}
+#hb-mic-strip .hb-wake-feedback[data-state=detected],#housebot-mini .hb-wake-feedback[data-state=detected]{color:#67a5ff;text-shadow:0 0 12px #67a5ff}
+#hb-mic-strip:has(.hb-wake-feedback[data-state=detected]){box-shadow:inset 0 0 0 1px #67a5ff,0 0 19px #67a5ff55}
+#hb-room-scene .hb-splat-loading-dot{background:#67a5ff}
+
+.hb-feed-preview{box-shadow:none}.hb-feed-preview::after{content:none}.hb-lens-outline{position:absolute!important;inset:0;width:100%!important;height:100%!important;z-index:4;pointer-events:none}
+
+.hb-lens-outline{overflow:visible;z-index:5}.hb-lens-outline .hb-video-border{fill:none;stroke:#58a8ff;stroke-width:2;vector-effect:non-scaling-stroke}
+
+/* Fixed diagnostic slots: no per-frame text can reflow the room or camera cards. */
+#hb-world-geometry{display:flex;align-items:center;gap:6px;inline-size:110px;block-size:17px;margin:3px 0 0;font:12px/17px var(--mono);color:#b7d7ff;white-space:nowrap}
+.hb-geometry-fixed-label{flex:none}
+.hb-geometry-dot,.hb-geometry-status::before{display:inline-block;inline-size:7px;block-size:7px;border-radius:100%;background:#617184;flex:none;content:''}
+.hb-geometry-dot[data-state=valid],.hb-geometry-status[data-state=valid]::before{background:#67a5ff}
+.hb-geometry-dot[data-state=unavailable],.hb-geometry-status[data-state=unavailable]::before{background:#ffbd8a}
+.hb-geometry-status{display:flex;align-items:center;gap:5px;line-height:14px;block-size:14px;color:#b7d7ff}
+.hb-camera-stats{display:grid;grid-template-columns:minmax(0,18ch) 6ch;grid-template-rows:14px 14px;column-gap:6px;align-items:center;justify-content:end;flex:0 1 24ch;min-width:0;block-size:28px}
+.hb-camera-stats .hb-lens-label{grid-column:1;grid-row:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right;font-variant-numeric:tabular-nums}
+.hb-camera-stats .hb-camera-fps{grid-column:2;grid-row:1;min-width:0!important}
+.hb-camera-stats .hb-camera-inactive{grid-column:1/-1;grid-row:2;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
+#hb-occupancy-count{inline-size:25ch;text-align:right;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+
+/* Named spatial hypothesis centers, no permanent labels. Hover only intercepts the dot. */
+.hb-spatial-pin-dot{fill:#45ff83;stroke:#081321;stroke-width:1;pointer-events:all;cursor:default}
+.hb-spatial-pin-tooltip{visibility:hidden;pointer-events:none;font:12px var(--mono,monospace);fill:#d9eaff;stroke:#081321;stroke-width:4px;stroke-linejoin:round;paint-order:stroke fill}
+.hb-spatial-pin:hover .hb-spatial-pin-tooltip{visibility:visible}
+
+/* Exact last sensory-query region: quiet fill and one outline; never interactive. */
+.hb-sense-query-box{position:absolute;box-sizing:border-box;border:3px solid #45ff83;background:rgba(69,255,131,.14);pointer-events:none;z-index:5}
+.hb-sense-query-box[data-stale=true]{border-color:rgba(69,255,131,.65);background:rgba(69,255,131,.08)}
+.hb-sense-query-box[hidden]{display:none}
+#hb-mic-sense-range{fill:rgba(69,255,131,.14);stroke:#45ff83;stroke-width:3px;vector-effect:non-scaling-stroke;pointer-events:none}
+
+#hb-mic-strip #hb-mic-jarvis-heard{stroke:#52ff82;stroke-width:2.2;opacity:.95}#hb-jarvis-heard-caption{position:absolute;left:10px;bottom:3px;max-width:77%;padding:3px 8px;background:transparent;text-shadow:0 1px 3px #080c0d;color:#52ff82;font:12px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:3px;pointer-events:none}#hb-jarvis-heard-caption[hidden]{display:none}
+
+#hb-mic-strip #hb-mic-clean{stroke:#ff69cb;stroke-width:1.8;opacity:.95}#hb-mic-clean-caption{position:absolute;left:8px;right:auto;top:2px;color:#ff99d9;background:transparent;text-shadow:0 1px 3px #080c0d;font:10px var(--mono);pointer-events:none;padding:2px 4px}
+
+.hb-jarvis-controls{display:flex;align-items:center;gap:12px}.hb-jarvis-stop{font:700 12px monospace;border:1px solid #ff664e;background:#351711;color:#ff8a73;padding:7px 11px;cursor:pointer;white-space:nowrap}.hb-jarvis-stop[data-enabled="false"]{border-color:#568b72;background:#182a22;color:#a0d9b8}.hb-jarvis-stop:disabled{opacity:.65}
+
+/* All registered camera cards use the same equal-height responsive stack. */
+#hb-cameras{min-width:0;overflow:hidden}.hb-sensing .hb-camera-card{min-width:0;overflow:hidden}.hb-camera-head{min-width:0;overflow:hidden}.hb-camera-head strong{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hb-camera-head .hb-camera-stats{flex:0 1 min(21ch,55%)!important;grid-template-columns:minmax(0,1fr) minmax(0,6ch)!important;min-width:0;overflow:hidden}.hb-camera-card>small{min-width:0;max-width:10ch;overflow:hidden;text-overflow:ellipsis}.hb-camera-registration-state{min-width:0}.hb-camera-card>.hb-camera-angle{min-width:0;max-width:11ch;overflow:hidden;text-overflow:ellipsis}.hb-camera-card > .hb-feed-preview{min-width:0;overflow:hidden}
+/* Distinct primary and supplementary camera roles: 1 / 1 / 2 on wide views. */
+#hb-cameras[data-camera-layout="primary-stack"]{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(var(--hb-primary-camera-count,2),minmax(0,1fr)) repeat(var(--hb-secondary-camera-rows,1),minmax(0,.72fr));grid-auto-rows:minmax(0,.72fr)}
+#hb-cameras[data-camera-layout="primary-stack"]>.hb-primary-camera{grid-column:1/-1;order:0}
+#hb-cameras[data-camera-layout="primary-stack"]>.hb-camera-card:not(.hb-primary-camera){grid-column:span 1;order:1}
+#hb-cameras[data-camera-layout="primary-stack"] .hb-camera-head{min-width:0;overflow:hidden}
+#hb-cameras[data-camera-layout="primary-stack"] .hb-camera-head strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hb-cameras[data-camera-layout="primary-stack"]>.hb-camera-card:not(.hb-primary-camera){grid-template-columns:minmax(0,1fr) minmax(0,.65fr);gap:3px 5px;padding:7px}
+#hb-cameras[data-camera-layout="primary-stack"]>.hb-camera-card:not(.hb-primary-camera)>small,#hb-cameras[data-camera-layout="primary-stack"]>.hb-camera-card:not(.hb-primary-camera)>.hb-camera-angle{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+@media(max-width:900px){#hb-cameras[data-camera-layout="primary-stack"]{grid-template-rows:none;grid-auto-rows:auto}}
+@media(max-width:460px){#hb-cameras[data-camera-layout="primary-stack"]{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:auto}}

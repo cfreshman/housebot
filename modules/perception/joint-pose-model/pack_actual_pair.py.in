@@ -1,0 +1,11 @@
+import pathlib,sqlite3,json,hashlib,zipfile,sys
+root=pathlib.Path(__file__).parent;pair=root/'actual-pair';manifest=json.loads((pair/'manifest.json').read_text());st=pathlib.Path('__HB_root_home_slash_7ed55b71a2f211__/state/observations.sqlite')
+c=sqlite3.connect(st.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)
+for m in manifest['frames']:
+ cur=c.execute("SELECT payload FROM observations WHERE source=? AND observed_at=? AND kind='pose' LIMIT 5",(m['source'],m['observedAt']));xs=[json.loads(r[0]) for r in cur];exact=[x for x in xs if x.get('brokerFrameSha256')==m['sha256'] and len(x.get('poses',[]))==1];assert exact
+ m['observed2dComparator']=exact[0]['poses'][0]  # private local independent 2D comparator, not ground truth
+(pair/'manifest.json').write_text(json.dumps(manifest,separators=(',',':')))
+files=('living.jpg','kitchen.jpg','manifest.json','camera_lens.py','joint_pose_geometry.py','joint_pose_pipeline.py');p=root/'actual-pair.zip'
+with zipfile.ZipFile(p,'w',compression=zipfile.ZIP_DEFLATED) as z:
+ for name in files:z.write(pair/name,name)
+print('bundle',p.stat().st_size,hashlib.sha256(p.read_bytes()).hexdigest())

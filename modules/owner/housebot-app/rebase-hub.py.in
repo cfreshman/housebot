@@ -1,0 +1,5 @@
+from pathlib import Path
+p=Path('__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/stage-hub.py')
+s=p.read_text(encoding='utf-8-sig')
+s=s.replace("src=(p/name).read_bytes()","src=((d/'live-hub-preimages'/name) if name in ('socket-server.mjs','node-app.mjs') else (p/name)).read_bytes()")
+p.write_text(s,encoding='utf-8')

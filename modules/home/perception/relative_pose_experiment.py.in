@@ -1,0 +1,70 @@
+"""Experimental relative camera pose from synchronized human landmarks. Not a metric room fit."""
+import sqlite3,json,datetime as dt,bisect, os, numpy as np, cv2
+from pathlib import Path
+cv2.setNumThreads(2)
+root=Path(r'__HB_root_home_windows_23622f586946a3__\state')
+db=sqlite3.connect(root/'observations.sqlite')
+def get(src):
+    rows=db.execute("SELECT id,observed_at,payload FROM observations WHERE source=? AND kind='pose' ORDER BY observed_at",(src,)).fetchall()
+    return [(i,dt.datetime.fromisoformat(t).timestamp(),json.loads(p)['poses']) for i,t,p in rows]
+a,b=get('living'),get('kitchen')
+since=os.environ.get('HOUSEBOT_CALIBRATION_SINCE')
+if since:
+    cutoff=dt.datetime.fromisoformat(since).timestamp()
+    a=[r for r in a if r[1]>=cutoff];b=[r for r in b if r[1]>=cutoff]
+bt=[r[1] for r in b]
+# Select single detected body from each source, same confidence threshold; deliberately avoid small facial points.
+JOINTS=[11,12,13,14,15,16,23,24,25,26,27,28,29,30,31,32]
+def getpairs(offset):
+    result=[]
+    for ai,t,p in a:
+        if len(p)!=1:continue
+        j=bisect.bisect_left(bt,t+offset)
+        cand=[b[k] for k in (j-1,j) if 0<=k<len(b)]
+        if not cand:continue
+        bi,tt,q=min(cand,key=lambda z:abs(z[1]-t-offset))
+        if abs(tt-t-offset)>.4 or len(q)!=1:continue
+        xy1=[];xy2=[]
+        for k in JOINTS:
+            v,w=p[0][k],q[0][k]
+            if min(v.get('visibility') or 0,w.get('visibility') or 0)<.65:continue
+            if any(not 0<=x<=1 for x in (v['x'],v['y'],w['x'],w['y'])):continue
+            xy1.append([v['x']*1920,v['y']*1080]);xy2.append([w['x']*1920,w['y']*1080])
+        if len(xy1)>=6:result.append((ai,bi,np.array(xy1),np.array(xy2)))
+    return result
+# Provisional fish-eye radially corrected model derived from living camera fit, with testable nonlinear side compression.
+# This is not the exact GoPro HERO12 digital warp; holdout comparison checks whether geometry is credible.
+def normalize(xy,f=910.78,k=.2201,stretch=0.0):
+    d=(xy-np.array([960.,540.]))/f
+    d[:,0]*=1-stretch*np.minimum((d[:,0]*f/960)**2,1.)
+    rad=np.linalg.norm(d,axis=1);th=rad.copy()
+    for _ in range(8):th-=((th+k*th**3-rad)/(1+3*k*th**2))
+    return d*(np.tan(np.clip(th,0,1.5))/np.maximum(rad,1e-8))[:,None]
+def residual(E,x,y):
+    x=np.c_[x,np.ones(len(x))];y=np.c_[y,np.ones(len(y))]
+    Ex=x@E.T;Ety=y@E
+    n=np.sum(y*Ex,axis=1)
+    return np.abs(n)/np.sqrt(np.maximum(Ex[:,0]**2+Ex[:,1]**2+Ety[:,0]**2+Ety[:,1]**2,1e-12))
+results=[]
+for offset in [-2,-1,0,1,2]:
+    pairs=getpairs(offset)
+    if len(pairs)<15:continue
+    # Whole held-out frames, not individual landmarks. Interleave temporal blocks for spatial variation.
+    train=[r for i,r in enumerate(pairs) if i%5!=0];test=[r for i,r in enumerate(pairs) if i%5==0]
+    X=np.concatenate([r[2] for r in train]);Y=np.concatenate([r[3] for r in train])
+    TX=np.concatenate([r[2] for r in test]);TY=np.concatenate([r[3] for r in test])
+    for stretch in [0.,.10,.20,.30]:
+        x=normalize(X,stretch=stretch);y=normalize(Y,stretch=stretch)
+        tx=normalize(TX,stretch=stretch);ty=normalize(TY,stretch=stretch)
+        E,mask=cv2.findEssentialMat(x,y,np.eye(3),method=cv2.RANSAC,prob=.999,threshold=.012)
+        if E is None or E.shape!=(3,3):continue
+        n,R,T,m=cv2.recoverPose(E,x,y,np.eye(3),mask=mask.copy())
+        e=residual(E,tx,ty);trainres=residual(E,x,y)
+        results.append({'offset_seconds':offset,'stretch':stretch,'train_frames':len(train),'heldout_frames':len(test),'train_points':len(x),
+            'heldout_points':len(tx),'cheirality_inliers':int(n),'train_inlier_ratio':float(np.mean(trainres<.012)),
+            'heldout_inlier_ratio':float(np.mean(e<.012)),'heldout_median_approx_pixels':float(np.median(e)*910.78),
+            'R':R.tolist(),'T_unit':T.ravel().tolist()})
+results.sort(key=lambda r:(r['heldout_inlier_ratio'],r['train_inlier_ratio'],r['cheirality_inliers']),reverse=True)
+out=root/'calibration'/('human-relative-recent.json' if since else 'human-relative-test.json')
+out.write_text(json.dumps({'method':'exploratory essential geometry with provisional lens models, receiver-time alignment, held-out whole frames','results':results},indent=2),encoding='utf8')
+print(json.dumps([ {k:v for k,v in r.items() if k not in ('R','T_unit')} for r in results[:5]],indent=2))

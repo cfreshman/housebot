@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""One admitted existing-map-lane historical/current candidate composition, no new watcher."""
+import json,pathlib,sys,subprocess,os,ctypes,time
+H=pathlib.Path("__HB_root_home_slash_7ed55b71a2f211__")
+P=H/"research/khronos-native-provider"
+sys.path.insert(0,str(H/"src/housebot/runtime"));from perception_scheduler import capacity_decision,exclusive_resource
+import psutil
+base=H/"state/room-captures/__HB_deployment_id_20545093ee7a51__/reconstruction/joint-old-new"
+job=base/"native-dense-candidates/d5718c40410046cc64b9232bba2e797c1c1f1af452ea48ea17cac0ff00770eee"
+rays=job/"temporal-change-input-277cb0abd794bc7d468acdf29f2256d42fc9e1e7c827988c0526b751abe4c2cd"
+meshinput=job/"historical-current-mesh-qem60000-input"
+old=H/"state/calibration/normal-light-20261227-2212/scan"
+flags=getattr(subprocess,"CREATE_NO_WINDOW",0)|getattr(subprocess,"BELOW_NORMAL_PRIORITY_CLASS",0)
+def admission(stage):
+ ram=round(psutil.virtual_memory().available/1048576);cpu=psutil.cpu_percent(interval=.2)
+ decision=capacity_decision({"ram":{"availableMiB":ram}},ram_mib=2200,realtime_healthy=True)
+ print(json.dumps({"stage":stage,"availableMiB":ram,"cpuPercent":cpu,"decision":decision,"headroomBasis":"prior actual WSL startup and native job host free-memory delta ~1.8GiB plus live headroom"}),flush=True)
+ return decision=="ready"
+with exclusive_resource(H/"state/runtime-leases/current-scan-mapping.lock") as lease:
+ if not lease:print("DEFER existing current-scan-mapping lease held",flush=True);raise SystemExit(3)
+ if not admission("prepare"):raise SystemExit(4)
+ if not meshinput.exists():
+  subprocess.run([sys.executable,"-B","-u",str(P/"prepare_mesh_composition.py"),"--prepared",str(rays),"--old-mesh",str(old/"dream-depth-mesh/measured-open-surface.ply"),"--old-status",str(old/"dream-depth-mesh/status.json"),"--old-sha256","6fbcbcc6e04cc3fb4c17d47d8102e52a43b46def8440b6265c24bbcf1f000cb0","--normal-to-station",str(old/"final-preparation/normal-to-station-transform.json"),"--joint-to-station",str(base/"joint-to-station-transform.json"),"--current-receipt",str(base/"voxblox-candidates/4d3575dd29d6c9d9b52379c8899bf1ba3db3c86a9ace59667263aad4eab4649f/receipt.json"),"--prior-upper-ns","1798428048569000000","--prior-bound-source","Actual metadata-only FFprobe IMG_9819.MOV creation 2026-12-28T03:07:13Z duration192.933333s; transfer LastWriteTimeUtc 2026-12-28T03:20:48.5692493Z upper bound (not per-vertex acquisition time).","--simplifier-path",str(P/"mesh-deps"),"--target-faces","60000","--out",str(meshinput)],check=True,creationflags=flags)
+ if not admission("native-M36"):raise SystemExit(4)
+ subprocess.run([sys.executable,"-B","-u",str(P/"run_mesh_composition.py"),"--mesh-input",str(meshinput),"--rays",str(rays),"--provider",str(P/"mesh-composition-provider.json"),"--output-root",str(base/"temporal-mesh-composition-candidates"),"--profile","M36"],check=True,creationflags=flags)

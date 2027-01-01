@@ -1,0 +1,160 @@
+import {chromium} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/work/pwa-browser-check/node_modules/playwright-core/index.mjs'
+import {createRequire} from 'node:module'
+import {randomUUID,randomBytes,createHash} from 'node:crypto'
+import {createServer} from 'node:http'
+import {fileURLToPath} from 'node:url'
+import {join,basename} from 'node:path'
+import {readFileSync,writeFileSync,existsSync,mkdirSync,appendFileSync} from 'node:fs'
+import {setTimeout as delay} from 'node:timers/promises'
+import assert from 'node:assert/strict'
+import {identity,channel} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public/keys.mjs'
+import {housebotSensorLane} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/hub/housebot-sensor-lane.mjs'
+import {createOwnerDirectAudioControl,DIRECT_AUDIO_TYPES} from '../ipad-sensor-stage/owner-direct-audio-control.pcm-safe-candidate.mjs'
+import {createOwnedPairedMicLookup} from '../ipad-sensor-stage/owned-paired-microphone-source.mjs'
+import {createPairedSensorAudioControl,AUDIO_SOURCE_TYPES} from '../ipad-sensor-stage/paired-sensor-audio-control.mjs'
+import {initSurface,startSurface} from '../realtime-audio-integration/surface-counted.mjs'
+const here=fileURLToPath(new URL('.',import.meta.url)),variant=process.argv[2],runName=process.argv[3],seconds=Number(process.argv[4]||18)
+assert(['original','candidate'].includes(variant)&&/^[a-z0-9-]+$/.test(runName))
+const i=join(here,'../ipad-sensor-stage'),a=join(here,'../realtime-audio-integration'),k=join(here,'../kiosk-local-v21')
+const t='__HB_root_platform_slash_79f01eb0b9ccb8__',state=join(here,'runs',runName)
+mkdirSync(state);for(const sub of ['cold','hot'])mkdirSync(join(state,sub))
+const write=(n,x)=>writeFileSync(join(state,n),JSON.stringify(x))
+const read=n=>{try{return JSON.parse(readFileSync(join(state,n),'utf8'))}catch{return null}}
+write('synthetic-only.json',{variant,seconds,fail:!!process.env.DENY})
+write('historical-sensor-policy.json',{enabled:true,retentionSeconds:604800,root:join(state,'cold'),remoteIngestRoot:join(state,'hot'),remoteIngestMaxBytes:100000000,remoteIngestMinFreeBytes:1})
+const {localIngest,startSensorPublisher}=await import(variant==='original'?'../ipad-sensor-stage/sensor-publisher.mjs':'./candidate/sensor-publisher.mjs')
+const {WebSocketServer}=createRequire(t+'/messages/site/package.json')('ws')
+const viewer=randomUUID(),pc=await identity(),device='generated-display',code=randomUUID(),ticket=randomUUID()
+const evt=[],packets=[],archive=[],diags=[],snapshots=[]
+const event=(type,props={})=>{const x={type,at:Date.now(),...props};evt.push(x);console.log(type,x.at,JSON.stringify(props).slice(0,96))}
+let browser,src,peer,keys,worker,pub,control,allow=true,sourceId=null,lease=null,holder=null,closed=false
+const originUrl=()=> 'http://127.0.0.1:'+server.address().port
+const server=createServer((req,res)=>{
+ const pathname=new URL(req.url,originUrl()).pathname
+ const n=pathname.endsWith('/')?'index.html':pathname.split('/sensor/')[1]||basename(pathname)
+ const mock={'connect.mjs':'export async function scopedConnection(){return {}}','housebot-rpc.mjs':'export function createClient(){return {async connect(){},close(){},async request(){return {}}}}',
+  'sensor-client.mjs':"export function createSensorClient(){return window.archiveClient}"}
+ if(pathname!=='/jsQR.js'&&!/^\/(?:housebot\/(?:sensor\/[\w./-]*|housebot-rpc\.mjs)|keys\.mjs|peer\/[\w.-]+|blank)$/.test(pathname)){res.writeHead(404);return res.end()}
+ if(pathname==='/blank'){res.writeHead(200,{'Content-Type':'text/html'});return res.end('<!doctype html><title>Generated loopback</title>')}
+ if(pathname==='/jsQR.js'){res.writeHead(200,{'Content-Type':'application/javascript'});return res.end(readFileSync(join(here,'../sensor-qr-core/before/jsQR.js')))}
+ const paths=[join(k,'public',n),join(k,'before',n),join(a,'public',n),join(a,'site',pathname)]
+ if(pathname==='/keys.mjs')paths.unshift(join(t,'messages/site/public/keys.mjs'))
+ if(pathname.startsWith('/peer/'))paths.unshift(join(t,'work/dot-box-tv-window/owner-audio-assets',n))
+ if(n==='wire.mjs')paths.unshift(join(a,'site/housebot/sensor/sensor-client.mjs'))
+ if(n==='sensor-producers.mjs')paths.unshift(join(a,'sensor-v23/public',n))
+ if(n==='sensors.mjs'&&process.env.NEW)paths.unshift(join(here,'continuity',n))
+ if(['app.mjs','index.html','worker.js','style.css'].includes(n))paths.unshift(join(here,'../sensor-qr-core/after',n))
+ const file=paths.find(existsSync)
+ if(!mock[n]&&!file){res.writeHead(404);return res.end()}
+ const type=n.endsWith('html')?'text/html':n.endsWith('css')?'text/css':n.endsWith('webmanifest')?'application/manifest+json':n.endsWith('js')?'text/javascript':'application/octet-stream'
+ res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});return res.end(mock[n]||readFileSync(file))
+})
+await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
+const lane=housebotSensorLane({authorize:async v=>v===ticket?{role:'pc',device,token:ticket,expires:Date.now()+200000}:null,paired:async v=>v===ticket?{role:'pc',device}:null,currentOwner:async()=>device,allowedOrigins:new Set([originUrl()]),WebSocketServerImpl:WebSocketServer})
+server.on('upgrade',(req,socket,head)=>{if(!lane.upgrade(req,socket,head))socket.destroy()})
+const url=originUrl().replace('http:','ws:')+'/realtime/v1?lane=housebot-sensor'
+const exact=(a,g)=>a&&g&&a.sourceId===g.sourceId&&a.sourceEpoch===g.sourceEpoch&&a.epoch===g.epoch
+const until=async(f,label,ms=17000)=>{const deadline=Date.now()+ms;while(Date.now()<deadline){if(f())return;await delay(40)}throw Error('Not observed: '+label)}
+try{
+ browser=await chromium.launch({executablePath:'__HB_home_directory_9834370c863b42__/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe',headless:true,chromiumSandbox:true,args:['--mute-audio','--autoplay-policy=no-user-gesture-required']})
+ peer=await browser.newPage();await peer.goto(originUrl()+'/blank')
+ await peer.exposeFunction('leaseForTest',x=>{
+  const left=lease?.validUntilUtcMs-Date.now()
+  return allow&&exact(lease,x)&&left>0?{allowed:true,epoch:x.epoch,sourceEpoch:x.sourceEpoch,validForMs:Math.min(1400,left)}:{allowed:false}
+ })
+ await peer.exposeFunction('noteClose',m=>event('peer-status',{why:m.reason}))
+ await peer.exposeFunction('receiveForTest',r=>{packets.push([Date.now(),r.sequence,r.sampleTime,r.sampleCount,r.channels, r.epoch]);return {accepted:true}})
+ await peer.evaluate(async()=>{
+  const {createOwnerDirectPcmReceiver}=await import('/peer/owner-direct-pcm-receiver.mjs')
+  window.rx=createOwnerDirectPcmReceiver({onReceipt:m=>{if(!m.active&&m.reason)void noteClose(m)},renewLease:leaseForTest,sendFrame:({sequence,sampleTime,sampleCount,channels,epoch})=>receiveForTest({sequence,sampleTime,sampleCount,channels,epoch})})
+ })
+ const local={
+  async open(g,{offer}){event('receiver-open');holder={g,offer};return holder},
+  async lease(a,x){assert(a===holder&&exact(x,a.g));lease=x},
+  async answer(a){return peer.evaluate(({g,offer})=>rx.open(g,offer),a)},
+  async close(a){if(a!==holder)return;event('receiver-closed');holder=null;lease=null;await peer.evaluate(()=>rx.close()).catch(()=>{})}}
+ const lookup=createOwnedPairedMicLookup({state,database:join(state,'hot','browser-sensor-receipts.sqlite')})
+ const configured=async(v,s)=>allow&&v===viewer&&s===sourceId
+ const direct=createOwnerDirectAudioControl({lookup,configured,receiver:local})
+ const capabilities=createPairedSensorAudioControl({lookup,configured,receiver:local,ownerRequest:async()=>{throw Error('No cloud fallback in this fixture')}})
+ const ctrl={handles:w=>DIRECT_AUDIO_TYPES.has(w.meta.type)||AUDIO_SOURCE_TYPES.has(w.meta.type),async submit(w){
+  const out=await (DIRECT_AUDIO_TYPES.has(w.meta.type)?direct:capabilities).execute(w.viewerId,w.meta,w.body)
+  if(w.meta.type==='audio-direct-open')event('direct-admitted')
+  return out
+ },async close(){if(closed)return;closed=true;await direct.close();await capabilities.close()}}
+ control=ctrl
+ const spawnWorker=()=>localIngest({python:'__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe',script:join(here,'worker-fixture.py'),state})
+ worker=spawnWorker()
+ const execute=async(v,m,b)=>{
+  if(m.type==='sensor-diagnostic'){diags.push({at:Date.now(),event:m.event,frame:m.capturedFrames,pending:m.pendingBatches,dropped:m.droppedFrames,kind:m.kind});if(m.event==='transport-error'&&m.kind==='microphone')event('browser-error',{pending:m.pendingBatches,dropped:m.droppedFrames})}
+  let row
+  if(m.type==='sample'&&m.format==='f32le'){
+   row={at:Date.now(),sourceId:m.sourceId,epoch:m.epoch,seq:m.sequence,start:m.sampleTime,count:m.sampleCount,rate:m.sampleRate,ch:m.channels,hash:createHash('sha256').update(b).digest('hex')}
+   archive.push(row)
+  }
+  const result=await worker.execute(v,m,b)
+  if(m.type==='register'&&result.ok){const mic=result.sources.find(x=>x.kind==='microphone');if(mic)sourceId=mic.sourceId}
+  if(row){if(!result.ok){row.failure=result.error;event('archive-refused',{error:result.error})}row.ok=result.ok;row.returned=Date.now();row.pending=result.archivePending;row.stage=result.durability}
+  return result
+ }
+ pub=await startSensorPublisher({url,ticket:async()=>({ticket}),admit:async x=>x.viewerId===viewer&&x.credential===code?{viewerId:viewer}:null,viewerKeys:async v=>allow&&v===viewer?keys:null,execute,fastControl:ctrl,onState:s=>event('publisher-'+s)})
+ const supervisor=Promise.race([pub.closed.then(()=>'socket'),worker.closed.then(()=>'archive')]).then(which=>{event('supervisor-'+which);if(which==='archive'){pub.close();worker.close()}})
+ const context=await browser.newContext({viewport:{width:1024,height:768},hasTouch:true,reducedMotion:process.env.MOTION||'no-preference'})
+ src=await context.newPage();await initSurface(src,'generated',44100,1)
+ await src.exposeFunction('pairFixture',async pk=>{keys=await channel(pc,pk,'pc',viewer);return {viewerId:viewer,credential:code,pk:pc.pk}})
+ await src.addInitScript(()=>{
+  localStorage.setItem('hb-sensor-kiosk','off');window.replies=[];window.acks=0;window.net=[]
+  window.archiveClientPromise=null
+  const ready=()=>window.archiveClientPromise??=(async()=>{
+   const {identity,channel}=await import('/keys.mjs'),{createSensorClient}=await import('/housebot/sensor/wire.mjs')
+   const a=await identity(),g=await pairFixture(a.pk)
+   return createSensorClient({keys:await channel(a,g.pk,'phone',g.viewerId),ticket:async()=>({type:'resume',viewerId:g.viewerId,credential:g.credential}),onState:s=>net.push([Date.now(),s])})
+  })()
+  window.archiveClient={async register(...x){return(await ready()).register(...x)},async sendSampleOrdered(m,b,...rest){
+   const a=await(await ready()).sendSampleOrdered(m,b,...rest)
+   const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('')
+   if(a.sha256!==digest||a.sequence!==m.sequence||a.epoch!==m.epoch)throw Error('Wrong archive acknowledgement')
+   replies.push({at:Date.now(),n:m.sampleCount,epoch:m.epoch,seq:m.sequence,pending:a.archivePending});acks++;return a
+  },async requestBinary(...x){return(await ready()).requestBinary(...x)},close(){void window.archiveClientPromise?.then(x=>x.close())}}
+ })
+ src.on('pageerror',e=>event('browser-exception',{error:e.name}))
+ await src.goto(originUrl()+'/housebot/sensor/')
+ await src.evaluate(()=>{const g=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);window.opens=0;navigator.mediaDevices.getUserMedia=async m=>{opens++;return g(m)}});
+ await startSurface(src)
+ await until(()=>packets.length>=60&&archive.length>=4,'live direct PCM and archive',35000)
+ const snap=async()=>await src.evaluate(()=>({opened:opens,live:window.finish(),acks,hidden:document.hidden,sent:packetTimes.length,epochs:[...new Set(replies.map(x=>x.epoch))].length}))
+ const before=await snap(),base=packets.length;
+ const other=await context.newPage();await other.goto(originUrl()+'/blank');await other.bringToFront();await delay(250)
+ const actualHidden=await src.evaluate(()=>document.hidden)
+ if(!actualHidden)await src.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))})
+ await delay(3400)
+ const hidden=await snap(),count=packets.length-base;
+ await src.bringToFront()
+ if(!actualHidden)await src.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))})
+ await delay(2000)
+ const resumed=await snap()
+ const report={actualHidden,before,hidden,resumed,hiddenCount:count,directEpochs:new Set(packets.map(x=>x[5])).size,events:evt.map(x=>x.type)}
+ write('visibility.json',report);console.log(JSON.stringify(report))
+ if(!process.env.NEW){assert(!hidden.live)}
+ else{
+  assert(hidden.hidden&&hidden.live&&hidden.acks>before.acks&&hidden.sent>before.sent&&count>0)
+  assert.equal(resumed.opened,1);assert.equal(resumed.epochs,1);assert.equal(report.directEpochs,1)
+  if(process.env.PREVIEW){
+   await src.getByRole('button',{name:'Stop sharing sensors',exact:true}).tap({timeout:3500})
+   await delay(400);const stop=await snap();assert(stop.live)
+   await src.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))})
+   await delay(350);assert(!(await snap()).live)
+   await src.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});await delay(1100)
+   const done=await snap();assert(!done.live);assert.equal(done.opened,1);assert.equal(done.acks,stop.acks)
+   console.log('unshared preview stopped and stayed off')
+  }else{
+   await src.evaluate(()=>window.dispatchEvent(new Event('pagehide')));await delay(300)
+   assert(!(await snap()).live);console.log('pagehide released stream')
+  }
+ }
+}finally{
+ write('events.json',evt);write('packets.json',packets);write('archive.json',archive);write('diags.json',diags);write('snapshots.json',snapshots)
+ await control?.close().catch(()=>{});pub?.close();worker?.close();await browser?.close();lane.close();server.close()
+}
+
+

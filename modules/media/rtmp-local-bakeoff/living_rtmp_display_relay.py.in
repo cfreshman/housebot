@@ -1,0 +1,11 @@
+"""Video only from local RTMP receiver to established Living display relay. No recording."""
+import pathlib,time,subprocess,os
+ff="__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe"
+args=[ff,"-hide_banner","-loglevel","error","-nostdin","-rtsp_transport","tcp","-timeout","5000000","-fflags","nobuffer","-flags","low_delay","-copyts","-i","rtsp://127.0.0.1:18556/housebot-rtmp-test-living","-map","0:v:0","-an","-sn","-dn","-c:v","copy","-muxdelay","0","-muxpreload","0","-f","mpegts","udp://127.0.0.1:19655?pkt_size=1316"]
+while True:
+ p=subprocess.Popen(args,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+ try:p.wait()
+ finally:
+  if p.poll() is None:p.terminate()
+ time.sleep(1)
+

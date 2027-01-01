@@ -1,0 +1,32 @@
+param([switch]$Rollback)
+$ErrorActionPreference='Stop'
+Set-Location -LiteralPath $PSScriptRoot
+$project='__HB_root_home_slash_7ed55b71a2f211__/research/realtime-audio-integration'
+$addr=$env:HOUSEBOT_ARCHIVE_EXPECTED_ADDRESS
+$parsedAddress=$null
+if(!$addr -or !([Net.IPAddress]::TryParse($addr,[ref]$parsedAddress))){throw 'Set HOUSEBOT_ARCHIVE_EXPECTED_ADDRESS in the operator environment'}
+if(!([Net.Dns]::GetHostAddresses('__HB_host_1c2e468f1c64dd__').IPAddressToString -contains $addr)){throw 'Deployment route differs'}
+$dir=(Get-Content -LiteralPath "$project/remote-stage23.txt" -Raw).Trim()
+if(!$env:HOUSEBOT_ARCHIVE_EXPECTED_STAGE -or $env:HOUSEBOT_ARCHIVE_EXPECTED_STAGE -cnotmatch '^/tmp/housebot-sensor-v23-[A-Za-z0-9]+$' -or $dir -cne $env:HOUSEBOT_ARCHIVE_EXPECTED_STAGE){throw 'Unknown stage; set HOUSEBOT_ARCHIVE_EXPECTED_STAGE'}
+$pre='check';$action='activate';$post='verify'
+if($Rollback){$pre='verify';$action='restore';$post='check'}
+$ctrl=Get-Content "$env:LOCALAPPDATA/OrbitLocal/intercom-host-mic-status.json" -Raw|ConvertFrom-Json
+if(!$Rollback -and $ctrl.uplink.active){throw 'Call active'}
+$files=@{'sensor-v23.tar'='84432370b8e180a557b638f687612ee87a1af335fb2c3afebcf639677717a116';'sensor-v23/sensor_overlay.py'='6db3a6a6b86be964bc16cb795bb27acf9fe26bca1a5aa98854200e2b42692b98';'sensor-v23/manifest.json'='8ac109810bc97da3cec2da6aeb55d636140fefc2a73e7c43fae4167f581cad38'}
+$verify=@()
+foreach($name in $files.Keys){
+ if((Get-FileHash -LiteralPath "$project/$name").Hash -ne $files[$name]){throw 'Local package changed'}
+ $verify+="'$($files[$name])  $name'"
+}
+$command="cd $dir && printf '%s\n' $($verify -join ' ') | sha256sum -c - && cd sensor-v23 && python3 sensor_overlay.py $pre && python3 sensor_overlay.py $action && python3 sensor_overlay.py $post"
+$log='queue-'+$action+'-'+(Get-Date -Format 'HHmmss')+'.log'
+(Get-Date).ToString('o')|Set-Content -LiteralPath $log
+ssh.exe -T -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o "HostKeyAlias=$addr" __HB_contact_c41e640a64ced4__ $command |Tee-Object -FilePath $log -Append
+if($LASTEXITCODE){throw 'Remote stage not verified'}
+Push-Location $project
+try{
+ if($Rollback){node verify23.mjs --before}else{node verify23.mjs}
+ if($LASTEXITCODE){throw 'Public version mismatch'}
+}finally{Pop-Location}
+(Get-Date).ToString('o')|Add-Content -LiteralPath $log
+

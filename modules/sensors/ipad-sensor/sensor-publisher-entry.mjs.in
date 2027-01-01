@@ -1,0 +1,79 @@
+import {attachKioskTransport} from './kiosk-direct/kiosk-transport.mjs';
+import {pairedDisplayBridgeSecret,pairedDisplayPipe} from './paired-display-delegation.mjs';
+import {createOwnerPairedSensorRuntime} from './owner-paired-sensor-runtime.candidate.mjs';
+import {createOwnerLocalAudio} from './owner-local-audio.mjs';import {createBrowserFastBridge} from './browser-fast-bridge.owner-epoch-candidate.mjs';import {readFile} from 'node:fs/promises';
+import {capturePause} from './capture-pause.mjs';
+import {loadDesk} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/credentials.mjs';
+import {link} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/link.mjs';
+import {channel} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/site/public/keys.mjs';
+import {machine} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/config/machines.mjs';
+import {createPairAuthority} from '../housebot-app-stage/housebot-pairing.mjs';
+import {wrapKioskRead} from './kiosk-read.mjs';import {wrapKioskAssets} from './kiosk-assets.mjs';import {createReloadBroker} from './browser-reload.mjs';import {startSensorPublisher,localIngest} from './sensor-publisher.mjs';
+import {join} from 'node:path';
+import {writeFile,rename} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+if(!process.argv.includes('--approved-housebot-sensor-publisher'))throw Error('Explicit operator activation required');
+const root=join(process.env.LOCALAPPDATA,'OrbitLocal'),base=machine.hubOrigin,post=link(base),state=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state';
+const startIngest=()=>localIngest({python:'__HB_root_home_slash_7ed55b71a2f211__/.venv/Scripts/python.exe',script:'__HB_root_home_slash_7ed55b71a2f211__/research/ipad-sensor-stage/browser_sensor_ingest.py',state});
+let stopped=false,pub=null,owner=null,ingest=null;
+const authority=createPairAuthority({file:join(root,'housebot-pairing.json'),origin:base,owner:()=>owner});
+let stage='archive';
+const report=(phase,error)=>void writeFile(join(state,'housebot-sensor-publisher.json'),JSON.stringify({phase,at:Date.now(),pid:process.pid,stage,...(error?{errorKind:error.message==='No existing owner pairing'?'pairing-missing':/timeout|timed out/i.test(error.message||'')?'timeout':/fetch failed/i.test(error.message||'')?'network':/not paired|not connected/i.test(error.message||'')?'peer-unavailable':String(error.code||error.name||'Error').slice(0,60)}:{})})).catch(()=>{});
+function close(){stopped=true;pub?.close();ingest?.close()}process.once('SIGINT',close);process.once('SIGTERM',close);
+while(!stopped){try{
+ stage='archive';if(!ingest)ingest=startIngest();
+ stage='owner-pairing';const desk=await loadDesk(root);if(!desk)throw Error('No existing owner pairing');stage='hub-status';const peer=await post('status',{},desk.token);if(!peer.paired||!peer.code)throw Error('No active owner');owner=peer.code;
+ const allowed=async id=>{const grant=await authority.lookup(id);return grant?.scope==='housebot-sensor'?grant:null};
+ const admit=async input=>{if(input.type!=='resume'||!await allowed(input.viewerId))return null;return authority.admit(input,desk.pk)};
+ const keyCache=new Map();const viewerKeys=async id=>{const grant=await allowed(id);if(!grant)return null;const old=keyCache.get(id);if(old?.pk===grant.pk)return old.keys;const keys=await channel(desk,grant.pk,'pc',id);keyCache.set(id,{pk:grant.pk,keys});return keys};
+ let metrics=null;
+ let fastControl=null,fastBridge=null,localAudio=null;
+ // Optional exact owner-selected source inventory, no browser authority inferred.
+ // Existing sampled/PCM/archive and pairing routes remain unchanged when absent.
+ try{const cfg=JSON.parse(await readFile(join(root,'owner-paired-sensor-video-config.json'),'utf8'));if(cfg.enabled===true){if(cfg.audioEnabled===true){try{const token=(await readFile(join(root,'browser-fast-audio.token'),'utf8')).trim();if(!/^[A-Za-z0-9_-]{43}$/.test(token)&&!/^[a-f0-9]{64}$/.test(token))throw Error('Existing protected audio bridge token required');localAudio=createOwnerLocalAudio({getBridge:()=>fastBridge});fastBridge=createBrowserFastBridge({token,authorizeRtc:localAudio.authorizeRtc,onControllerState:m=>{metrics?.observe(m);void localAudio.accept(m)}});await fastBridge.start()}catch{fastBridge?.close();fastBridge=null;localAudio=null}}const runtime=await createOwnerPairedSensorRuntime({config:{...cfg,state},localAudio,localDisplay:cfg.guestDisplayEnabled===true?{path:pairedDisplayPipe(peer.code,process.platform,root),secret:pairedDisplayBridgeSecret(desk.token)}:null,ownerRequest:async(route,input)=>{const r=await fetch(base+'/v1/housebot-guest/'+route,{method:'POST',headers:{'Content-Type':'application/json','Origin':base,'x-th-key':desk.token},body:JSON.stringify({device:peer.code,...input}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3200)});if(!r.ok)throw Object.assign(Error('Paired sensor source issuer unavailable'),{authorityDenied:r.status===403||r.status===401});const x=await r.json();if(x?.ok!==true)throw Error('Paired sensor issuer unavailable');return x.result}});const control=runtime.fastControl;
+ if(fastBridge)metrics=audioMetrics(fastBridge);
+ fastControl={...control,async submit(work){
+  const name=work.meta?.type;
+  if(!metrics||!['audio-direct-open','audio-direct-stop','audio-direct-lease','audio-livekit-capabilities','audio-livekit-open'].includes(name))return control.submit(work);
+  const before=performance.now();
+  try{const x=await control.submit(work);
+   metrics.event(name,x?.ok===false?'denied':x?.available===false?'unavailable':'ok',performance.now()-before);
+   return x
+  }catch(e){metrics.event(name,e?.authorityDenied?'denied':'failed',performance.now()-before);throw e}
+ },async close(){try{await control.close()}finally{metrics?.end();fastBridge?.close()}}}}}catch{fastBridge?.close()}
+ const kioskRead=wrapKioskRead(ingest.execute,{reloadBroker:createReloadBroker({state}),onReceipt:r=>void writeFile(join(state,'browser-kiosk-receipt.json'),JSON.stringify(r)).catch(()=>{})});
+ const originalControl=fastControl;
+ fastControl=attachKioskTransport({control:originalControl,authorizeDisplay:async(viewer,id)=>!!await allowed(viewer)&&kioskRead.authorizeDisplay(viewer,id),state,receipt:'__HB_root_platform_slash_79f01eb0b9ccb8__/work/dot-box-tv-window/kiosk-presentation.json'});
+ stage='sensor-websocket';pub=await startSensorPublisher({url:base.replace(/^http/,'ws')+'/realtime/v1?lane=housebot-sensor',ticket:()=>post('socket-ticket',{device:peer.code},desk.token),admit,viewerKeys,fastControl,timingState:state,execute:capturePause(wrapKioskAssets(kioskRead,{authorizeDisplay:kioskRead.authorizeDisplay}),{state}),onState:report});const ended=await Promise.race([pub.closed.then(()=>"socket"),ingest.closed.then(()=>"archive")]);if(ended==="archive"){pub.close();ingest.close();ingest=null;}
+ }catch(error){report('unavailable',error);pub?.close()}owner=null;pub=null;if(!stopped)await delay(3000)}
+
+
+
+
+// Numeric-only connection and stall receipts. No bodies, identities, raw
+// controller messages, user content, addresses or capabilities.
+function audioMetrics(bridge){
+ const history=[];let last=0,longest=0,count=0,lastInterval=performance.now(),maxInterval=0,busy=false;
+ function event(type,outcome,ms){
+  history.push({at:Date.now(),type,outcome,ms:ms==null?null:Math.round(ms)});
+  if(history.length>40)history.shift()
+ }
+ const timer=setInterval(async()=>{
+  if(busy)return;busy=true;
+  const now=performance.now();maxInterval=Math.max(maxInterval,now-lastInterval);lastInterval=now;
+  const dest=join(state,'direct-audio-health.json'),tmp=dest+'.'+process.pid+'.tmp';
+  const body=JSON.stringify({at:Date.now(),pid:process.pid,subscriber:!!bridge.ready,controller:!!bridge.controllerReady,
+   decodedReceipts:count,lastDecodedAt:last,maxDecodeIntervalMs:longest,maxTimerIntervalMs:Math.round(maxInterval),history});
+  longest=0;maxInterval=0;
+  try{await writeFile(tmp,body);await rename(tmp,dest)}catch{}finally{busy=false}
+ },1000);timer.unref();
+ return {end:()=>clearInterval(timer),event,observe(m){
+  if(m.type==='owner-sensor-audio-state'&&m.phase==='owner-decoded'){
+   const t=Date.now();if(last)longest=Math.max(longest,t-last);last=t;count++;return
+  }
+  const reason=['owner-closed','lease-expired','lease-invalid','source-epoch-changed','background-receiver-unavailable','pcm-channel-closed','direct-transport-ended','controller-disconnected','direct-host-pair-unavailable'].includes(m.reason)?m.reason:'other';
+  if(m.type==='owner-sensor-audio-closed'){event('closed',reason);last=0}
+  if(m.type==='owner-rtc-controller-disconnected')event('controller','disconnected')
+  if(m.type==='owner-sensor-audio-answer')event('answer','ok')
+ }}
+}

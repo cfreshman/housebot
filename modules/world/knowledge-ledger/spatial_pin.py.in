@@ -1,0 +1,532 @@
+"""Named spatial pins in the existing Housebot KB; candidate geometry is never identity truth."""
+import argparse,hashlib,json,math,pathlib,re,sqlite3,sys,time
+import knowledge_ledger as k
+from world_entities import resolve_id,entity_type,CANONICAL
+P=pathlib.Path
+STATE=k.ROOT/'state'
+CONFIG=P('__HB_root_platform_slash_79f01eb0b9ccb8__/work/housebot-sensing/neutrino-decision-config.json')
+def read(p):return json.loads(p.read_text(encoding='utf-8-sig'))
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def hexid(s):return isinstance(s,str) and re.fullmatch('[a-f0-9]{64}',s) is not None
+def vec(v):
+    if not isinstance(v,list) or len(v)!=3 or any(type(x) not in (int,float) or not math.isfinite(x) for x in v):raise ValueError('finite XYZ required')
+    return [float(x) for x in v]
+def norm(v):return math.sqrt(sum(x*x for x in v))
+def distance(a,b):return norm([x-y for x,y in zip(a,b)])
+def namekey(s):
+    if not isinstance(s,str) or not 1<=len(s.strip())<=120:raise ValueError('pin name required')
+    return ' '.join(s.casefold().split())
+def pinid(name):return 'pin:'+k.digest(namekey(name))
+def map_basis(state):
+    p=state/'calibration/reference-display-transform.json'; x=read(p)
+    return {'coordinateFrame':'station-display','units':x['units'],'mapTransformSha256':sha(p),'mapReference':x.get('reference')}
+def receipt_hash(r):
+    return hashlib.sha256(json.dumps({a:b for a,b in r.items() if a!='receivedAt'},sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+def model_receipts(ids,config=CONFIG):
+    if not isinstance(ids,list) or not 1<=len(ids)<=16 or any(not hexid(s) for s in ids):raise ValueError('actual decision receipt IDs required')
+    cfg=read(config); paths=[cfg.get('evidenceDb')]+[b.get('evidenceDb') for b in cfg.get('backends',{}).values()]
+    found={}
+    for path in dict.fromkeys(p for p in paths if p):
+        p=P(path)
+        if not p.is_file() or not p.stat().st_size:continue
+        c=k.ro(p)
+        try:
+            for row in c.execute('SELECT * FROM decision_evidence WHERE id IN ('+','.join('?' for _ in ids)+')',ids):
+                r=json.loads(row['receipt'])
+                if receipt_hash(r)!=row['id'] or r.get('kind')!='model_hypothesis':raise ValueError('unverified decision receipt')
+                found[row['id']]=r
+        finally:c.close()
+    if set(found)!=set(ids):raise ValueError('unknown decision receipt ID')
+    return [(i,found[i]) for i in dict.fromkeys(ids)]
+def verified_view(v,basis):
+    p=v.get('staticWorldProjection') or {}; a=p.get('alignment') or {}; lens=v.get('lensContext') or {}
+    if not (p.get('geometryStatus')=='current-authority-optically-reverified' and a.get('verifiedSameView') is True
+      and p.get('mapTransformSha256')==basis['mapTransformSha256'] and p.get('units')==basis['units']
+      and a.get('source')==v.get('source') and a.get('observedAt')==v.get('observedAt')
+      and a.get('frameSha256')==v.get('parentSha256') and hexid(v.get('parentSha256'))
+      and p.get('registrationGeneration')==a.get('registrationGeneration')
+      and p.get('registrationSha256')==a.get('registrationSha256') and hexid(p.get('registrationSha256'))
+      and p.get('lensEpoch')==a.get('lensEpoch')==v.get('lensEpoch')):
+        raise ValueError('exact optical geometry receipt not verified')
+    if lens and not (lens.get('cameraGeometryValid') is True and lens.get('cameraGeometryAuthority')=='independent-camera-registration' and lens.get('cameraRegistrationGeneration')==p['registrationGeneration'] and lens.get('registrationSha256')==p['registrationSha256'] and lens.get('epoch')==p['lensEpoch'] and lens.get('phase')=='settled'):raise ValueError('retained lens authority conflicts')
+    if (a.get('sameViewEvidence') or {}).get('status')!='stable':raise ValueError('no retained stable optical alignment')
+    region=(v.get('region') or {}).get('normalized')
+    if not isinstance(region,list) or len(region)!=4 or any(type(x) not in (int,float) or not 0<=x<=1 for x in region) or not(region[0]<region[2] and region[1]<region[3]):raise ValueError('invalid normalized crop')
+    center=vec(p.get('point')); radius=p.get('radius')
+    if type(radius) not in (float,int) or not math.isfinite(radius) or radius<=0:raise ValueError('invalid projected sphere')
+    return {'source':v['source'],'observedAt':v['observedAt'],'parentSha256':v['parentSha256'],'frameVersion':v.get('frameVersion'),'cropSha256':v.get('sha256'),'region':region,'registrationGeneration':p['registrationGeneration'],'registrationSha256':p['registrationSha256'],'lensEpoch':p['lensEpoch'],'centerXYZ':center,'radius':float(radius),'alignment':a.get('sameViewEvidence'),'lensContextRetained':bool(lens),'visibility':p.get('visibility')}
+def world_region_geometry(receipts,basis):
+    views={}; spheres=[]
+    for ident,r in receipts:
+        f=r.get('frame') or {}
+        if f.get('mode')!='current world-region crop estimates' or f.get('staticCalibrationOpticallyReverified') is not True or not f.get('views'):raise ValueError('not a receipt-backed world region')
+        local=[verified_view(v,basis) for v in f['views']]
+        if len({x['source'] for x in local})!=len(local):raise ValueError('duplicate camera within receipt')
+        sph=(local[0]['centerXYZ'],local[0]['radius'])
+        if any(v['centerXYZ']!=sph[0] or v['radius']!=sph[1] for v in local):raise ValueError('inconsistent projected regions')
+        spheres.append(sph)
+        for v in local:views[(v['source'],v['parentSha256'],v['frameVersion'])]=v
+    # A new projected region is a separate revision, not silently averaged with prior.
+    if any(s!=spheres[0] for s in spheres):raise ValueError('different projected regions; create separate revisions')
+    p,r=spheres[0]
+    return {'type':'projected-search-sphere','centerXYZ':p,'radius':r,'views':list(views.values()),'uncertainty':'Region investigated, not a triangulated object center or confidence radius. Two views of one model request are not independent identity confirmation.'}
+def mapped(c,state,id,basis):
+    s=read(state/'zone-world-state.json')
+    if s['graph']['coordinateFrame']!=basis['coordinateFrame']:raise ValueError('map frame changed')
+    x=next((o for o in s['objects']['mappedCandidates'] if o['id']==id),None)
+    if not x or x.get('status') not in ('verified-planar-candidate','verified-surface-candidate'):raise ValueError('unknown measured map candidate')
+    point=vec(x.get('positionFromMeasuredSurfaceAnchor') or x.get('positionFromMeasuredOutlineCentroid'))
+    # Require the exact pre-existing measured artifact in the KB.
+    candidates=c.execute("""SELECT a.id,a.value_json,e.id AS evidence_id,e.receipt_sha,e.observed_at
+      FROM assertion a JOIN assertion_evidence l ON l.assertion_id=a.id JOIN evidence e ON e.id=l.evidence_id
+      WHERE a.entity_id=? AND a.predicate='measured-map-anchor' AND a.status='supported' AND e.source_kind='world-map-snapshot' AND e.source_id=? ORDER BY e.observed_at DESC""",(id,id))
+    match=next((a for a in candidates if a['receipt_sha']==k.digest(x) and vec(json.loads(a['value_json'])['xyz'])==point),None)
+    if not match:raise ValueError('map artifact changed or not recorded in KB; refresh measured evidence')
+    return {'anchorId':id,'label':x['label'],'centerXYZ':point,'mapStatus':x['status'],'anchorType':'measured-surface' if x.get('positionFromMeasuredSurfaceAnchor') else 'measured-outline-centroid','assertionId':match['id'],'evidenceId':match['evidence_id'],'observedAt':k.iso(match['observed_at']),'currentPresence':'unknown'}
+def import_model(c,ident,r):
+    f=r['frame'];q=r['question']
+    meta={'model':r['model'],'question':q,'answer':r['answer'],'mode':f.get('mode'),'frameVersion':f.get('frameVersion'),'sha256':f.get('sha256'),'source':f.get('source'),'note':'Model response, not verified identity or presence.'}
+    return k.evidence(c,'decision_evidence',ident,r,r['observedAt'],meta,r['receivedAt'])
+def pin(c,state,args,*,catalog_sources=None):
+    if set(args)-{'name','entityId','mapEntity','decisionEvidenceIds','geometryId','geometryReceiptId','candidateId','revises','catalog','radius','radiusUnit','radiusBasis'}:raise ValueError('unsupported pin argument')
+    explicit=args.get('entityId');name=args.get('name');
+    # Placement is optional metadata on a named entity. Resolving by name
+    # must not create a second physical identity for an existing event.
+    existing=explicit or resolve_id(c,name)
+    if existing:
+        row=c.execute('SELECT id,label,kind FROM entity WHERE id=?',(existing,)).fetchone()
+        if row is None or row['kind'] not in CANONICAL:raise ValueError('resolve a named entity ID first')
+        if name and namekey(name)!=namekey(row['label']):raise ValueError('name conflicts with entity ID')
+        name=row['label'];entity=row['id'];kind=row['kind']
+    else:
+        name=name.strip();entity=pinid(name);kind='physical-entity'
+    basis=map_basis(state)
+    from position_radius import attachment
+    estimate_radius=attachment(state,basis,args)
+    refs=[]; links=[]; geometry=None; receipts=[]
+    context=None;mask=None;mask_evidence=None
+    if 'geometryId' in args:
+        if not catalog_sources:raise ValueError('no authorized catalog sources')
+        if 'mapEntity' in args or ('candidateId' in args and not args.get('geometryReceiptId')):
+            raise ValueError('choose one catalog geometry method')
+        args=dict(args)
+        if 'catalog' not in args and 'geometryReceiptId' not in args:
+            args['catalog']={'method':'scan-surface'}
+        question_stage=str(P(__file__).resolve().parents[1]/'question-loop-stage')
+        if question_stage not in sys.path:sys.path.append(question_stage)
+        import sensory_geometry
+        cfg=read(CONFIG)
+        paths=[cfg.get('evidenceDb')]+[b.get('evidenceDb') for b in cfg.get('backends',{}).values()]
+        context=sensory_geometry.resolve_geometry(state,args['geometryId'],catalog_sources,[p for p in paths if p])
+        if context['item']['kind']=='box':
+            native=context['ray']['camera']['decisionEvidenceId']
+            ids=args.get('decisionEvidenceIds',[])
+            if not isinstance(ids,list):raise ValueError('actual decision receipt IDs required')
+            supplied=[i for i in ids if i!=native]
+            if supplied and (args.get('catalog') or {}).get('method')!='matched-centers':
+                raise ValueError('Box geometry supplies the original decision')
+            args['decisionEvidenceIds']=[native,*supplied]
+        else:
+            mask=context
+            if args.get('decisionEvidenceIds') and (args.get('catalog') or {}).get('method')!='matched-centers':
+                raise ValueError('a mask is its own evidence, not a decision')
+    map_candidate=mapped(c,state,args['mapEntity'],basis) if args.get('mapEntity') else None
+    if args.get('decisionEvidenceIds'):
+        receipts=model_receipts(args['decisionEvidenceIds'])
+    generated=None
+    if 'catalog' in args:
+        if any(key in args for key in ('mapEntity','geometryReceiptId','candidateId')):
+            raise ValueError('choose one catalog geometry method')
+        if not isinstance(args['catalog'],dict) or set(args['catalog'])!={'method'}:
+            raise ValueError('unknown catalog method')
+        import object_catalog
+        method=args['catalog']['method']
+        if mask is not None:
+            result,reason=sensory_geometry.measure(state,mask,receipts,method,basis,catalog_sources,cfg)
+        else:
+            result,reason=object_catalog.measure(state,receipts,method,basis,catalog_sources,read(CONFIG))
+        from spatial_query_dispatch import persist
+        generated=persist(state,result)
+        if reason:
+            return {'status':'unresolved','placementWritten':False,'method':method,'reason':reason,
+                    **({'geometryId':args['geometryId']} if context else {}),
+                    'geometryReceiptId':generated,'decisionEvidenceIds':[i for i,_ in receipts],
+                    'description':'Original image evidence retained. The selected method did not resolve a position.'}
+        if method=='scan-surface':
+            geometry=ray_geometry(state,generated,None,receipts,basis,context=context)
+        elif mask is not None:
+            geometry=sensory_geometry.geometry(result,generated)
+        else:
+            geometry=object_catalog.geometry(result,generated)
+        vec(geometry['centerXYZ'])
+        if map_basis(state)['mapTransformSha256']!=basis['mapTransformSha256']:
+            raise ValueError('geometry map frame mismatch')
+        # An observation replayed by another worker must not create two
+        # competing active placements under one canonical entity.
+        if not c.in_transaction:c.execute('BEGIN IMMEDIATE')
+        current=explicit or resolve_id(c,name)
+        if current and not args.get('revises'):
+            existing_rows=resolve(c,state,current).get('active',[])
+            if existing_rows:
+                return dict(status='already-placed',placementWritten=False,entityId=current,
+                            geometryReceiptId=generated,method=method,
+                            currentRevisionIds=[v['id'] for v in existing_rows],
+                            description='The entity already has a placement. Use revises to refine a specific earlier revision.')
+    elif args.get('geometryReceiptId'):
+        geometry=ray_geometry(state,args['geometryReceiptId'],args.get('candidateId'),receipts,basis,context=context)
+    elif receipts:
+        geometry=world_region_geometry(receipts,basis)
+    elif map_candidate:
+        geometry={'type':'measured-map-anchor','centerXYZ':map_candidate['centerXYZ'],'radius':None,'views':[],'uncertainty':'Historical measured map candidate. No numeric localization confidence radius available; point is the recorded anchor, not current object location.'}
+    else:raise ValueError('actual geometry or measured map candidate required')
+    if map_candidate:
+        # Spatial overlap is not identity confirmation. Map anchor remains separate.
+        radius=geometry.get('radius')
+        if geometry['type']!='measured-map-anchor' and (radius is None or distance(geometry['centerXYZ'],map_candidate['centerXYZ'])>radius):raise ValueError('measured anchor outside selected region')
+        refs.append(map_candidate['evidenceId']);links.append((map_candidate['assertionId'],'based-on-map-anchor' if geometry['type']=='measured-map-anchor' else 'overlaps-map-candidate'))
+    if receipts:
+        refs.extend(import_model(c,i,r) for i,r in receipts)
+    if context is not None:
+        geometry['sourceGeometryId']=args['geometryId']
+    if mask is not None:
+        import sensory_workspace
+        mask_evidence=sensory_workspace.ensure_evidence(c,state,args['geometryId'],allowed_sources=catalog_sources)
+        original={key:v for key,v in mask['item'].items() if key!='evidenceIds'}
+        if (mask_evidence not in mask['item']['evidenceIds'] or not c.execute(
+              "SELECT 1 FROM evidence WHERE id=? AND source_kind='sensory-artifact' AND source_id=? AND receipt_sha=?",
+              (mask_evidence,args['geometryId'],k.digest(original))).fetchone()):
+            raise ValueError('verified mask evidence unavailable')
+        refs.append(mask_evidence)
+        geometry['maskEvidenceId']=mask_evidence
+    if geometry.get('geometryReceiptEvidence'):
+        g=geometry.pop('geometryReceiptEvidence')
+        refs.append(k.evidence(c,'spatial-geometry-receipt',g['id'],g['result'],g['observedAt'],{'operation':g['result']['operation'],'mapTransformSha256':basis['mapTransformSha256']}))
+    if not refs:raise ValueError('evidence required')
+    times=[k.stamp(r['observedAt']) for _,r in receipts]
+    if map_candidate:times.append(k.stamp(map_candidate['observedAt']))
+    if mask is not None:times.append(k.stamp(mask['item']['observedAt']))
+    observed=max(times)
+    if geometry.get('views'):observed=max(observed,max(k.stamp(x['observedAt']) for x in geometry['views']))
+    if estimate_radius is not None:
+        geometry['locationUncertainty']=estimate_radius
+        # Preserve the original search radius if the observation was a
+        # projected search. That radius is a selection parameter.
+        if geometry['type']=='projected-search-sphere':
+            geometry['radiusKind']='search-region'
+        elif geometry.get('radius') is None:
+            geometry['radius']=estimate_radius['mapRadius']
+            geometry['radiusKind']='location-estimate'
+    value={**basis,'name':name,'geometry':geometry,'mapCandidate':map_candidate,'decisionEvidenceIds':[i for i,_ in receipts],
+      'semanticHypotheses':[{'receiptId':i,'subject':r['question']['subject'],'attribute':r['question']['attribute'],'answer':r['answer'],'observedAt':r['observedAt'],'model':r['model']} for i,r in receipts],
+      'lastRegionObservedAt':k.iso(observed),'lastSeenAt':None,'lastSeenBasis':'model observations are hypotheses; no verified current identity or visibility' if receipts else 'historical measured map snapshot, not new acquisition','currentPresence':'unknown','objectIdentityVerified':False}
+    if context is not None:value['geometryId']=args['geometryId']
+    if mask is not None:
+        value['maskEvidenceId']=mask_evidence
+        value['lastSeenBasis']='Retained segmentation proposal, identity and present visibility unverified.'
+    # Validate identity again under the same writer transaction as the
+    # placement. Geometry preparation must not race a separate definition.
+    if not c.in_transaction:
+        c.execute('BEGIN IMMEDIATE')
+    if not existing:
+        from world_entities import define
+        entity=resolve_id(c,name)
+        if not entity:
+            entity=define(c,name,'physical')['entityId']
+        label=c.execute('SELECT label,kind FROM entity WHERE id=?',(entity,)).fetchone()
+        name,kind=label[0],label[1]
+        value['name']=name
+    status='supported' if geometry['type']=='measured-map-anchor' else 'proposed'
+    ids=[k.assertion(c,entity,name,kind,'spatial-anchor',basis['mapTransformSha256'],value,status,'named-spatial-pin',observed,e) for e in dict.fromkeys(refs)]
+    rev=ids[0]
+    if mask is not None and not c.execute('SELECT 1 FROM assertion_evidence WHERE assertion_id=? AND evidence_id=?',(rev,mask_evidence)).fetchone():
+        raise ValueError('mask evidence link not retained')
+    for target,kind in links:c.execute('INSERT OR IGNORE INTO relation VALUES(?,?,?)',(rev,target,kind))
+    old=args.get('revises')
+    if old:
+        if old==rev:pass
+        else:
+            r=c.execute('SELECT entity_id FROM assertion WHERE id=? AND semantics=?',(old,'named-spatial-pin')).fetchone()
+            if not r or r['entity_id']!=entity:raise ValueError('revision must refer to this same named pin')
+            cycle=c.execute("WITH RECURSIVE chain(id) AS (SELECT ? UNION SELECT relation.target_id FROM relation JOIN chain ON relation.source_id=chain.id WHERE relation.kind='revises-spatial-pin') SELECT 1 FROM chain WHERE id=?",(old,rev)).fetchone()
+            if cycle:raise ValueError('cyclic spatial revision')
+            from placement_receipt import record_revision
+            record_revision(c,rev,old)
+    from placement_evidence import surface_context
+    surface=surface_context(geometry)
+    extra={}
+    if estimate_radius is not None:
+        extra.update(locationUncertainty=estimate_radius,radiusKind=geometry.get('radiusKind'))
+    if context is not None:extra.update(geometryId=args['geometryId'],decisionEvidenceIds=[i for i,_ in receipts])
+    if mask is not None:extra.update(maskEvidenceId=mask_evidence,sensoryArtifactId=args['geometryId'])
+    if generated or args.get('geometryReceiptId'):
+        extra['geometryReceiptId']=generated or args['geometryReceiptId']
+    if generated:
+        extra.update(catalogMethod=method,decisionEvidenceIds=[i for i,_ in receipts],observedAt=k.iso(observed),
+                     locationBasis=geometry['type'],objectDepthVerified=False)
+    return {**extra,**({'historicalSurface':surface} if surface else {}),'status':'pinned','pinId':entity,'entityId':entity,'revisionId':rev,'anchorStatus':status,'geometryType':geometry['type'],'approximateCenterXYZ':geometry['centerXYZ'],'radius':geometry.get('radius'),'units':basis['units'],'currentPresence':'unknown','description':geometry['uncertainty']}
+def scan_frame_matches(state,geometry,basis,configured=None):
+    # A mesh hash alone cannot identify the coordinate conversion used on an old hit.
+    mesh=geometry.get('scanMeshSha256')
+    transform=geometry.get('meshToStationSha256')
+    if not hexid(mesh) or not hexid(transform):return False
+    try:
+        if configured is None:configured=read(CONFIG).get('scanMesh') or {}
+        frame=read(P(__file__).resolve().parents[1]/'question-loop-stage'/'scan-frames'/(mesh+'.json'))
+        return (mesh==configured['sha256']==frame['meshSha256']
+                and configured['mapTransformSha256']==basis['mapTransformSha256']==frame['mapTransformSha256']
+                and transform==frame['meshToStationSha256']==sha(P(state)/frame['meshToStation']))
+    except (KeyError,OSError,ValueError):return False
+
+def ray_geometry(state,id,candidateId,receipts,basis,*,context=None):
+    if not hexid(id):raise ValueError('geometry receipt ID required')
+    x=read(state/'spatial-receipts'/(id+'.json'));r=x['result']
+    if x.get('schema')!=1 or x.get('id')!=id or hashlib.sha256(json.dumps(r,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()!=id:raise ValueError('geometry receipt integrity mismatch')
+    if r.get('mapTransformSha256')!=basis['mapTransformSha256'] or r.get('units')!=basis['units'] or r.get('coordinateFrame')!=basis['coordinateFrame']:raise ValueError('geometry map frame mismatch')
+    mask=context is not None and context['item']['kind']=='mask'
+    if context is not None:
+        if r.get('operation') not in ('ray_search','raycast_scan') or r.get('rayEvidence')!=context['ray']:
+            raise ValueError('geometry receipt does not match the exact sensor primitive')
+    elif (r.get('rayEvidence') or {}).get('camera',{}).get('geometryId'):
+        raise ValueError('mask geometry id required for this receipt')
+    if not receipts and not mask:raise ValueError('identified candidate requires actual model receipt')
+    question_stage=str(P(__file__).resolve().parents[1]/'question-loop-stage')
+    if question_stage not in sys.path:sys.path.append(question_stage)
+    from decision_views import selected_view,repeated_image,parent_region
+    def match_view(camera,region):
+        if mask:return camera==context['ray']['camera'] and region==context['ray']['region']
+        exact='decisionEvidenceId' in camera
+        for ident,rec in receipts:
+            if exact and ident!=camera['decisionEvidenceId']:continue
+            v=selected_view(rec,camera.get('source'))
+            if v is None:continue
+            p=v.get('staticWorldProjection') or {}
+            reg=v.get('registrationGeneration') or p.get('registrationGeneration') or (v.get('lensContext') or {}).get('cameraRegistrationGeneration')
+            vp=(v.get('region') or {}).get('normalized')
+            if v.get('source')!=camera.get('source') or v.get('parentSha256',v.get('sha256'))!=camera.get('frameSha256') or reg!=camera.get('registrationGeneration') or v.get('lensEpoch')!=camera.get('lensEpoch'):continue
+            if exact:
+                # Each decision binds one rectangle. Two answers from the same
+                # input image can describe entirely different physical features.
+                binding={k:camera[k] for k in ('decisionImageIndex','decisionImageSha256') if k in camera}
+                if binding!=repeated_image(rec,v):continue
+                if v.get('observedAt')!=camera.get('observedAt'):continue
+                if region is not None and parent_region(rec,v)==region:return True
+                continue
+            # A direct crop/point ray has no producing decision. Keep independent
+            # same-frame spatial overlap available to that route.
+            if 'decisionImageIndex' in camera or 'decisionImageSha256' in camera:continue
+            if vp and region and (min(vp[2],region[2])>max(vp[0],region[0]) and min(vp[3],region[3])>max(vp[1],region[1])):return True
+        return False
+    if r['operation']=='ray_search':
+        ray=r['rayEvidence']; camera=ray['camera']; candidate=next((v for v in r['candidates'] if v['id']==candidateId),None)
+        if not candidate or not match_view(camera,ray['region']):raise ValueError('exact source crop decision not matched to ray')
+        point=vec(candidate['point']);radius=float(candidate['radius'])
+        if not math.isfinite(radius) or radius<=0:raise ValueError('invalid candidate region')
+        g={'type':'ray-depth-region-candidate','centerXYZ':point,'radius':radius,'depthInterval':candidate['depthInterval'],'views':[camera],'uncertainty':'Ray search candidate, not measured object depth or identity. Independent view testing required.'}
+    elif r['operation']=='raycast_scan':
+        ray=r['rayEvidence'];camera=ray['camera'];eid=camera.get('decisionEvidenceId');point=vec(r.get('point'))
+        if r.get('status')!='hit' or (not mask and (not eid or eid not in [i for i,_ in receipts])):raise ValueError('scan raycast must link an exact matching decision receipt')
+        if not match_view(camera,ray['region']):
+            raise ValueError('scan target does not match the bound image')
+        configured=read(CONFIG).get('scanMesh') or {}
+        if configured.get('sha256')!=r.get('scanMeshSha256') or configured.get('mapTransformSha256')!=basis['mapTransformSha256']:raise ValueError('scan mesh revision changed')
+        if not scan_frame_matches(state,r,basis,configured):
+            raise ValueError('scan surface requires recasting with the matching mesh-to-Station transform')
+        g={'type':'historical-scan-surface-point','centerXYZ':point,'radius':None,'views':[camera],'scanMeshSha256':r['scanMeshSha256'],'meshToStationSha256':r['meshToStationSha256'],'triangleIndex':r['triangleIndex'],'triangleWeights':r['triangleWeights'],'uncertainty':'First intersection with historical scanned 3D mesh; approximate candidate, not verified current object depth or identity.'}
+        support=r.get('scanSupport') or {}
+        if support.get('crossings'):
+            g['scanContext']={key:support[key] for key in ('crossingCount','groupCount',
+                'firstGroupHasBackFacing','fartherGroupHasFrontFacing','nearSupportedBoundaryIds')}
+            g['scanContext']['firstFace']=support['crossings'][0][2]
+            if support['nearSupportedBoundaryIds']:
+                g['uncertainty']+=' The first point is close to a fitted structural boundary.'
+            if support['firstGroupHasBackFacing'] and support['fartherGroupHasFrontFacing']:
+                g['uncertainty']+=' Nearby geometry includes a surface facing away, and a farther layer faces this camera. Which surface belongs to the target remains unresolved.'
+    elif r['operation']=='match_points':
+        point=vec(r.get('point'));obs=r['observations']
+        if not any(match_view(o,[o['uv'][0]-1e-5,o['uv'][1]-1e-5,o['uv'][0]+1e-5,o['uv'][1]+1e-5]) for o in obs):raise ValueError('model evidence not matched to any actual ray')
+        g={'type':'conditional-triangulated-point','centerXYZ':point,'radius':None,'views':obs,'rayResiduals':r['rayResiduals'],'uncertainty':'Conditional ray intersection. Correspondence and object identity not verified; residual is not confidence radius.'}
+    else:raise ValueError('unsupported spatial receipt')
+    g['geometryReceiptEvidence']={'id':id,'result':r,'observedAt':max(v['observedAt'] for v in g['views'])};return g
+def resolve(c,state,name,asof=None,knownAt=None):
+    entity=resolve_id(c,name) or (name if isinstance(name,str) and name.startswith(('pin:','entity:')) else pinid(name))
+    t=k.stamp(asof) if asof else time.time();kt=k.stamp(knownAt) if knownAt else time.time()
+    rows=[a for a in k.current(c,entity,t,kt) if a['semantics']=='named-spatial-pin']
+    if not rows:return {'status':'not-pinned','name':name,'note':'No named pin by that name.'}
+    from placement_receipt import visible_prior
+    prior=visible_prior(c,rows,kt)
+    active=[a for a in rows if a['id'] not in prior]
+    from placement_evidence import placement_evidence
+    profile_cache={}
+    current=map_basis(state)
+    for a in rows:
+        a['placementSupport']=placement_evidence(state,a['value'],profile_cache)
+        a['mapCompatible']=a['value']['mapTransformSha256']==current['mapTransformSha256']
+        geometry=a['value'].get('geometry') or {}
+        if geometry.get('type')=='historical-scan-surface-point' and not scan_frame_matches(state,geometry,current):
+            a['mapCompatible']=False
+            a['mapCompatibilityReason']='Historical scan coordinates require a new intersection with the registered mesh transform. Original evidence retained.'
+        a['currentWorldPresence']='unknown'
+    from position_radius import scale_fields,distance_units
+    conversion=scale_fields(state,current['mapTransformSha256'],kt)
+    for a in rows:
+        if a['mapCompatible']:
+            g=a['value']['geometry']
+            if g.get('radius') is not None:
+                a['radiusInUnits']=distance_units(g['radius'],conversion.get('scale'))
+                a['radiusKind']=g.get('radiusKind','original-region')
+    return {**conversion,'mapTransformSha256':current['mapTransformSha256'],'status':'resolved' if len(active)==1 else 'ambiguous','pinId':entity,'name':rows[0]['label'],'active':active,'history':rows,'note':'Named hypotheses; map geometry may be historical. Current presence unknown. Different active candidates require clarification or an explicit refined revision.'}
+def relation(c,state,a,b,asof=None,knownAt=None):
+    now=time.time()
+    x=resolve(c,state,a,asof or now,knownAt or now);y=resolve(c,state,b,asof or now,knownAt or now)
+    if x['status']!='resolved' or y['status']!='resolved':return {'status':'unresolved','from':x['status'],'to':y['status']}
+    A=x['active'][0];B=y['active'][0]
+    if not A['mapCompatible'] or not B['mapCompatible'] or A['value']['mapTransformSha256']!=B['value']['mapTransformSha256']:return {'status':'map-incompatible','note':'At least one map or scan transform is incompatible. Distance and direction unavailable.'}
+    ag=A['value']['geometry'];bg=B['value']['geometry'];p=ag['centerXYZ'];q=bg['centerXYZ'];delta=[b-a for a,b in zip(p,q)]
+    r1=ag.get('radius');r2=bg.get('radius');d=norm(delta)
+    ra=(ag.get('locationUncertainty') or {}).get('mapRadius')
+    rb=(bg.get('locationUncertainty') or {}).get('mapRadius')
+    positional={'estimatedDistanceRange':[max(0,d-ra-rb),d+ra+rb]} if ra is not None and rb is not None else {}
+    surfaces={key:val for key,pin in (('from',A),('to',B))
+              if (val:=pin['placementSupport'].get('historicalSurface'))}
+    from position_radius import distance_units
+    scale=x.get('scale')
+    if scale!=y.get('scale'):raise ValueError('map changed during comparison')
+    if scale:
+        positional['scale']=scale
+        positional['centerDistanceInUnits']=distance_units(d,scale)
+        positional['horizontalDistanceInUnits']=distance_units(math.hypot(delta[0],delta[2]),scale)
+        if 'estimatedDistanceRange' in positional:
+            positional['estimatedDistanceRangeInUnits']=[distance_units(z,scale) for z in positional['estimatedDistanceRange']]
+    return {**positional,**({'historicalSurfaces':surfaces} if surfaces else {}),'status':'candidate-relation','from':x['name'],'to':y['name'],'fromRevision':A['id'],'toRevision':B['id'],'distanceBetweenCenters':d,'horizontalDistanceXZ':math.hypot(delta[0],delta[2]),'deltaXYZ':delta,'regionDistanceRange':[max(0,d-r1-r2),d+r1+r2] if r1 is not None and r2 is not None else None,'coordinateFrame':A['value']['coordinateFrame'],'units':A['value']['units'],'mapTransformSha256':A['value']['mapTransformSha256'],'note':'Distances describe proposed centers. Physical distances inherit the stated scale quality. Left and right depend on viewpoint.'}
+def nearby(c,state,point,radius,asof=None,knownAt=None,limit=20,offset=0,radiusUnit='map'):
+    if type(offset)!=int or offset<0:raise ValueError('invalid offset')
+    origin=vec(point)
+    now=k.iso(time.time())
+    asof=asof or now
+    knownAt=knownAt or now
+    from position_radius import scale_info,to_map,distance_units
+    current=map_basis(state);found=[];incompatible=0
+    scale=scale_info(state,current['mapTransformSha256'],k.stamp(knownAt))
+    r=to_map(radius,radiusUnit,scale)
+    if r is None:return {'status':'unavailable','reason':'No physical scale for the selected map and knowledge time. Use a map radius or another reference.'}
+    if not math.isfinite(r) or r<0 or type(limit)!=int or not 1<=limit<=50:raise ValueError('invalid nearby query')
+    for e in c.execute("SELECT id,label FROM entity WHERE kind IN ('spatial-pin','physical-entity','nonphysical-entity') AND EXISTS (SELECT 1 FROM assertion a WHERE a.entity_id=entity.id AND a.semantics='named-spatial-pin') ORDER BY label"):
+        x=resolve(c,state,e['id'],asof,knownAt)
+        for a in x.get('active',[]):
+            if not a.get('mapCompatible'):
+                incompatible+=1;continue
+            geo=a['value']['geometry'];center=vec(geo['centerXYZ']);rr=geo.get('radius');d=norm([v-u for u,v in zip(origin,center)])
+            uncertainty=geo.get('locationUncertainty') or {}
+            if uncertainty.get('mapRadius') is not None:rr=uncertainty['mapRadius']
+            nearest=max(0,d-rr) if isinstance(rr,(int,float)) and math.isfinite(rr) and rr>=0 else d
+            if nearest<=r:
+                found.append({'pinId':e['id'],'name':e['label'],'revisionId':a['id'],'pinStatus':x['status'],'centerXYZ':center,'radius':rr,'locationUncertainty':geo.get('locationUncertainty'),'radiusKind':'location-estimate' if uncertainty.get('mapRadius') is not None else geo.get('radiusKind','original-region'),'centerDistance':d,'centerDistanceInUnits':distance_units(d,scale),'nearestInUnits':distance_units(nearest,scale),'centerWithinRadius':d<=r,'candidateRegionDistance':nearest,'placementSupport':a['placementSupport'],'observedAt':k.iso(a['valid_from']),'evidence':a['evidence'],'currentWorldPresence':'unknown'})
+    found.sort(key=lambda q:(q['candidateRegionDistance'],q['centerDistance'],q['pinId'],q['revisionId']))
+    next_page={'operation':'nearby','point':origin,'radius':radius,'radiusUnit':radiusUnit,'limit':limit,'offset':offset+limit,
+               'asof':asof,'knownAt':knownAt} if offset+limit<len(found) else None
+    return {'status':'ok','operation':'nearby','point':origin,'radius':r,'scale':scale,'requestedRadius':{'value':radius,'unit':radiusUnit},'radiusInUnits':distance_units(r,scale),'coordinateFrame':current['coordinateFrame'],'units':current['units'],'mapTransformSha256':current['mapTransformSha256'],'asof':asof,'knownAt':knownAt,'offset':offset,'nextPage':next_page,'hasMore':next_page is not None,'pins':found[offset:offset+limit],'totalMatchingCandidates':len(found),'mapIncompatibleCandidatesExcluded':incompatible,'note':'Region overlap uses the estimated position radius when available, otherwise the original region or center. Check centerWithinRadius for center-only distance. Current presence unknown.'}
+
+def pin_names(c,asof=None,knownAt=None,limit=20,offset=0):
+    if type(offset)!=int or offset<0:raise ValueError('invalid offset')
+    if type(limit)!=int or not 1<=limit<=50:raise ValueError('limit')
+    now=time.time();at=k.stamp(asof) if asof else now;known=k.stamp(knownAt) if knownAt else now
+    rows=c.execute("""SELECT id,label FROM entity WHERE kind IN (?,?,?)
+        AND EXISTS (SELECT 1 FROM assertion a WHERE a.entity_id=entity.id
+            AND a.semantics='named-spatial-pin' AND a.valid_from<=? AND a.recorded_at<=?)
+        ORDER BY label,id LIMIT ? OFFSET ?""",(*CANONICAL,at,known,limit+1,offset)).fetchall()
+    next_page={'operation':'list','limit':limit,'offset':offset+limit,
+               'asof':k.iso(at),'knownAt':k.iso(known)} if len(rows)>limit else None
+    return {'status':'ok','pins':[dict(x) for x in rows[:limit]],'offset':offset,
+            'asof':k.iso(at),'knownAt':k.iso(known),'hasMore':next_page is not None,'nextPage':next_page,
+            'note':'Names with stored placements in this time scope. Resolve a pin to check map compatibility and active revisions.'}
+
+def check_mask_link(path,result):
+    """Confirm the exact mask evidence row as well as the spatial receipt link."""
+    from contextlib import closing
+    with closing(k.ro(path)) as c:
+        row=c.execute("""SELECT a.value_json FROM assertion a
+            JOIN assertion_evidence x ON x.assertion_id=a.id JOIN evidence e ON e.id=x.evidence_id
+            WHERE a.id=? AND e.id=? AND e.source_kind='sensory-artifact' AND e.source_id=?""",
+            (result['revisionId'],result['maskEvidenceId'],result['geometryId'])).fetchone()
+    if not row:return False
+    value=json.loads(row[0]);g=value['geometry']
+    return (value.get('maskEvidenceId')==g.get('maskEvidenceId')==result['maskEvidenceId']
+            and value.get('geometryId')==g.get('sourceGeometryId')==result['sensoryArtifactId']
+            and g['views'][0].get('geometryId')==result['geometryId'])
+
+def main():
+    # stdout is a JSON pipe to a UTF-8 reader, independent of the host code page.
+    import sys
+    sys.stdout.reconfigure(encoding='utf-8')
+    p=argparse.ArgumentParser();p.add_argument('--db',required=True,type=P);p.add_argument('--state',type=P,default=STATE);p.add_argument('--args',required=True);p.add_argument('--authorized-sources');a=p.parse_args()
+    args=json.loads(a.args);op=args.pop('operation')
+    if op=='pin':
+        if not a.db.is_file():raise ValueError('shared KB unavailable')
+        c=sqlite3.connect(a.db.resolve().as_uri()+'?mode=rw',uri=True,timeout=4);c.row_factory=sqlite3.Row;c.execute('pragma foreign_keys=on')
+        import os
+        import placement_receipt
+        try:
+            actor=json.loads(os.environ.get('HOUSEBOT_KNOWLEDGE_ACTOR_CONTEXT','null'))
+            with c:
+                sources=json.loads(a.authorized_sources) if a.authorized_sources else []
+                if not isinstance(sources,list) or not all(isinstance(v,str) for v in sources):raise ValueError('no authorized catalog sources')
+                result=pin(c,a.state,args,catalog_sources=sources)
+                if result.get('status')=='pinned':
+                    if result.get('geometryReceiptId'):args['geometryReceiptId']=result['geometryReceiptId']
+                    if result.get('geometryId'):
+                        args['decisionEvidenceIds']=result['decisionEvidenceIds']
+                        if result.get('maskEvidenceId'):args['maskEvidenceId']=result['maskEvidenceId']
+                    submission=placement_receipt.submit(c,result,args,actor)
+        finally:c.close()
+        if result.get('status')=='pinned':
+            result['commitCheck']=placement_receipt.check(a.db,result,args,actor,submission)
+            if result.get('maskEvidenceId'):
+                try:
+                    matched=check_mask_link(a.db,result)
+                    result['commitCheck']['maskEvidenceMatched']=matched
+                    if not matched:result['commitCheck']['status']='mismatch'
+                except (OSError,sqlite3.Error,ValueError,TypeError,KeyError,IndexError):
+                    result['commitCheck']['status']='unavailable'
+    else:
+        c=k.ro(a.db)
+        try:
+            c.execute('BEGIN')
+            if op=='resolve':result=resolve(c,a.state,args['name'],args.get('asof'),args.get('knownAt'))
+            elif op=='relation':result=relation(c,a.state,args['from'],args['to'],args.get('asof'),args.get('knownAt'))
+            elif op=='nearby':result=nearby(c,a.state,args['point'],args['radius'],args.get('asof'),args.get('knownAt'),args.get('limit',20),args.get('offset',0),args.get('radiusUnit','map'))
+            elif op=='distance':
+                from position_radius import scale_info,to_map,distance_units
+                basis=map_basis(a.state)
+                scale=scale_info(a.state,basis['mapTransformSha256'],k.stamp(args['knownAt']) if args.get('knownAt') else None)
+                d=to_map(args['radius'],args.get('radiusUnit','map'),scale)
+                result={**basis,'operation':'distance','status':'ok' if scale else 'unavailable','scale':scale,'input':{'value':args['radius'],'unit':args.get('radiusUnit','map')}}
+                if scale:result['distance']=distance_units(d,scale)
+                else:result['reason']='No physical scale in the selected map at that knowledge time.'
+            elif op=='list':
+                result=pin_names(c,args.get('asof'),args.get('knownAt'),args.get('limit',20),args.get('offset',0))
+                try:
+                    from placement_overview import overview
+                    result=overview(c,a.state,result,resolve,map_basis)
+                except (ImportError,OSError,sqlite3.Error,ValueError,KeyError,TypeError,ArithmeticError,IndexError):
+                    # The same authorized name page remains accessible when a
+                    # current comparison to the registered map is unavailable.
+                    result['positionSummary']='unavailable'
+            else:raise ValueError('operation')
+            if op in ('list','resolve') and a.authorized_sources:
+                try:
+                    from position_conditions import annotate
+                    result=annotate(c,a.state,result,json.loads(a.authorized_sources),op,args.get('asof'),args.get('knownAt'))
+                except (OSError,ImportError,KeyError,AttributeError,TypeError,ValueError,ArithmeticError,sqlite3.Error,IndexError):
+                    result['conditionCheckStatus']='unavailable'
+        finally:c.close()
+    if op=='pin' and result.get('status')=='pinned':
+        try:
+            sys.path.insert(0,str(P(__file__).resolve().parents[1]/'question-loop-stage'))
+            from sensory_spatial import spatial_receipt
+            result['sensoryReceipt']=spatial_receipt(a.state,'pin_spatial_thing',result,sources,db=a.db)
+        except (ImportError,ValueError,KeyError,TypeError,AttributeError,ArithmeticError,sqlite3.Error,OSError) as e:
+            result['sensoryReceipt']={'status':'unavailable','code':type(e).__name__}
+    print(k.enc(result))
+if __name__=='__main__':
+    try:main()
+    except Exception as e:print(k.enc({'status':'error','error':type(e).__name__,'note':str(e)[:200]}));sys.exit(1)

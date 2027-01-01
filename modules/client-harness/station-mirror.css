@@ -1,0 +1,10 @@
+#stationMirror{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:0;background:#000;color:#fff;overflow:hidden}
+#stationMirrorImage{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center center;display:block;background:#000}
+#stationMirrorImage[hidden]{display:none}
+#rotateStationMirror,#closeStationMirror{position:absolute;z-index:2;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));width:40px;height:40px;border:0;border-radius:50%;background:#151515b0;color:#fff;font:24px/1 system-ui;display:grid;place-items:center;cursor:pointer}
+#stationMirrorStatus{position:absolute;z-index:1;inset:auto 16px max(22px,env(safe-area-inset-bottom));font:14px system-ui;text-align:center;margin:0;color:#ccc}
+
+#rotateStationMirror{right:max(60px,calc(env(safe-area-inset-right) + 48px))}
+#rotateStationMirror svg{width:22px;height:22px;fill:currentColor}
+#rotateStationMirror[aria-pressed="true"]{background:#303030cc}
+#stationMirror[data-rotated="true"] #stationMirrorImage{inset:auto;left:50%;top:50%;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center center}

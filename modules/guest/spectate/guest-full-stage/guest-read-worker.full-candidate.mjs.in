@@ -1,0 +1,21 @@
+import {loadDesk} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/credentials.mjs';
+import {link} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/messages/link.mjs';
+import {createLocalHousebotProvider} from 'file:///__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/housebot-provider.mjs';
+import {createRoomAssetProvider} from 'file:///__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/room-asset-provider.mjs';
+import {createSourceResolver,readRegisteredSnapshot} from './source-resolver.mjs';
+import {createCameraStreamProvider} from 'file:///__HB_root_home_slash_7ed55b71a2f211__/research/housebot-app-stage/camera-stream-provider.mjs';
+import {scopedReader,sealRead} from './real-reader.mjs';
+import {join} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+if(!process.argv.includes('--approved-__HB_installation_label_d0b4bbc92bb102__-real-guest-test'))throw Error('Explicit activation required');
+const origin='https://__HB_host_1c2e468f1c64dd__',root=join(process.env.LOCALAPPDATA,'OrbitLocal'),post=link(origin);
+const legacyProvider=createLocalHousebotProvider({origin:'http://127.0.0.1:18773'}),provider=async req=>{if(req.op!=='room')return legacyProvider(req);const response=await fetch('http://127.0.0.1:18773/api/housebot',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error('Room unavailable');const raw=await response.arrayBuffer();if(raw.byteLength>2700000)throw Error('Room too large');return JSON.parse(Buffer.from(raw).toString('utf8'))},registry=JSON.parse(readFileSync(new URL('./guest-native-source-routes.json',import.meta.url),'utf8'));const resolveSource=createSourceResolver({nativeRoutes:registry.sourceRoutes});const assets=createRoomAssetProvider({state:'__HB_root_home_slash_7ed55b71a2f211__/state'});const copy=createCameraStreamProvider({ffmpeg:'__HB_home_directory_9834370c863b42__/dev/ffmpeg/bin/ffmpeg.exe',enabled:true,externalStream:async id=>{if(!id.startsWith('guest-'))return null;const r=await resolveSource(id.slice(6));return r?.codec==='h264'?{rtspPort:r.rtspPort,path:r.path}:null}});const media={open:source=>copy.open('guest-'+source),pull:copy.pull,close:copy.close};
+const reader=scopedReader({provider,media,assets,resolveSource,snapshot:id=>readRegisteredSnapshot(id,provider)});let stopped=false,lastLog=0;
+async function request(path,data,token,device){const r=await fetch(origin+'/v1/housebot-guest/'+path,{method:'POST',headers:{'Content-Type':'application/json','Origin':origin,'x-th-key':token},body:JSON.stringify({...data,device}),signal:AbortSignal.timeout(13000),redirect:'error'});if(!r.ok)throw Error('Guest broker unavailable');const x=await r.json();if(!x.ok)throw Error('Guest broker refused');return x.result}
+function close(){stopped=true;reader.close()}process.on('SIGINT',close);process.on('SIGTERM',close);
+while(!stopped){try{const desk=await loadDesk(root);if(!desk)throw Error('Owner unavailable');const peer=await post('status',{},desk.token);if(!peer.paired||!peer.code)throw Error('Owner unavailable');
+ while(!stopped){const p=await request('owner-read-poll',{},desk.token,peer.code);reader.reconcile(p.activeRealGrantIds||[]);if(Date.now()-lastLog>30000){lastLog=Date.now();console.log(JSON.stringify({phase:'owner-poll-ready',at:lastLog,activeGrants:(p.activeRealGrantIds||[]).length}));}await Promise.all((p.jobs||[]).map(async j=>{if(stopped)return;try{const data=await reader.call(j),envelope=await sealRead(data,j.recipientKey,j.challengeId);await request('owner-read-complete',{jobId:j.id,envelope},desk.token,peer.code);console.log(JSON.stringify({phase:'read-delivered',at:Date.now(),action:j.action,resource:j.resource,ciphertextBytes:envelope.ciphertext.length}))}catch{try{await request('owner-read-complete',{jobId:j.id,unavailable:true},desk.token,peer.code)}catch{}}}));}
+ }catch(e){reader.reconcile([]);if(Date.now()-lastLog>10000){lastLog=Date.now();console.log(JSON.stringify({phase:'owner-poll-unavailable',at:lastLog,error:e.name}));}if(!stopped)await delay(1500)}}
+
+

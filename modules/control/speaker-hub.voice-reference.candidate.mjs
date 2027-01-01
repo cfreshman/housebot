@@ -1,0 +1,54 @@
+import {readFile,writeFile,rename,unlink} from 'node:fs/promises';
+import {X509Certificate,createHash} from 'node:crypto';
+import {resolve,dirname} from 'node:path';
+import {SpeakerGroupController} from './speaker-group-controller.mjs';
+import {attachSpeakerTransport,groupTimingBudget} from './speaker-transport.voice.candidate.mjs';
+import {createInterface} from 'node:readline';
+import {performance} from 'node:perf_hooks';
+import {watchSpeakerGroupCommands} from './speaker-group-command.mjs';
+import {createPhysicalReferenceBridge} from './speaker-reference-bridge.candidate.mjs';
+import {readDuckingLease} from '../messages/housebot-duck.mjs';
+import {updateOutputGains} from './speaker-output-gain.mjs';
+const arg=process.argv[2];if(!arg)throw Error('config path required');
+const configPath=resolve(arg),base=dirname(configPath),cfg=JSON.parse(await readFile(configPath,'utf8'));
+const file=p=>resolve(base,p);
+const norm=s=>String(s).replace(/:/g,'').toUpperCase();
+async function pinned(path,pin){const cert=await readFile(file(path));if(norm(new X509Certificate(cert).fingerprint256)!==norm(pin))throw Error('certificate enrollment mismatch');return cert;}
+const cert=await pinned(cfg.serverCert,cfg.serverPin),key=await readFile(file(cfg.serverKey));
+const ca=[];for(const d of cfg.devices)ca.push(await pinned(d.cert,d.fingerprint256));
+if(process.argv.includes('--check')){console.log(JSON.stringify({checked:true,devices:cfg.devices.map(d=>({id:d.id,playback:d.playback,originCapture:d.originCapture})),bind:cfg.bind,port:cfg.port,allowActivation:cfg.allowActivation}));process.exit(0)}
+const controller=new SpeakerGroupController({path:file(cfg.topology),registry:cfg.devices.map(({cert,fingerprint256,...d})=>d)});
+await controller.start();
+const calibration=new Map(Object.entries(cfg.calibration??{}));
+let lastCalibrationText=null;const calibrationPath=file(cfg.calibrationFile??'output-calibrations.json');
+async function refreshCalibration(){try{const raw=await readFile(calibrationPath,'utf8');if(raw===lastCalibrationText)return;const parsed=JSON.parse(raw);for(const [id,c] of Object.entries(parsed)){if(!cfg.devices.some(d=>d.id===id&&d.renderEnabled!==false)||!c||!Number.isFinite(c.outputLatencyMs)||c.outputLatencyMs<0||c.outputLatencyMs>500||!(c.measured===true||c.estimated===true))throw Error('invalid latency calibration entry')}for(const [id,c] of Object.entries(parsed))calibration.set(id,c);lastCalibrationText=raw}catch(error){if(error.code!=='ENOENT')console.error('speaker latency calibration rejected:',error.message)}}
+await refreshCalibration();const calibrationTimer=setInterval(()=>refreshCalibration(),1000);calibrationTimer.unref();
+const outputGains=new Map(),gainAllowed=new Set(cfg.devices.filter(d=>d.renderEnabled!==false).map(d=>d.id));
+const gainPath=file(cfg.outputGainFile??'output-gains.json');let lastGainText=null;
+async function refreshGains(){try{const raw=await readFile(gainPath,'utf8');if(raw!==lastGainText){updateOutputGains(JSON.parse(raw),gainAllowed,outputGains);lastGainText=raw}}catch(error){if(error.code!=='ENOENT')console.error('speaker gain config rejected:',error.message)}}
+await refreshGains();const gainTimer=setInterval(()=>refreshGains(),500);gainTimer.unref();
+let duckActive=false;const duckPath=cfg.programDuckLeaseFile?file(cfg.programDuckLeaseFile):null;const duckTimer=setInterval(()=>{duckActive=duckPath?readDuckingLease(duckPath):false},25);duckTimer.unref();
+let bridge=null;
+if(cfg.physicalReferenceBridge?.enabled===true){
+ const b=cfg.physicalReferenceBridge;
+ const enrolled=cfg.devices.find(d=>d.id===b.deviceId&&d.renderEnabled!==false);
+ if(!enrolled||typeof b.outputUid!=='string'||!b.outputUid)throw Error('physical-reference device enrollment required');
+ const token=(await readFile(file(b.tokenFile),'utf8')).trim();
+ bridge=createPhysicalReferenceBridge({deviceId:b.deviceId,outputUid:b.outputUid,token});
+ await bridge.start();bridge.presence(controller.snapshot());
+}
+const transport=attachSpeakerTransport({controller,allowedDevices:cfg.devices,credentials:{cert,key,ca},bind:cfg.bind,port:cfg.port,calibration,allowActivation:cfg.allowActivation===true,requirePhysicalCalibration:cfg.requirePhysicalCalibration===true,requireAllMembersForActivation:cfg.requireAllMembersForActivation===true,maxClockUncertaintyMs:cfg.maxClockUncertaintyMs??5,outputGains,duckActive:()=>duckActive,onPhysicalReference:bridge?(ref)=>{bridge.presence(controller.snapshot());bridge.forward(ref)}:null});
+await transport.start();
+// Fixed owner-local original probe only. No arbitrary path/audio accepted.
+let probeBusy=false;const probeRequest=file('quiet-probe.request.json'),probeResponse=file('quiet-probe.response.json');
+async function pollProbe(){if(probeBusy)return;probeBusy=true;try{let raw;try{raw=await readFile(probeRequest,'utf8')}catch(e){if(e.code==='ENOENT')return;throw e}await unlink(probeRequest);const req=JSON.parse(raw);if(!req||typeof req.requestId!=='string'||Date.now()-req.createdAt>10000||req.fixture!=='quiet-original-020')throw Error('invalid or stale quiet probe request');const wav=await readFile(file('group-quiet-calibration-020.wav'));if(createHash('sha256').update(wav).digest('hex')!=='20f533f137a93227b947fd940754d0ce76f8007d284f60c4bbcae4f125011a2f'||wav.length!==44+115200*2)throw Error('fixed original calibration fixture integrity mismatch');const samples=new Float32Array(115200);for(let i=0;i<samples.length;i++)samples[i]=wav.readInt16LE(44+i*2)/32768;const result=transport.queueQuietProbes(req.device_ids,samples,req.requestId);await writeFile(probeResponse,JSON.stringify({ok:true,...result}));}catch(e){await writeFile(probeResponse,JSON.stringify({ok:false,error:e.message})).catch(()=>{})}finally{probeBusy=false}}
+const probeTimer=setInterval(()=>pollProbe(),200);probeTimer.unref();
+let writing=false;
+async function publish(){if(writing)return;bridge?.presence(controller.snapshot());writing=true;try{const p=file(cfg.status),tmp=p+'.tmp';await writeFile(tmp,JSON.stringify({at:Date.now(),hubTimeMs:performance.now(),activationAllowed:cfg.allowActivation===true,maxClockUncertaintyMs:cfg.maxClockUncertaintyMs??5,timingBudget:groupTimingBudget,outputCalibration:Object.fromEntries(calibration),quietProbeReceipts:transport.probeReceipts,...controller.snapshot()},null,2),{mode:0o600});await rename(tmp,p)}finally{writing=false}}
+await publish();const commandWatcher=watchSpeakerGroupCommands({directory:file(cfg.commands??"commands"),command:args=>controller.command(args)});const timer=setInterval(()=>publish().catch(()=>{}),1000);
+const lines=createInterface({input:process.stdin});
+lines.on('line',async line=>{try{const msg=JSON.parse(line);const state=await controller.command(msg);console.log(JSON.stringify({ok:true,state}));await publish()}catch(e){console.log(JSON.stringify({ok:false,error:e.message}))}});
+const close=()=>{clearInterval(timer);clearInterval(gainTimer);clearInterval(calibrationTimer);clearInterval(probeTimer);clearInterval(duckTimer);commandWatcher.close();transport.close();bridge?.close();process.exit(0)};process.on('SIGINT',close);process.on('SIGTERM',close);
+
+
+

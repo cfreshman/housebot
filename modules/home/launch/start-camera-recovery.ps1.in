@@ -1,0 +1,18 @@
+param([Parameter(Mandatory=$true)][string]$Source)
+$ErrorActionPreference='Stop'
+if($Source -notmatch '^[a-zA-Z0-9_-]{1,40}$'){throw 'Invalid source'}
+$root='__HB_root_home_windows_23622f586946a3__';$state=Join-Path $root 'state';$profile=Join-Path $state "camera-recovery-$Source-profile.json";$pidfile=Join-Path $state "camera-recovery-$Source.pid"
+if(-not(Test-Path -LiteralPath $profile)){throw 'No explicit recovery profile for source'}
+$maintenance=Join-Path $state "camera-recovery-$Source-maintenance.json"
+if(Test-Path -LiteralPath $maintenance){Write-Output "Recovery paused for $Source maintenance";exit 0}
+if(Test-Path -LiteralPath $pidfile){
+ $workerId=[int](Get-Content -LiteralPath $pidfile -Raw)
+ $worker=Get-CimInstance Win32_Process -Filter "ProcessId=$workerId" -ErrorAction SilentlyContinue
+ if($worker -and $worker.Name -eq 'python.exe' -and $worker.CommandLine -like '*camera_recovery.py*' -and $worker.CommandLine.Contains($profile)){Write-Output "Recovery already active for $Source : $workerId";exit 0}
+}
+$script=Join-Path $root 'src\housebot\perception\camera_recovery.py'
+$worker=Start-Process -FilePath "$root\.venv\Scripts\python.exe" -ArgumentList @('-u',$script,'--profile',$profile) -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $state "camera-recovery-$Source.stdout.log") -RedirectStandardError (Join-Path $state "camera-recovery-$Source.stderr.log") -PassThru
+Start-Sleep -Seconds 4
+if($worker.HasExited){throw 'Recovery start failed; inspect source-specific stderr'}
+Write-Output "Recovery startup requested for $Source; inspect status JSON."
+

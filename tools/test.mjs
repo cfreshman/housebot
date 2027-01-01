@@ -1,0 +1,12 @@
+import {spawnSync} from 'node:child_process'
+import {python} from './runtime.mjs'
+
+function run(command,args){
+ const result=spawnSync(command,args,{stdio:'inherit',windowsHide:true})
+ if(result.error)throw result.error
+ if(result.status!==0)process.exit(result.status||1)
+}
+run(process.execPath,['--test','tests/enrollment.test.mjs','tests/contracts.test.mjs',
+  'tests/workspace.test.mjs','tests/brand.test.mjs','tests/legacy-authority.mjs','tools/legacy/test.mjs',
+  'packages/devices/browser/test-capture-pause.mjs'])
+run(python,['-B','-m','unittest','discover','-s','tests'])

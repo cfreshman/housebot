@@ -1,0 +1,8 @@
+/* Typography from the owner app. Keep all controls on the same upright variable face. */
+:root{font-family:var(--mono);font-size:16px;line-height:1.42;font-synthesis:none}
+body{font:inherit;font-style:normal}
+h1,.personTitle{font-style:normal;font-size:23px;line-height:1.2;letter-spacing:-.06em;font-weight:680}
+h2,h3{font-style:normal;font-size:15px;letter-spacing:-.035em;font-weight:620}
+button{letter-spacing:-.035em}
+.row,.metric,.person{font-size:14px}
+.muted,small,.small,.row .copy small,nav button{font-size:12px}

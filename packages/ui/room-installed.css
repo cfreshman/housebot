@@ -1,0 +1,45 @@
+/* The existing room-and-camera shadow root supplies all real media and touch handling. */
+:host {background:var(--workspace)!important;color:var(--text);font-family:var(--mono)}
+:host .room-layout {background:none;gap:8px;padding:0}
+:host .room-layout :is(.room-section,.camera-section) {border:0;padding:0;margin:0;background:none;min-width:0}
+:host .room-layout .section-head {display:none}
+:host .room-section .map.splat-room {overflow:hidden;border:0;border-radius:var(--card-radius);background:var(--surface);flex:1 1 auto}
+:host .room-live-overlay [data-room-wireframe] {opacity:.38}
+:host .room-layout :is(.camera-row-shell,.camstrip,.camera-grid) {gap:8px;border:0;background:none;padding:0}
+:host .camera-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-content:start}
+:host .camera-section .camera {padding:0;overflow:hidden;border:0;background:var(--surface);color:var(--text);border-radius:var(--card-radius);box-shadow:none}
+:host .camera .camera-media {border:0;border-radius:var(--card-radius) var(--card-radius) 0 0}
+:host .camera .caption {display:flex;align-items:center;justify-content:space-between;gap:4px;padding:7px 10px;background:var(--surface);border:0}
+:host .camera .caption>span {display:flex;align-items:center;gap:7px;min-width:0}
+:host .camera .caption strong {min-width:0;font:650 13px var(--mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+:host .camera .caption small {font:500 10px var(--mono);color:var(--secondary)}
+:host .camera[data-state=live] .caption small {color:var(--state)}
+:host .camera[data-state=offline] .caption small {color:var(--alert)}
+:host .camera .caption>.icon,:host .detail-head button {color:var(--info)}
+:host .camera .caption>.icon {width:16px;height:16px}
+:host .camera .media-empty {color:var(--muted);font-size:12px}
+:host .camera-play-pill {background:var(--accent);color:var(--action-ink);font-weight:700;border:0;border-radius:var(--control-radius)}
+:host #detail {background:var(--surface);color:var(--text);border:0}
+:host .detail-status {display:none}
+:host .camstrip .camera {min-width:132px}
+@media(max-width:620px){:host .camera-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+ :host .camera-grid .camera:only-child,:host .camera-grid .camera:first-child:nth-last-child(odd){grid-column:1/-1}
+ :host .camera .caption>span {display:grid;gap:1px}
+ :host .camera .caption {padding:5px 8px}
+ :host .camera .caption small {font-size:10px}
+}
+
+/* The playback prompt is a sibling of the strip. Clip the shared shell,
+   preserving the full pill hit target and the scrollable inner row. */
+:host .room-layout .camera-row-shell,
+:host .camera-row-shell > .camera-play-overlay,
+:host .room-section .map.splat-room,
+:host .camera-section .camera {
+ border-radius:var(--card-radius);overflow:hidden;isolation:isolate
+}
+:host .camera-row-shell > .camera-play-overlay {background:var(--surface)}
+:host .camera-row-shell > .camera-play-overlay:not([hidden]) {padding:0 12px;box-sizing:border-box}
+:host .camera-row-shell .camera-play-pill {max-width:100%;min-height:44px}
+:host .camera-media {overflow:hidden}
+:host .camera-media :is(video,canvas,img,.media-empty){border-radius:inherit}
+:host .camera:focus-visible {outline-offset:-3px}

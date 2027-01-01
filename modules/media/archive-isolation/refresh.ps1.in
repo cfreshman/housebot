@@ -1,0 +1,29 @@
+param([switch]$Rollback)
+$ErrorActionPreference='Stop'
+Set-Location -LiteralPath $PSScriptRoot
+$h='__HB_root_home_slash_7ed55b71a2f211__'
+$i="$h/research/ipad-sensor-stage"
+$proof="$h/state/housebot-sensor-publisher.json"
+$entry="$i/sensor-publisher-entry.mjs"
+$old=Get-Content -LiteralPath $proof -Raw |ConvertFrom-Json
+$process=Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($old.pid)"
+if(!$process -or $process.Name -ne 'node.exe' -or $process.CommandLine.Replace('\','/') -notlike "*$entry*--approved-housebot-sensor-publisher*"){throw 'Publisher identity changed'}
+$action=if($Rollback){'restore'}else{'apply'}
+& "$h/.venv/Scripts/python.exe" deploy.py $action
+if($LASTEXITCODE){throw 'Publisher preimage or candidate failed'}
+$check=Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($old.pid)"
+if($check.CreationDate -ne $process.CreationDate){throw 'Publisher changed during activation'}
+Stop-Process -Id $old.pid -ErrorAction Stop
+Wait-Process -Id $old.pid -Timeout 8 -ErrorAction SilentlyContinue
+$log=Join-Path $PSScriptRoot ('publisher-'+(Get-Date -Format yyyyMMdd-HHmmss))
+$next=Start-Process -FilePath $process.ExecutablePath -ArgumentList @($entry,'--approved-housebot-sensor-publisher') -WorkingDirectory $i -WindowStyle Hidden -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err" -PassThru
+for($j=0;$j -lt 50;$j++){
+ Start-Sleep -Milliseconds 500
+ if($next.HasExited){throw 'Publisher exited'}
+ try{$r=Get-Content $proof -Raw|ConvertFrom-Json}catch{continue}
+ if($r.pid -eq $next.Id -and $r.phase -eq 'connected'){[pscustomobject]@{old=$old.pid;new=$r.pid;phase=$r.phase;at=$r.at};return}
+}
+throw 'Publisher did not confirm connection'
+
+
+
