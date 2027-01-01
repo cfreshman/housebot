@@ -48,7 +48,7 @@ document.addEventListener('station-weather-summary',e=>paintWeather(e.detail));
  let locationPermission=null,locationRequest=0,locationPending=false,locationAttempted=false,homeCoords=null,renderHome=null;
  try{locationAttempted=sessionStorage.getItem(locationKey)==='1'}catch{}
  const setLocationStatus=text=>{if(locationStatus){locationStatus.textContent=text;locationStatus.hidden=!text}};
- const setCoords=coords=>{homeCoords=coords;renderHome?.(coords)};
+ const setCoords=coords=>{homeCoords=coords;renderHome?.(coords);if(locationButton)locationButton.hidden=!!coords};
  const markAttempt=()=>{locationAttempted=true;try{sessionStorage.setItem(locationKey,'1')}catch{}};
  function permissionChanged(){if(locationPermission?.state!=='granted'){setCoords(null);if(locationPermission?.state==='denied')setLocationStatus('Location permission denied');else setLocationStatus('')}else if(!locationPending)void requestHome(false)}
  async function requestHome(explicit=false){
@@ -58,7 +58,7 @@ document.addEventListener('station-weather-summary',e=>paintWeather(e.detail));
    if(locationPermission!==permission){locationPermission?.removeEventListener?.('change',permissionChanged);locationPermission=permission;permission?.addEventListener?.('change',permissionChanged)}
    if(permission?.state==='denied'){setCoords(null);setLocationStatus('Location permission denied');finish();return}
    if(!explicit&&(permission?.state==='prompt'&&locationAttempted||!permission||permission.state==='granted'&&homeCoords)){finish();return}
-   markAttempt();setLocationStatus('');navigator.geolocation.getCurrentPosition(p=>{if(!finish()||permission?.state==='denied'||permission?.state==='prompt')return;const {latitude,longitude}=p.coords||{};if(Number.isFinite(latitude)&&Number.isFinite(longitude)&&Math.abs(latitude)<=90&&Math.abs(longitude)<=180){setCoords({latitude,longitude});setLocationStatus('')}else{setCoords(null);setLocationStatus('Browser location unavailable')}},e=>{if(!finish())return;setCoords(null);setLocationStatus(e?.code===1?'Location permission denied':'Browser location unavailable')},{enableHighAccuracy:false,maximumAge:300000,timeout:8000});
+   markAttempt();setLocationStatus('');navigator.geolocation.getCurrentPosition(p=>{if(!finish()||permission?.state==='denied'||permission?.state==='prompt')return;const {latitude,longitude}=p.coords||{};if(Number.isFinite(latitude)&&Number.isFinite(longitude)&&Math.abs(latitude)<=90&&Math.abs(longitude)<=180){setCoords({latitude,longitude});setLocationStatus('Browser location active')}else{setCoords(null);setLocationStatus('Browser location unavailable')}},e=>{if(!finish())return;setCoords(null);setLocationStatus(e?.code===1?'Location permission denied':'Browser location unavailable')},{enableHighAccuracy:false,maximumAge:300000,timeout:8000});
   }catch{if(finish()){setCoords(null);setLocationStatus('Browser location unavailable')}}
  }
  locationButton?.addEventListener('click',e=>{if(e.isTrusted)void requestHome(true)});

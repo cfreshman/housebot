@@ -208,7 +208,7 @@ if(sensorSettingsMode){
  if(before.marker!=='2027.01.01.283'||next!=='2027.01.01.284')throw Error('Verify exact prior Home pace color release');
  const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
  const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
- const station=join(root,'modules/station/experimental');const v=stationSummaryVisual(read(join(root,'tools/ui-releases/284/index.html')),read(join(station,'generic/station-generic-summary.mjs')),read(join(root,'tools/ui-releases/284/station-generic.css')),read(join(station,'station.css')));
+ const station=join(root,'modules/station/experimental');const v=stationSummaryVisual(read(join(root,'tools/ui-releases/284/index.html')),read(join(root,'tools/ui-releases/284/station-generic-summary.mjs')),read(join(root,'tools/ui-releases/284/station-generic.css')),read(join(station,'station.css')));
  apply("public/housebot/app.mjs",colorApp,"83770a5a266768909272b776adbf0b4e4d5b66df67c4d015826086e85835ad9f","f358a68614c63988192ebf79974ad17851db1dc8186258a022a5bb8b6f836c9c");
  apply("public/housebot/root-app.mjs",colorApp,"dbc5bb23a4118d685756d291717ef13c09a875e151fce8a5f26c846c29597b35","a01f1cd5f0f3d079ab27217b469c6603d91406be36f4e8668f435b8b591f8214");
  apply("public/housebot/index.html",colorHTML,"cd0ce8787b1b0dade3d4f9c5cbcd69765b09bf008d0ab4b413b02a5b5926bb58","58ca64d5a7a9b3247c6820d49defaac51c887c3ef29b7afdd6a65cacaedbeed3");

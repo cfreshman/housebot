@@ -409,10 +409,12 @@ export function packCameraFrames(aspects,width,height,gap=0){
   }
   if(!visit(tree,(width-w)/2,0,w,h))return
   const area=frames.reduce((sum,f)=>sum+f.width*f.height,0)
-  // Maximize displayed image area; equal-area preference breaks ties.
+  // Lexicographic max-min fairness: make the smallest native-aspect tile
+  // as large as possible; maximize used area next, then geometric balance.
+  const minimum=Math.min(...frames.map(f=>f.width*f.height))
   const balance=frames.reduce((sum,f)=>sum+Math.log(f.width*f.height),0)/count
-  if(!best||area>best.area+1e-6||Math.abs(area-best.area)<=1e-6&&balance>best.balance)
-   best={area,balance,height:h,frames}
+  if(!best||minimum>best.minimum+1e-6||Math.abs(minimum-best.minimum)<=1e-6&&(area>best.area+1e-6||Math.abs(area-best.area)<=1e-6&&balance>best.balance))
+   best={area,minimum,balance,height:h,frames}
  }
  // Exhaustively enumerate stable-order slicing trees for small camera sets.
  // For larger sets the same BRIC solver evaluates the standard shelf families,
