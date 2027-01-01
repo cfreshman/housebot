@@ -48,7 +48,7 @@ def backfill_native_vio(root):
                 if (not manifest.exists() and receipt.get('status')=='visual-fallback') or (manifest.exists() and receipt.get('inputSha256')==sha(manifest) and not (receipt.get('status')=='provider-unavailable' and os.environ.get('HOUSEBOT_OPENVINS_REPLAY_BINARY') and Path(os.environ['HOUSEBOT_OPENVINS_REPLAY_BINARY']).is_file())):continue
             native_vio(folder)
         except (OSError,ValueError):continue
-def analyze(folder,model,transform,ref):
+def analyze(folder,model,transform,ref,reference_hash=None):
     from scan_index import run_session
     from localize_scan import run
     from beacons import measure
@@ -61,13 +61,13 @@ def analyze(folder,model,transform,ref):
     selection=read(out/'selection.json')
     assert selection['summary']['complete'] and selection['summary']['sourceBytes']==meta['bytes']
     assert all(sha(out/r['path'])==r['imageSha'] for r in selection['keyframes'])
-    audio=measure(folder,folder/meta['video'],ref)
+    audio=measure(folder,folder/meta['video'],ref,reference_hash)
     put(out/'sound-check.json',audio)
     phone=check_phone_chirps(folder)
     imu=align(folder)
     put(out/'inertial-index.json',imu)
-    current=sha(transform) if transform.is_file() else None
-    if model.is_dir() and current and (model/'database.db').is_file():
+    current=sha(transform) if transform is not None and transform.is_file() else None
+    if model is not None and model.is_dir() and current and (model/'database.db').is_file():
         track=out/'camera-track.json'
         if not track.exists() or read(track).get('transformSha')!=current:run(model,out,transform)
         data=read(track)
@@ -80,7 +80,7 @@ def analyze(folder,model,transform,ref):
     assert stamp==sha(folder/'session.json')
     put(out/'ready.json',dict(sessionHash=stamp,summary=selection['summary'],poses=counts,acoustic=audio['status'],phoneChirps=phone.get('uniqueMatches',0),inertial=dict(status=imu.get('status'),views=len(imu['views']),validation=imu['validation']),mapModified=False,utc=datetime.now(timezone.utc).isoformat()))
     return counts
-def start(root,model,transform,ref,watch):
+def start(root,model,transform,ref,watch,reference_hash=None):
  root=root.resolve();root.mkdir(exist_ok=True)
  state=root/'index-worker.json'
  with exclusive_resource(root/'index-worker.lock') as valid:
@@ -94,7 +94,7 @@ def start(root,model,transform,ref,watch):
             if seen.get(folder,0)>time.monotonic():continue
             status('indexing',session=folder.name)
             try:
-                stats=analyze(folder,model,transform,ref)
+                stats=analyze(folder,model,transform,ref,reference_hash)
                 print(folder.name,stats,flush=True);status('listening',lastSession=folder.name,poses=stats)
             except Exception as e:
                 status('incomplete',session=folder.name,reason=type(e).__name__)
@@ -106,8 +106,10 @@ def start(root,model,transform,ref,watch):
 if __name__=='__main__':
  import argparse
  args=argparse.ArgumentParser()
- for k in ('root','model','transform','reference'):args.add_argument('--'+k,type=Path,required=True)
+ args.add_argument('--root',type=Path,required=True)
+ for k in ('model','transform','reference'):args.add_argument('--'+k,type=Path)
+ args.add_argument('--reference-sha256')
  args.add_argument('--watch',action='store_true')
  a=args.parse_args()
- start(a.root,a.model,a.transform,a.reference,a.watch)
+ start(a.root,a.model,a.transform,a.reference,a.watch,a.reference_sha256)
 

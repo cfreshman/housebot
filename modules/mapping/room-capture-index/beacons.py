@@ -5,8 +5,8 @@ import numpy as np
 from scipy.signal import fftconvolve,resample_poly
 import av
 RATE=12000
-def readref(reference):
- assert hashlib.sha256(reference.read_bytes()).hexdigest()=='20f533f137a93227b947fd940754d0ce76f8007d284f60c4bbcae4f125011a2f'
+def readref(reference,expected_sha256):
+ if reference is None or not expected_sha256 or hashlib.sha256(reference.read_bytes()).hexdigest()!=expected_sha256:raise ValueError('reference identity unavailable or changed')
  with wave.open(str(reference),'rb') as w:
     assert w.getnchannels()==2 and w.getframerate()==48000
     data=np.frombuffer(w.readframes(w.getnframes()),'<i2').reshape(-1,2).mean(1)/32768.
@@ -20,7 +20,7 @@ def search(x,a,ref):
  k=int(t.argmax());scores=np.delete(t,np.arange(max(0,k-int(RATE*.03)),min(len(t),k+int(RATE*.03))))
  other=float(scores.max()) if len(scores) else 0.
  return dict(videoSeconds=float(a+k/RATE),correlation=float(t[k]),alternate=other,candidate=bool(t[k]>.12 and t[k]>other*1.35))
-def measure(folder,video,reference):
+def measure(folder,video,reference,reference_hash=None):
  log=folder/'speaker-check.jsonl'
  if not log.is_file():return {'status':'no-speaker-check'}
  rows=[json.loads(l) for l in log.read_text().splitlines() if l]
@@ -33,7 +33,8 @@ def measure(folder,video,reference):
  mono,c=min(clocks,key=lambda z:z[1]['t3']-z[1]['t0'])
  t0=(c['boxIn']+c['boxOut'])/2+onset[1]-(c['t0']+c['t3'])/2
  spans=[(v,(v['expectedArrivalUtcMs']-t0)*.001) for v in slots]
- ref=readref(reference)
+ try:ref=readref(reference,reference_hash)
+ except (OSError,ValueError,AssertionError,wave.Error):return {'status':'no-qualified-acoustic-reference'}
  with av.open(str(video),options={'protocol_whitelist':'file'}) as feed:
     if not feed.streams.audio:return {'status':'no-phone-mic'}
     stream=feed.streams.audio[0]
@@ -54,7 +55,7 @@ def measure(folder,video,reference):
              synchronizedExposure=False,acousticDistanceMeasured=False)
 if __name__=='__main__':
  import sys
- ref=readref(Path(sys.argv[1]))
+ ref=readref(Path(sys.argv[1]),sys.argv[2])
  x=np.random.default_rng(7).normal(0,.004,4*RATE).astype('f')
  assert not search(x,0,ref)['candidate']
  x[RATE:RATE+len(ref)]+=ref*.6
