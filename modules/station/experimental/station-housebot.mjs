@@ -1120,20 +1120,23 @@ export function houseMicOutputLabel(d){
  const same=points.every(p=>p.cleanRms===p.rms);
  return 'AEC OUTPUT'+(last.aecMode==='shadow'?' (SHADOW)':same?' (MATCHES RAW)':'');
 }
+// Display the last real utterance for fifteen minutes from its absolute time.
+export function houseHeardCaption(heard,path,now=Date.now()){
+ if(!path||!heard||typeof heard.text!=='string')return null;
+ const at=heard.partial===true?heard.at:heard.endAt;
+ if(!Number.isFinite(at)||at>now+1000||now-at>=15*60*1000)return null;
+ return {text:'HEARD: '+(heard.text||'No words recognized'),title:heard.text}
+}
 function renderHouseMic(d){
  const line=q('hb-mic-path'),missing=q('hb-mic-unavailable');if(!line||!missing)return
  const path=houseMicPath(d);line.setAttribute('d',path)
  let clean=q('hb-mic-clean');if(!clean){clean=document.createElementNS('http://www.w3.org/2000/svg','path');clean.id='hb-mic-clean';clean.setAttribute('fill','none');line.parentElement.append(clean)}
  clean.setAttribute('d',houseMicPath(d,'cleanRms'));
- let row=q('hb-mic-caption-row');if(!row){row=document.createElement('div');row.id='hb-mic-caption-row';q('hb-mic-strip').append(row)}
- let label=q('hb-mic-clean-caption');if(!label){label=document.createElement('span');label.id='hb-mic-clean-caption';row.append(label)}
- let rawLabel=q('hb-mic-raw-caption');if(!rawLabel){rawLabel=document.createElement('span');rawLabel.id='hb-mic-raw-caption';row.prepend(rawLabel)}rawLabel.textContent='RAW';
- label.textContent=houseMicOutputLabel(d);
  const heard=houseMicFallback?.housebotWake?.heard||d?.housebotWake?.heard;
  let heardPath=q('hb-mic-jarvis-heard');if(!heardPath){heardPath=document.createElementNS('http://www.w3.org/2000/svg','path');heardPath.id='hb-mic-jarvis-heard';heardPath.setAttribute('fill','none');line.parentElement.append(heardPath)}
  heardPath.setAttribute('d',heard?houseMicPath({...d,phase:'ready',metricFresh:true,points:heard.points}):'')
  let heardLabel=q('hb-jarvis-heard-caption');if(!heardLabel){heardLabel=document.createElement('div');heardLabel.id='hb-jarvis-heard-caption';q('hb-mic-strip').append(heardLabel)}
- heardLabel.hidden=!heard||!path;heardLabel.textContent=heard?'HEARD: '+(heard.text||'No words recognized'):'';heardLabel.title=heard?.text||'';
+ const caption=houseHeardCaption(heard,path);heardLabel.hidden=caption===null;heardLabel.textContent=caption?.text||'';heardLabel.title=caption?.title||'';
  const wake=houseMicWakePaths(d),parent=line.parentElement;
  // Draw only the actual returned, contiguous clip interval in the same 45-second time coordinates as the waveform. Metadata-only sense_audio calls have no clip.
  let region=q('hb-mic-sense-range');if(!region){region=document.createElementNS('http://www.w3.org/2000/svg','rect');region.id='hb-mic-sense-range';region.setAttribute('y','1.5');region.setAttribute('height','67');region.setAttribute('aria-hidden','true');parent.prepend(region)}

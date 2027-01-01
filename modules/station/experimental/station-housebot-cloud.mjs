@@ -29,33 +29,46 @@ export function reduceStationCallRows(previous,rows,run){
  return new Map([...next].sort((a,b)=>(a[1].orderAt??a[1].at)-(b[1].orderAt??b[1].at)));
 }
 export function createCloudDisplay({house,room,art=null,request=fetch,storage=localStorage}){
- const consoleEl=el('section','hb-cloud-console');consoleEl.hidden=true;consoleEl.setAttribute('aria-label','Housebot public activity');const lines=el('div','hb-cloud-lines');lines.setAttribute('role','log');const footer=el('div','hb-cloud-footer');consoleEl.append(lines,footer);room.append(consoleEl)
- let selected=true,timer=null,controller=null,lastStatus=null,follow=true;
- let events=new Map();const groups=new Map(),maxRows=160,maxAge=1800000;let streamRun=null;
-
+ const consoleEl=el('section','hb-cloud-console');consoleEl.hidden=true;consoleEl.setAttribute('aria-label','Housebot public activity');const lines=el('div','hb-cloud-lines');lines.setAttribute('role','log');consoleEl.append(lines);room.append(consoleEl)
+ let selected=true,timer=null,controller=null;
+ let events=new Map();const slots=new Map(),seen=new Set(),maxAge=900000;let cursor=0,geometry=null;
  const activeHost=()=>document.documentElement.dataset.crtSuspended==='true'?null:!house.hidden?room:art&&!document.querySelector('.body-grid')?.hidden?art:null;
  const onscreen=()=>selected&&!!activeHost()&&!document.hidden;
- function restoreScroll(){if(onscreen()&&follow)lines.scrollTop=lines.scrollHeight}
- function refreshVisibility(){const host=activeHost();if(host&&consoleEl.parentNode!==host)host.append(consoleEl);consoleEl.hidden=!selected||!host||events.size===0;if(onscreen())requestAnimationFrame(restoreScroll)}
- function expire(now){for(const [id,row] of events){if(now-row.at>=maxAge||events.size>maxRows)events.delete(id)}}
- function renderGroups(){
-   const next=[];for(const [id,row] of events){const prev=next.at(-1);if(prev&&prev.kind===row.kind&&prev.run===row.run&&row.kind==='output'){prev.text+=row.text;continue}next.push({id,kind:row.kind,run:row.run,text:row.text})}
-   const present=new Set(next.map(x=>x.id));for(const [id,node] of groups)if(!present.has(id)){node.remove();groups.delete(id)}
-   let cursor=lines.firstChild;for(const x of next){let node=groups.get(x.id);if(!node){node=el('div','hb-cloud-line');node.dataset.kind=x.kind;groups.set(x.id,node)}if(node.textContent!==x.text)node.textContent=x.text;if(node!==cursor)lines.insertBefore(node,cursor);cursor=node.nextSibling}
+ function erase(id){slots.get(id)?.node.remove();slots.delete(id)}
+ function expire(now){for(const [id,row] of events)if(now-row.at>=maxAge){events.delete(id);seen.delete(id);erase(id)}}
+ function refreshVisibility(){const host=activeHost();if(host&&consoleEl.parentNode!==host)host.append(consoleEl);consoleEl.hidden=!selected||!host||events.size===0;}
+ function layout(){
+  if(consoleEl.hidden||!onscreen())return;
+  const probe=el('div','hb-cloud-line','M');probe.style.visibility='hidden';lines.append(probe);
+  const lineHeight=parseFloat(getComputedStyle(probe).lineHeight);probe.remove();
+  const capacity=Math.floor(lines.clientHeight/lineHeight);if(!(capacity>0))return;
+  const width=lines.clientWidth,changed=!geometry||geometry.capacity!==capacity||geometry.width!==width||geometry.lineHeight!==lineHeight;
+  const old=changed?[...slots].sort((a,b)=>a[1].start-b[1].start).map(([id])=>id):[];
+  if(changed){for(const id of slots.keys())erase(id);cursor=0;geometry={capacity,width,lineHeight}}
+  const span=node=>Math.max(1,Math.min(capacity,Math.ceil((node.getBoundingClientRect().height-.01)/lineHeight)));
+  function place(id,at=null){const row=events.get(id);if(!row)return;let slot=slots.get(id);const node=slot?.node??el('div','hb-cloud-line');node.dataset.kind=row.kind;node.textContent=row.text;
+   node.style.top='0px';node.style.maxHeight='none';if(!slot)lines.append(node);const count=span(node);
+   let start=at??cursor;if(start+count>capacity)start=0;
+   const end=start+count;
+   for(const [other,x] of slots)if(other!==id&&x.start<end&&x.start+x.count>start)erase(other);
+   node.style.top=(start*lineHeight)+'px';node.style.maxHeight=(count*lineHeight)+'px';slots.set(id,{node,start,count,text:row.text});
+   if(at===null){cursor=end%capacity; // Erase the next old text row as the terminal cursor advances, without scrolling.
+    if(cursor!==0)for(const [other,x] of slots)if(other!==id&&x.start<=cursor&&x.start+x.count>cursor)erase(other);
+   }
+  }
+  if(changed)for(const id of old)if(events.has(id))place(id);
+  for(const [id,row] of events){const slot=slots.get(id);if(slot){if(slot.text!==row.text)place(id,slot.start);continue}if(seen.has(id))continue;seen.add(id);place(id)}
  }
  function render(d){
-   if(d?.schema!=='station-public-activity-v2'||!['gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna','glimmer','neutrino-2','housebot-profile'].includes(d.source)){lastStatus=null;events.clear();renderGroups();refreshVisibility();return}
-   lastStatus=d;
-   const rows=d.available===true&&Array.isArray(d.events)?d.events.filter(x=>['tool','status','output'].includes(x?.kind)&&typeof x.id==='string'&&Number.isFinite(x.at)&&typeof x.text==='string'&&x.text.trim()):[];
-   if(onscreen()&&!consoleEl.hidden)follow=lines.scrollHeight-lines.clientHeight-lines.scrollTop<24;
-   const nextRun=d.source+':'+(d.run||'current');if(nextRun!==streamRun){events.clear();streamRun=nextRun;follow=true}
-   // Retain only current verified public events, matching the original scrolling log.
-   events=reduceStationCallRows(events,rows,streamRun);
-   expire(Date.now());renderGroups();footer.textContent=(d.label||'Housebot')+(d.available?(d.active?' \u00b7 active':' \u00b7 idle'):' \u00b7 unavailable');refreshVisibility();if(onscreen())requestAnimationFrame(restoreScroll);
+   const now=Date.now();
+   if(d?.schema!=='station-public-activity-v2'||!['gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna','glimmer','neutrino-2','housebot-profile'].includes(d.source)){expire(now);refreshVisibility();layout();return}
+   const rows=d.available===true&&Array.isArray(d.events)?d.events.filter(x=>['tool','status','output'].includes(x?.kind)&&typeof x.id==='string'&&Number.isFinite(x.at)&&now-x.at<maxAge&&x.at<=now+5000&&typeof x.text==='string'&&x.text.trim()&&!(x.id==='status'&&!d.run)):[];
+   if(rows.length)events=reduceStationCallRows(events,rows,d.source+':'+(d.run||'current'));
+   expire(now);refreshVisibility();layout();
  }
- // Poll only while the existing activity view is visible; never compete with hidden views.
- async function poll(){if(controller)return;const c=new AbortController();controller=c;try{const r=await request('/api/housebot/cloud-activity',{cache:'no-store',signal:AbortSignal.any([c.signal,AbortSignal.timeout(2500)])});if(!r.ok)throw Error();render(await r.json())}catch{lastStatus=null;footer.textContent="Public activity temporarily unavailable";}finally{controller=null;timer=setTimeout(()=>{timer=null;if(onscreen())void poll()},2500)}}
- function sync(){room.dataset.cloudActivity='true';if(art)art.dataset.cloudActivity='true';follow=true;refreshVisibility();if(onscreen()&&!controller&&!timer)void poll()}
+ async function poll(){if(controller)return;const c=new AbortController();controller=c;try{const r=await request('/api/housebot/cloud-activity',{cache:'no-store',signal:AbortSignal.any([c.signal,AbortSignal.timeout(2500)])});if(!r.ok)throw Error();render(await r.json())}catch{expire(Date.now());refreshVisibility();layout()}finally{controller=null;timer=setTimeout(()=>{timer=null;if(onscreen())void poll()},2500)}}
+ function sync(){room.dataset.cloudActivity='true';if(art)art.dataset.cloudActivity='true';expire(Date.now());refreshVisibility();layout();if(onscreen()&&!controller&&!timer)void poll()}
+ const resize=new ResizeObserver(()=>layout());resize.observe(lines);
  document.addEventListener('station-housebot-view',sync);document.addEventListener('station-display-power',sync);document.addEventListener('visibilitychange',sync);sync();return{consoleEl,sync,render}
 }
 if(house&&room)createCloudDisplay({house,room,art})

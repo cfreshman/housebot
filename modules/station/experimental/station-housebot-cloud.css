@@ -26,7 +26,8 @@ body[data-embed="1"] #controls .hb-cloud-toggle[aria-pressed=true]{background:#2
 body.station-generic #station-housebot-view>.hb-main{position:relative;--hb-room-card-padding:18px}
 body.station-generic #station-housebot-view>.hb-main>.hb-head{position:absolute;top:var(--hb-room-card-padding);right:var(--hb-room-card-padding);z-index:8}
 body.station-generic #hb-room-scene>.hb-cloud-console{inset:0}
-.hb-cloud-line[data-kind=tool]{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.hb-cloud-lines{position:relative;display:block;overflow:hidden;overflow-anchor:none}
+.hb-cloud-line{position:absolute;inset-inline:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden}
 
 /* Original Station Main console host is the central art-frame, not the mini room. */
 #art-frame{isolation:isolate}

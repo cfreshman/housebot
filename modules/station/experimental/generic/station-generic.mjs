@@ -68,6 +68,7 @@ document.addEventListener('station-weather-summary',e=>paintWeather(e.detail));
   starting=true;const ticket=++generation;let renderer=null,scene=null,textures=[];
   try{
    const THREE=await import('three');
+   const [{LineSegments2},{LineSegmentsGeometry},{LineMaterial}]=await Promise.all([import('three/addons/lines/LineSegments2.js'),import('three/addons/lines/LineSegmentsGeometry.js'),import('three/addons/lines/LineMaterial.js')]);
    const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const GLOBE_RADIUS = 1.8;
 const GLOBE_CAMERA_FOV_DEGREES = 38;
@@ -363,14 +364,74 @@ function latLonToVector3(lat, lon, radius) {
 }
    // Local browser location only after the browser has already granted permission.
    // Never send or persist coordinates; no Webcast stations or network calls.
-   let home=null;
-   function clearHome(){if(!home)return;globe.remove(home);home.material.map.dispose();home.material.dispose();home=null;delete mount.dataset.homeMarker}
-   function renderGlobe(){if(home){globe.updateWorldMatrix(true,false);const normal=home.position.clone().transformDirection(globe.matrixWorld),point=home.getWorldPosition(new THREE.Vector3());home.visible=normal.dot(camera.position.clone().sub(point))>0;if(home.visible){camera.updateMatrixWorld();const depth=-point.clone().applyMatrix4(camera.matrixWorldInverse).z,pixels=home.scale.y*renderer.getSize(new THREE.Vector2()).y*camera.projectionMatrix.elements[5]/(2*depth);home.userData.drawOutline(2*256*(GLOBE_COASTLINE_REFERENCE_WIDTH*renderer.getSize(new THREE.Vector2()).y/GLOBE_COASTLINE_REFERENCE_VIEWPORT)/(.30*Math.max(1,pixels)))}}renderer.render(scene,camera)}
-   function setHome(coords){const {latitude,longitude}=coords||{};if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return;clearHome();const canvas=document.createElement('canvas');canvas.width=canvas.height=256;const ctx=canvas.getContext('2d'),edge=new Path2D('M512 172L852 368.299L852 655.701L512 852L172 655.701L172 368.299Z');const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;let width=-1;const drawOutline=value=>{const w=Math.round(value);if(w===width)return;width=w;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,256,256);ctx.translate(128,128);ctx.scale(.30,.30);ctx.translate(-512,-512);ctx.lineJoin='round';ctx.lineWidth=w;ctx.strokeStyle='#000';ctx.stroke(edge);ctx.fillStyle='#098DEB';ctx.fill(new Path2D('M512,172L172,368.299L512,564.598L852,368.299Z'));ctx.fillStyle='#F5D000';ctx.fill(new Path2D('M172,368.299L512,564.598L512,852L172,655.701Z'));ctx.fillStyle='#FF343D';ctx.fill(new Path2D('M512,564.598L852,368.299L852,655.701L512,852Z'));map.needsUpdate=true};home=new THREE.Sprite(new THREE.SpriteMaterial({map,transparent:true,alphaTest:.02,depthTest:false,depthWrite:false,toneMapped:false}));home.userData.drawOutline=drawOutline;home.position.copy(latLonToVector3(latitude,longitude,GLOBE_RADIUS+.003));home.scale.set(.33,.33,1);home.renderOrder=23;globe.add(home);mount.dataset.homeMarker='true';renderGlobe()}
+   let home=null,homeSpin=0;
+   const homeSpinAxis=new THREE.Vector3(1,1,1).normalize(),homeSpinRotation=new THREE.Quaternion();
+   const homeSide=.186,homeHalf=homeSide/2;
+   const homeSurface=GLOBE_RADIUS+.003;
+   function clearHome(){
+     if(!home)return;
+     globe.remove(home);
+     const materials=new Set();
+     home.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])if(m)materials.add(m)});
+     for(const material of materials)material.dispose();
+     home=null;delete mount.dataset.homeMarker
+   }
+   // Standard view-dependent silhouette: an edge belongs to the outer contour
+   // exactly when its two adjacent cube faces differ in front/back facing.
+   // This leaves the three brand face boundaries unoutlined, as in the logo.
+   function updateHomeOutline(){
+     globe.updateWorldMatrix(true,true);
+     const view=home.worldToLocal(camera.getWorldPosition(new THREE.Vector3()));
+     const axes=['x','y','z'],facing=(axis,sign)=>sign*view[axes[axis]]>homeHalf;
+     const mask=axes.map((_,i)=>[-1,1].map(sign=>Number(facing(i,sign))).join('')).join('');
+     const outline=home.userData.outline;
+     if(mask!==home.userData.silhouetteMask){
+       const positions=[];
+       for(let direction=0;direction<3;direction++){
+         const a=(direction+1)%3,b=(direction+2)%3;
+         for(const sa of [-1,1])for(const sb of [-1,1]){
+           if(facing(a,sa)===facing(b,sb))continue;
+           const start=[0,0,0],end=[0,0,0];
+           start[a]=end[a]=sa*homeHalf;start[b]=end[b]=sb*homeHalf;
+           start[direction]=-homeHalf;end[direction]=homeHalf;
+           positions.push(...start,...end)
+         }
+       }
+       const geometry=new LineSegmentsGeometry();geometry.setPositions(positions);
+       outline.geometry.dispose();outline.geometry=geometry;home.userData.silhouetteMask=mask
+     }
+     const size=renderer.getSize(new THREE.Vector2());
+     outline.material.linewidth=GLOBE_COASTLINE_REFERENCE_WIDTH*size.y/GLOBE_COASTLINE_REFERENCE_VIEWPORT;
+     outline.material.resolution.copy(size)
+   }
+   function renderGlobe(){if(home){home.quaternion.copy(home.userData.baseOrientation).multiply(homeSpinRotation.setFromAxisAngle(homeSpinAxis,homeSpin));updateHomeOutline()}renderer.render(scene,camera)}
+   function setHome(coords){
+     const {latitude,longitude}=coords||{};
+     if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return;
+     clearHome();
+     // ENU tangent basis intrinsic to the location, not camera-facing. Cube
+     // positive body diagonal is radial; the negative corner meets the globe.
+     const normal=latLonToVector3(latitude,longitude,1).normalize(),theta=(longitude+180)*Math.PI/180;
+     const east=new THREE.Vector3(Math.sin(theta),0,Math.cos(theta)).normalize();
+     const north=new THREE.Vector3().crossVectors(normal,east).normalize();
+     const radial=1/Math.sqrt(3),vertical=1/Math.sqrt(6);
+     const red=east.clone().multiplyScalar(Math.SQRT1_2).addScaledVector(north,-vertical).addScaledVector(normal,radial);
+     const blue=north.clone().multiplyScalar(Math.sqrt(2/3)).addScaledVector(normal,radial);
+     const yellow=east.clone().multiplyScalar(-Math.SQRT1_2).addScaledVector(north,-vertical).addScaledVector(normal,radial);
+     home=new THREE.Group();home.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(red,blue,yellow));home.userData.baseOrientation=home.quaternion.clone();
+     home.position.copy(normal.multiplyScalar(homeSurface+Math.sqrt(3)*homeHalf));
+     const face=color=>new THREE.MeshBasicMaterial({color,toneMapped:false,depthTest:true,depthWrite:true});
+     const r=face(0xFF343D),b=face(0x098DEB),y=face(0xF5D000);
+     const cube=new THREE.Mesh(new THREE.BoxGeometry(homeSide,homeSide,homeSide),[r,r,b,b,y,y]);
+     cube.renderOrder=2;home.add(cube);
+     const outline=new LineSegments2(new LineSegmentsGeometry(),new LineMaterial({color:0x000000,linewidth:GLOBE_COASTLINE_REFERENCE_WIDTH,worldUnits:false,depthTest:true,depthWrite:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+     outline.renderOrder=3;home.add(outline);home.userData.outline=outline;
+     globe.add(home);mount.dataset.homeMarker='true';renderGlobe()
+   }
    renderHome=coords=>{if(coords)setHome(coords);else{clearHome();renderGlobe()}};renderHome(homeCoords);
    let timer=0,last=performance.now(),lastRender=0;const reduced=matchMedia('(prefers-reduced-motion: reduce)');
    const resize=()=>{const side=Math.max(1,Math.floor(Math.min(mount.clientWidth,mount.clientHeight)));renderer.setSize(side,side,false);renderer.domElement.style.width=side+'px';renderer.domElement.style.height=side+'px';renderGlobe()};const observer=new ResizeObserver(resize);observer.observe(mount);resize();
-   const frame=now=>{if(stationSuspended()||document.hidden){stop();return}if(!reduced.matches){yaw+=Math.min(now-last,300)*2*Math.PI/120000;globe.rotation.y=yaw;if(now-lastRender>=40){renderGlobe();lastRender=now}}last=now;timer=requestAnimationFrame(frame)};timer=requestAnimationFrame(frame);
+   const frame=now=>{if(stationSuspended()||document.hidden){stop();return}if(!reduced.matches){const elapsed=Math.min(now-last,300);yaw+=elapsed*2*Math.PI/120000;if(home)homeSpin=(homeSpin-elapsed*2*Math.PI/30000)%(2*Math.PI);globe.rotation.y=yaw;if(now-lastRender>=40){renderGlobe();lastRender=now}}last=now;timer=requestAnimationFrame(frame)};timer=requestAnimationFrame(frame);
    dispose=()=>{renderHome=null;clearHome();cancelAnimationFrame(timer);observer.disconnect();scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});textures.forEach(t=>t.dispose());renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();delete mount.dataset.globeReady};
   }catch{textures.forEach(t=>t.dispose());scene?.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});renderer?.dispose();mount.dataset.globeReady='unavailable'}finally{starting=false;if(ticket!==generation&&!stationSuspended()&&!document.hidden)void start()}
  }
