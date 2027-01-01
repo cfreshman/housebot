@@ -29,6 +29,8 @@ python -B tools/migrate.py stage ../home-only-proof --home-only
 
 In the new proof folder run `node tests/clean-install.mjs`. The proof export intentionally excludes both harness directories, the full QA suite and sample host dependencies. Use the full candidate for previews and development.
 
+The Station camera pack regression uses generated native-aspect video only. Run `node tests/station-camera-packing.mjs` for the BRIC slicing and gravity contracts; run `node tests/station-camera-pack-ui.mjs` with the optional QA browser environment for decoded layout, missing-feed compaction, outer gutter and no intertile gap.
+
 For UI checks install Playwright Core and Chromium in a separate QA environment or use existing tools. Set `PLAYWRIGHT_MODULE` to the Playwright Core module entry file and `CHROMIUM_PATH` to the executable. If Playwright Core resolves normally and knows its Chromium build, omit these. Set `SCREENSHOTS` to a separate review directory. Run `node tests/ui.mjs`, `node tests/media.mjs` and `node tests/review.mjs`. The first two assert behavior. The last captures fresh states for visual review. The optional native test `python -B tests/clock_replay.py` needs PyAV, NumPy and FFmpeg on the host. It uses generated input.
 
 ## Earlier standalone and migration checks

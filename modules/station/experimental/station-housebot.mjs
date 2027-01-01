@@ -374,6 +374,126 @@ function scene(target,d,compact){
 }
 function hintY(){return 176}
 const cameraCards=new Map()
+// Blocked recursive image composition (BRIC): horizontal/vertical slicing trees
+// preserve every native aspect and the fixed gutter, with a common bounding box.
+// Reference: Xiao et al., Mixed-Initiative Photo Collage Authoring (HPL-2008-199),
+// section 4. Existing media cards are never moved or recreated.
+export function packCameraFrames(aspects,width,height,gap=0){
+ if(!aspects.length||!(width>0&&height>0))return {height:0,frames:[]}
+ const count=aspects.length
+ gap=Math.max(0,Math.min(gap,width/(count+1),height/(count+1)))
+ // A slicing subtree has the affine bound height = slope * width + offset.
+ const leaves=aspects.map((a,index)=>({index,slope:1/(Number.isFinite(a)&&a>0?a:1),offset:0}))
+ function join(a,b,axis){
+  if(axis==='row'){
+   const slope=1/(1/a.slope+1/b.slope)
+   return {a,b,axis,slope,offset:slope*(a.offset/a.slope+b.offset/b.slope-gap)}
+  }
+  return {a,b,axis,slope:a.slope+b.slope,offset:a.offset+b.offset+gap}
+ }
+ let best=null
+ function consider(tree){
+  const w=Math.min(width,(height-tree.offset)/tree.slope),h=tree.slope*w+tree.offset
+  if(!(w>0&&h>0))return
+  const frames=Array(count)
+  function visit(node,x,y,w,h){
+   if(!(w>0&&h>0))return false
+   if(node.index!==undefined){frames[node.index]={x,y,width:w,height:h};return true}
+   const a=node.a,b=node.b
+   if(node.axis==='row'){
+    const aw=(h-a.offset)/a.slope,bw=(h-b.offset)/b.slope
+    return visit(a,x,y,aw,h)&&visit(b,x+aw+gap,y,bw,h)
+   }
+   const ah=a.slope*w+a.offset,bh=b.slope*w+b.offset
+   return visit(a,x,y,w,ah)&&visit(b,x,y+ah+gap,w,bh)
+  }
+  if(!visit(tree,(width-w)/2,0,w,h))return
+  const area=frames.reduce((sum,f)=>sum+f.width*f.height,0)
+  // Maximize displayed image area; equal-area preference breaks ties.
+  const balance=frames.reduce((sum,f)=>sum+Math.log(f.width*f.height),0)/count
+  if(!best||area>best.area+1e-6||Math.abs(area-best.area)<=1e-6&&balance>best.balance)
+   best={area,balance,height:h,frames}
+ }
+ // Exhaustively enumerate stable-order slicing trees for small camera sets.
+ // For larger sets the same BRIC solver evaluates the standard shelf families,
+ // avoiding Catalan growth while still admitting every feed.
+ if(count<=6){
+  const memo=new Map()
+  function trees(lo,hi){
+   if(hi-lo===1)return [leaves[lo]]
+   const key=lo+':'+hi;if(memo.has(key))return memo.get(key)
+   const out=[]
+   for(let k=lo+1;k<hi;k++)for(const a of trees(lo,k))for(const b of trees(k,hi)){
+    out.push(join(a,b,'row'),join(a,b,'column'))
+   }
+   memo.set(key,out);return out
+  }
+  for(const tree of trees(0,count))consider(tree)
+ }else{
+  for(const axis of ['row','column'])for(let size=1;size<=count;size++)for(const remainderFirst of [false,true]){
+   const groups=[];let start=0
+   if(remainderFirst&&count%size){groups.push(leaves.slice(0,count%size));start=count%size}
+   for(let i=start;i<count;i+=size)groups.push(leaves.slice(i,i+size))
+   const subtrees=groups.map(g=>g.reduce((a,b)=>join(a,b,axis)))
+   consider(subtrees.reduce((a,b)=>join(a,b,axis==='row'?'column':'row')))
+  }
+ }
+ return best?{height:best.height,frames:best.frames}:{height:0,frames:[]}
+}
+// Vertical gravity: keep every chosen width/height and horizontal position; an
+// unavailable blank slot does not prevent a visible tile from moving upward.
+export function compactCameraFrames(frames,visible,gap=0){
+ const ordered=frames.map((frame,index)=>({frame,index})).filter(x=>visible[x.index]).sort((a,b)=>a.frame.y-b.frame.y||a.frame.x-b.frame.x||a.index-b.index)
+ const result=frames.map(f=>({...f})),placed=[]
+ for(const {frame,index} of ordered){
+  const blockers=placed.filter(p=>Math.min(p.x+p.width,frame.x+frame.width)-Math.max(p.x,frame.x)>1e-7)
+  const y=Math.max(0,...blockers.map(p=>p.y+p.height+gap))
+  const next={...frame,y:Math.min(frame.y,y)};result[index]=next;placed.push(next)
+ }
+ return {height:Math.max(0,...placed.map(f=>f.y+f.height)),frames:result}
+}
+function cameraFramePresentable(card){
+ const v=card.video,i=card.img,f=card.freeze
+ return !v.hidden&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0||
+        !i.hidden&&i.complete&&i.naturalWidth>0&&i.naturalHeight>0||
+        !f.hidden&&f.width>0&&f.height>0||card.sourceStatus==='live'
+}
+let cameraPackFrame=0,cameraPackObserver=null,cameraPackKey=''
+function cameraFrameAspect(card){
+ const v=card.video,i=card.img
+ const decoded=!v.hidden&&v.videoWidth>0&&v.videoHeight>0?v.videoWidth/v.videoHeight:!i.hidden&&i.naturalWidth>0&&i.naturalHeight>0?i.naturalWidth/i.naturalHeight:card.feedAspect
+ if(Number.isFinite(decoded)&&decoded>0)card.lastAspect=decoded
+ return card.lastAspect||1 // neutral placeholder only until actual dimensions are observed
+}
+function layoutCameraArea(){
+ cameraPackFrame=0
+ const holder=q('hb-cameras'),side=holder?.closest('.hb-side')
+ if(!holder||!side||full.hidden)return
+ const width=holder.getBoundingClientRect().width,viewport=Math.min(document.documentElement.clientHeight,window.visualViewport?.height||Infinity)
+ const limit=Math.min(full.getBoundingClientRect().height,Math.max(0,viewport-Math.max(0,full.getBoundingClientRect().top)))
+ const outer=getComputedStyle(holder.parentElement),gutter=parseFloat(outer.paddingTop)+parseFloat(outer.paddingBottom)
+ const height=(matchMedia('(max-width:900px)').matches?limit:Math.min(limit,side.getBoundingClientRect().height))-gutter
+ if(!(width>0&&height>0))return
+ const cards=[...cameraCards.values()].filter(c=>c.card.isConnected)
+ const aspects=cards.map(cameraFrameAspect),visible=cards.map(cameraFramePresentable)
+ const key=JSON.stringify([width,height,cards.map(c=>c.id),aspects,visible])
+ if(key===cameraPackKey)return
+ cameraPackKey=key
+ const packed=compactCameraFrames(packCameraFrames(aspects,width,height,0).frames,visible,0)
+ holder.style.height=packed.height+'px'
+ for(const [i,card] of cards.entries()){
+  const f=packed.frames[i];if(!f)continue
+  card.card.dataset.packVisible=String(visible[i])
+  Object.assign(card.card.style,{left:f.x+'px',top:f.y+'px',width:f.width+'px',height:f.height+'px'})
+ }
+}
+function scheduleCameraLayout(){
+ if(!cameraPackObserver){
+  const holder=q('hb-cameras'),side=holder?.closest('.hb-side')
+  if(holder&&side&&typeof ResizeObserver==='function'){cameraPackObserver=new ResizeObserver(()=>scheduleCameraLayout());cameraPackObserver.observe(full);cameraPackObserver.observe(side);window.addEventListener('resize',scheduleCameraLayout,{passive:true});window.visualViewport?.addEventListener('resize',scheduleCameraLayout,{passive:true})}
+ }
+ if(!cameraPackFrame)cameraPackFrame=requestAnimationFrame(layoutCameraArea)
+}
 const feedIsFresh=at=>Number.isFinite(Date.parse(at))&&Date.now()-Date.parse(at)<2500&&Date.now()-Date.parse(at)>-5000
 function newCameraCard(id){
  const card=node('article',null,'hb-camera-card'),head=node('div',null,'hb-camera-head'),name=node('strong',id),status=node('span','','hb-muted'),meta=node('small'),registration=node('p','','hb-registration'),angle=node('p','','hb-camera-angle'),motion=node('p','','hb-muted')
@@ -384,6 +504,7 @@ function newCameraCard(id){
  const segments=node('canvas');segments.className='hb-segmentation-overlay';segments.hidden=true;segments.setAttribute('aria-label',id+' current matched object masks')
  const overlay=node('canvas');overlay.className='hb-native-overlay';overlay.hidden=true;overlay.setAttribute('aria-hidden','true')
  const freeze=node('canvas');freeze.className='hb-lens-frozen-frame';freeze.hidden=true;freeze.style.cssText='display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#080c0d;pointer-events:none;z-index:2';freeze.setAttribute('aria-label',id+' last displayed native frame held during lens switching');const lensOutline=lensOutlineElement();preview.append(img,video,segments,overlay,freeze,lensOutline);card.append(preview)
+ video.addEventListener('loadedmetadata',scheduleCameraLayout);video.addEventListener('resize',scheduleCameraLayout);img.addEventListener('load',scheduleCameraLayout)
  const senseBox=node('div',null,'hb-sense-query-box');senseBox.hidden=true;senseBox.setAttribute('aria-hidden','true');preview.append(senseBox)
  return {id,card,name,senseBox,status,meta,registration,sceneRegistration,angle,motion,lens,fps,inactive,latency,preview,img,video,segments,overlay,freeze,lensOutline,reader:null,videoFreshAt:0,videoFrameCallback:null,nextVideoRetry:0,badge,version:null,observedAt:null,url:null,request:null,nextRetry:0,frameDetections:null}
 }
@@ -874,21 +995,17 @@ export function updateExternalRegistration(card,c){
 
 function renderCameraCards(d){
  const holder=q('hb-cameras'),active=new Set()
- const supplementalCameraIds=new Set((d.externalCameras||[]).map(c=>c.id))
- const primaryCameraIds=new Set((d.cameras||[]).filter(c=>!supplementalCameraIds.has(c.id)).map(c=>c.id))
- holder.dataset.cameraLayout=primaryCameraIds.size>0&&supplementalCameraIds.size>=1?'primary-stack':'normal'
- holder.style.setProperty('--hb-primary-camera-count',String(Math.max(1,primaryCameraIds.size)))
- holder.style.setProperty('--hb-secondary-camera-rows',String(Math.max(1,Math.ceil(supplementalCameraIds.size/2))))
+ holder.setAttribute('role','group');holder.setAttribute('aria-label','Camera feeds')
  const mic=q('hb-mic-strip'),sense=d.latestSenseQuery;if(mic){mic.removeAttribute('data-sense-query');mic.removeAttribute('data-sense-query-stale');if(sense?.audioRange)mic.setAttribute('aria-label',sense.label+' audio observation from '+new Date(sense.audioRange.startAt).toLocaleTimeString()+' to '+new Date(sense.audioRange.endAt).toLocaleTimeString());else mic.removeAttribute('aria-label')}
  for(const c of new Map([...d.cameras,...(d.externalCameras||[])].map(c=>[c.id,c])).values()){
   active.add(c.id);let card=cameraCards.get(c.id)
   if(!card){card=newCameraCard(c.id);cameraCards.set(c.id,card);holder.append(card.card)}
   if(!card.card.isConnected)holder.append(card.card)
-  card.card.classList.toggle('hb-primary-camera',primaryCameraIds.has(c.id))
+  card.card.setAttribute('aria-label',cameraDisplayName(c));if(c.feed?.width>0&&c.feed?.height>0)card.feedAspect=c.feed.width/c.feed.height
   card.sourceStatus=c.status;card.videoHealth=c.videoHealth||null;card.name.textContent=cameraDisplayName(c);card.directPoseHypotheses=d.directPoseHypotheses||[];
   if(['sampled-jpeg','encoded-h264','encoded-video'].includes(c.streamType)){
    if(!card.external){card.external=true;stopNative(card,true);stopPoseStream(card);card.video.hidden=true;card.segments.hidden=true;card.overlay.hidden=true;card.freeze.hidden=true;card.lensOutline.hidden=true;card.img.alt=c.displayName+' sampled live camera';}
-   const secure=c.pairedSecureVideo===true;if(card.secureDirect!==secure&&card.reader)stopNative(card,true);card.secureDirect=secure;card.encodedReady=secure||['encoded-h264','encoded-video'].includes(c.streamType);if(!card.encodedReady&&card.reader)stopNative(card);if(card.encodedReady&&card.videoFreshAt&&Date.now()-card.videoFreshAt>5000){stopNative(card,true);card.nextVideoRetry=Date.now()+1000}updateExternalRegistration(card,c);card.lens.textContent='Sampled';card.fps.textContent=c.sampleTargetHz?c.sampleTargetHz+' Hz':'—';card.fps.title='Sample target, not measured video FPS';card.latency.textContent='Rx —';card.latency.title='Capture clock not calibrated';card.angle.hidden=true;card.motion.hidden=true;card.meta.textContent=age(card.observedAt||c.observedAt);card.meta.title=c.feed?.width&&c.feed?.height?c.feed.width+'×'+c.feed.height+' original frame':'';if(c.feed?.width&&c.feed?.height)card.preview.style.aspectRatio=c.feed.width+' / '+c.feed.height;
+   const secure=c.pairedSecureVideo===true;if(card.secureDirect!==secure&&card.reader)stopNative(card,true);card.secureDirect=secure;card.encodedReady=secure||['encoded-h264','encoded-video'].includes(c.streamType);if(!card.encodedReady&&card.reader)stopNative(card);if(card.encodedReady&&card.videoFreshAt&&Date.now()-card.videoFreshAt>5000){stopNative(card,true);card.nextVideoRetry=Date.now()+1000}updateExternalRegistration(card,c);card.lens.textContent='Sampled';card.fps.textContent=c.sampleTargetHz?c.sampleTargetHz+' Hz':'—';card.fps.title='Sample target, not measured video FPS';card.latency.textContent='Rx —';card.latency.title='Capture clock not calibrated';card.angle.hidden=true;card.motion.hidden=true;card.meta.textContent=age(card.observedAt||c.observedAt);card.meta.title=c.feed?.width&&c.feed?.height?c.feed.width+'×'+c.feed.height+' original frame':'';
    if(card.encodedReady){card.feedMeta=c.feed;const pose=d.pose2d?.find(p=>p.source===c.id);if(pose&&!pose.stale&&pose.brokerFrameSha256){card.overlayMeta={observedAt:pose.observedAt,version:pose.observedAt+':'+pose.brokerFrameSha256,frameSketch:pose.frameSketch||null,frameWidth:pose.frameWidth,frameHeight:pose.frameHeight,width:pose.frameWidth,height:pose.frameHeight,detections:pose.poses.length,poseLandmarks:pose.poses.map(p=>p.map(l=>l?[l.x,l.y,Math.min(l.visibility??0,l.presence??0)]:null)),captureClock:pose.captureClock}}else card.overlayMeta=null;card.rtmpSource=false;card.udpDirect=false;ensureNative(card,c.feed);if(!card.video.hidden){feedBadge(card);continue}card.lens.textContent='Connecting';card.fps.textContent='— FPS';card.fps.title='Waiting for native presented frames'}
    if(!card.request&&c.status==='live'&&c.feed?.version&&card.version!==c.feed.version&&!document.hidden&&!full.hidden){const controller=new AbortController();card.request=controller;void(async()=>{try{const r=await fetch('/api/housebot/feed/'+encodeURIComponent(c.id),{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('sample unavailable');const blob=await r.blob(),at=r.headers.get('x-housebot-observed-at'),version=r.headers.get('x-housebot-frame-version');if(!feedIsFresh(at)||!version||card.request!==controller)return;const url=URL.createObjectURL(blob),prior=card.url;card.url=url;card.img.src=url;card.img.hidden=!card.video.hidden;card.observedAt=at;card.version=version;if(prior)URL.revokeObjectURL(prior)}catch{}finally{if(card.request===controller)card.request=null}})()}
    if(!feedIsFresh(card.observedAt)){card.img.hidden=true;card.meta.textContent='Awaiting current sampled frame'}continue;
@@ -907,7 +1024,6 @@ function renderCameraCards(d){
   card.sceneRegistration.style.color=card.registrationShown==='Registered'?'#b7d7ff':'#ffbd8a';
   const angle=cameraTilt(c);card.angle.textContent=angle?'Optical axis '+angle:'';card.angle.hidden=!angle
   card.motion.textContent=c.motion?.status?'Last motion: '+c.motion.status:'';card.motion.hidden=!c.motion?.status
-  if(c.feed&&c.feed.width>0&&c.feed.height>0)card.preview.style.aspectRatio=c.feed.width+' / '+c.feed.height
   if(card.videoFreshAt&&Date.now()-card.videoFreshAt>5000){stopNative(card,true);card.nextVideoRetry=Date.now()+1000}
   if(!rtmp)applyLensEpoch(card,c.feed?.lensEpoch||c.lensEpoch);card.feedMeta=c.feed;card.lensEligibility=rtmp?null:c.lensEligibility;updateLensOutline(card,rtmp?null:c.lensVisual)
   const row=d.pose2d?.find(p=>p.source===c.id)
@@ -916,6 +1032,7 @@ function renderCameraCards(d){
   if(card.video.hidden)paintFallbackOverlay(card);feedBadge(card);paintSenseQuery(card,d.latestSenseQuery)
  }
  for(const [id,card] of cameraCards)if(!active.has(id)){clearTimeout(card.calibrationExpiry);card.request?.abort();stopNative(card);stopPoseStream(card);if(card.url)URL.revokeObjectURL(card.url);card.card.remove();cameraCards.delete(id)}
+ scheduleCameraLayout()
 }
 export function occupancyLabel(o){
  const expected=Number.isSafeInteger(o?.expectedCount)&&o.expectedCount>=0?(o.expectedCountStatus==='confirmed'?'':'~')+o.expectedCount:'-'
