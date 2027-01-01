@@ -14,7 +14,7 @@ export function applyHarnessNav291(root,base,site,brand){
  put('public/app.mjs',cache(prior('public/app.mjs')));put('public/harness-app.mjs',one(cache(prior('public/harness-app.mjs')),old,next));
  for(const k of ['public/harness-new-shell.html','public/housebot/index.html','public/housebot/root.html']){const s=prior(k);if(!s.includes(old))throw Error('Review shell version');put(k,s.replaceAll(old,next))}
  put('public/host-layout-worker.js',one(prior('public/host-layout-worker.js'),'th-shell-new-host-290','th-shell-new-host-291'));
- const ui=k=>read(join(root,'packages/ui',k));let composition=ui('composition.mjs');
+ const ui=k=>read(join(root,'packages/ui',k));let composition=read(join(root,'tools/ui-releases/291/composition.mjs'));
  const before=prior('public/housebot-layout.mjs');
  if(before.includes("['readerTab','ratings','outputs','settings']")){
   const anchor=' const prefs=doc.getElementById(\'preferences\')\n';

@@ -40,7 +40,7 @@ const markStyle=[fontFace,theme.replaceAll('--line:', '--housebot-line:'),rule('
   'nav button[aria-current=page],#tabs button[aria-pressed=true]{color:var(--accent)}'
 ].join('\n')
 const shellCss=(await text(join(source,'installed.css')))+'\n'+(await text(join(source,'tabs.css')))
-const activeStyle=markStyle+String.fromCharCode(10)+shellCss+String.fromCharCode(10)+await text(join(source,'product-frame.css'))+'\n'+await text(join(source,'workspace.css'))+'\n'+await text(join(source,'working-surfaces.css'))+await text(join(source,'harness-nav-291.css'))
+const activeStyle=markStyle+String.fromCharCode(10)+shellCss+String.fromCharCode(10)+await text(join(source,'product-frame.css'))+'\n'+await text(join(source,'workspace.css'))+'\n'+await text(join(source,'working-surfaces.css'))+await text(join(source,'harness-light.css'))+await text(join(source,'harness-nav-291.css'))+await text(join(source,'harness-layout-295.css'))
 await save(join(web,'housebot-brand.css'),installed?activeStyle:markStyle)
 await save(join(web,'noto-sans-mono.ttf'),await readFile(join(source,'fonts','noto-sans-mono.ttf')))
 for(const app of ['housebot','harness']){
@@ -79,11 +79,18 @@ for(const app of ['housebot','harness']){
      .replace('Pair Housebot','Pair housebot')
  }else{
    body=body.replace(/(rel="apple-touch-icon"[^>]*href=")[^"]+"/,'$1/harness-icon-180.png"').replace(/(rel="icon"[^>]*href=")\/icon-192\.png(?:\?[^"]*)?"/,'$1/harness-icon-192.png"')
-   body=body.replace('<main id="shell">','<main id="shell"><header class="housebot-header">'+brand+'</header>')
-    .replace('<b>turtle-hares</b>','<b>housebot harness</b>')
+   body=body.replace('<html lang="en">','<html lang="en" class="hb-harness-page">').replace('<b>turtle-hares</b>','<b>housebot harness</b>')
+   if(installed){
+    const panes=/(<nav id="tabs"[\s\S]*?<\/nav>\s*<aside id="nowPlayingFooter"[\s\S]*?<\/aside>)/
+    if(!panes.test(body))throw Error('Harness footer composition unavailable')
+    body=body.replace(panes,'<div class="hb-bottom-bento">$1</div>')
+      .replace('name="color-scheme" content="dark"','name="color-scheme" content="light"').replace('name="apple-mobile-web-app-status-bar-style" content="black-translucent"','name="apple-mobile-web-app-status-bar-style" content="default"')
+      .replace(/<style>html:root,html body\{background-color:[^}]+\}<\/style>/,'<style>html:root,html body{background-color:#f3f4f6!important;color-scheme:light}</style>')
+      .replace(/(<meta name="theme-color" content=")[^"]+"/,'$1#f3f4f6"')
+   }
  }
  if(installed)body=body.replace('<main id="shell">','<main id="shell" class="'+(isHome?'hb-home':'hb-harness')+'">')
- if(!body.includes('housebot-mark'))throw Error('Host header changed. Inspect the HTML before packaging.')
+ if(isHome&&!body.includes('housebot-mark'))throw Error('Host header changed. Inspect the HTML before packaging.')
  await save(html,body)
 }
 console.log(JSON.stringify(files))

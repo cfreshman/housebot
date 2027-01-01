@@ -15,7 +15,6 @@ import {tableRefList,tableRefLabel,tableRefBody,tableRefCaption,tableImageSource
 import {appPermissions} from './app-permissions.mjs'
 import {macPictures} from './pictures.mjs'
 import {agentsPanel,agentSubtitle,desktopName} from './agents.mjs?v=2026.12.26.231'
-import {meterView} from './readings.mjs'
 import {voiceNotes} from './audio-notes.mjs'
 import {documents,documentReader} from './documents.mjs'
 import {geometry} from './bloom.mjs'
@@ -582,7 +581,7 @@ function idle(ms=3000){clearTimeout(loop);if(!document.hidden)loop=setTimeout(li
 async function disconnectHere(){
  stationMirror.stop()
  realtime.stop();nowPlaying.stop()
- if(trail.open)trail.close();readings.reset();agents.reset();notes.reset();recorded.reset();markVoice(null);clearSpoken();parallelMic?.cancel()
+ if(trail.open)trail.close();agents.reset();notes.reset();recorded.reset();markVoice(null);clearSpoken();parallelMic?.cancel()
  reports.reset()
  outputs.reset()
  pictures.reset()
@@ -745,12 +744,16 @@ function scrollEnd(){
 function sizeDock(){
  const b=$('conversation')
  const bottom=beforeChange(b).end
+ const footer=$('tabs').closest('.hb-bottom-bento'),bounds=$('thread').getBoundingClientRect(),foot=footer?.getBoundingClientRect()
+ $('shell').style.setProperty('--harness-footer-offset',Math.max(0,Math.ceil(foot?.height?bounds.bottom-foot.top:0))+'px')
+ const bar=$('composer').querySelector('.bar'),clip=bar?.getBoundingClientRect().height?Math.max(0,b.getBoundingClientRect().bottom-bar.getBoundingClientRect().bottom):0
+ $('shell').style.setProperty('--harness-chat-clip-bottom',Math.ceil(clip)+'px')
  const height=Math.ceil($('dock').getBoundingClientRect().height)
  if(!height)return
  $('shell').style.setProperty('--dock-height',height+'px')
  if(bottom)scrollEnd()
 }
-if('ResizeObserver' in window)new window.ResizeObserver(sizeDock).observe($('dock'))
+if('ResizeObserver' in window){const geometry=new window.ResizeObserver(sizeDock);geometry.observe($('dock'));const footer=$('tabs').closest('.hb-bottom-bento');if(footer)geometry.observe(footer)}
 window.addEventListener('resize',sizeDock)
 function wireConversation(node){
  node.onscroll=()=>{if(reading?.pane===node&&reading.end&&!nearBottom()&&Date.now()>scrollIntent&&!returnTo){scrollEnd();return}updateJump();if(node.scrollTop<160)extendHistory(node)}
@@ -834,8 +837,6 @@ function menu(m){
  cancelDetailTap()
  if(dictating)return
  selectedMessage=m
- $('rateReply').hidden=!readings.has(m)&&!readings.canRate(m)
- $('rateLabel').textContent=readings.has(m)?'View Jev scores':'Rate with Jev'
  $('excerpt').replaceChildren(linkedText([m.title,m.body,m.detail].filter(Boolean).join('\n\n')))
  $('excerpt').scrollTop=0
  showTiming(m)
@@ -846,12 +847,6 @@ function menu(m){
 }
 for(const [id,action] of Object.entries({
  copyMessage:async m=>{try{await navigator.clipboard.writeText([m.title,m.body,documents(m)?.map(f=>f.title).join('\n')||m.detail].filter(Boolean).join('\n\n'));toast('Copied')}catch{toast('Copy unavailable. Select the text instead.')}},replyMessage:m=>respond(m),
- rateReply:async m=>{
-   if(readings.has(m))return readings.open(m)
-   if(!readings.canRate(m))return
-   try{await readings.request(m.id);toast('Requested a rating from Jev')}
-   catch{toast('Could not reach the PC. Try again when connected.')}
- },
  pinMessage:m=>pin(pinned===m.id?null:m.id),laterMessage:remember,cardMessage:m=>void workspace.capture(m)
 })){
  $(id).onclick=()=>{const m=selectedMessage;$('messageActions').close();if(m)action(m)}
@@ -910,7 +905,6 @@ function gestures(node,m){
    tap.timer=setTimeout(()=>{
      if(pendingDetailTap!==tap)return
      pendingDetailTap=null
-     if(!dictating&&!document.querySelector('dialog[open]')&&$('m-'+m.id)&&readings.has(m))readings.open(m)
    },335)
  })
  bubble.addEventListener('keydown',e=>{
@@ -918,8 +912,7 @@ function gestures(node,m){
    if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey){e.preventDefault();menu(m);return}
    if(!['Enter',' '].includes(e.key))return
    e.preventDefault()
-   if(e.key==='Enter'&&readings.has(m)&&!dictating)readings.open(m)
-   else menu(m)
+   menu(m)
  })
 }
 function unmark(){
@@ -1213,8 +1206,7 @@ function restoreActivity(ref,data){
      timer:setTimeout(()=>clearActivity(key),Math.max(1,120000-(Date.now()-data.at)))})
    renderActivity()
 }
-const scoreNotes=voiceNotes(()=>linked?self:null,device=>earlier.get(device)||keys)
-function renderPreviewMessage(m,players=scoreNotes){
+function renderPreviewMessage(m,players){
  const article=el('article','readMessage')
  const meta=el('div','meta')
  const owner=m.author==='you'
@@ -1234,7 +1226,7 @@ function renderPreviewMessage(m,players=scoreNotes){
    const player=players.draw(m)
    const transcript=player.querySelector('.spokenText')
    if(transcript){
-     transcript.id=(players===scoreNotes?'scores-':'trail-')+'transcript-'+m.id
+     transcript.id='trail-transcript-'+m.id
      player.querySelector('.showTranscript')?.setAttribute('aria-controls',transcript.id)
    }
    bubble.append(player)
@@ -1243,12 +1235,8 @@ function renderPreviewMessage(m,players=scoreNotes){
 
  return article
 }
-const readings=meterView({identity:()=>linked?self:null,keys:()=>keys,api,items:()=>history,
- renderMessage:renderPreviewMessage,clearPreview:()=>scoreNotes.reset(),
- onResize:()=>{const b=$('conversation');restoreReading(b,beforeChange(b))},activity:(ref,data)=>{
-   for(const other of data?.others||[])restoreActivity(ref,other)
-   restoreActivity(ref,data)
- }})
+// Existing decision-routing preference is independent of retired message scoring.
+let decisionRoutingEnabled=true
 const reports=documentReader({identity:()=>linked?self:null,reader:device=>device&&device!==self.code?earlier.get(device):keys,notice:toast})
 const chainNotes=voiceNotes(()=>linked?self:null,device=>earlier.get(device)||keys)
 const trail=$('replyTrail'),trailBody=$('trailBody')
@@ -1449,7 +1437,6 @@ function draw(force=false){
    node.append(bubble)
    if(shared&&sharedReceiptLabels.has(m.id))node.append(el('small','delivery',sharedReceiptLabels.get(m.id)))
 
-   if(!shared&&!filter&&!m.queued)readings.updateInline(m,node)
    if(!shared&&own&&!m.queued){
      const last=deliveryTimes.get(m.id)?.at(-1),handoff=workerPhase(last?.phase)
      if(handoff&&m.agentKey===forkKey)receipts.set(m.id,receiptLabel(last,m.id)+' · '+receiptTime(last.at))
@@ -1493,7 +1480,7 @@ function draw(force=false){
    }else if(!shared&&m.ask)node.append(el('small','',seen.has(m.id)?'Replied':dismissedQuestions.has(m.id)?'Dismissed':'Closed'))
    b.append(node)
  }
- if(!shared){notes.trim();readings.messagesChanged()}
+ if(!shared)notes.trim()
  if(filter)computerApprovals.render(b)
  if(rowSizes)for(const row of b.querySelectorAll('article[id]'))rowSizes.observe(row)
  restoreReading(b,position)
@@ -1804,7 +1791,7 @@ function agentAddress(row){
 async function sendAgent(row,body,voice,profile,form){
  const current=keys
  if(!current||!linked||!body.trim())throw Error()
- if(navigator.onLine!==false&&agents.canManualRecipientCheck()&&eligibleManualCheck({row,body,enabled:readings.enabled(),voiceProfile:profile})){
+ if(navigator.onLine!==false&&agents.canManualRecipientCheck()&&eligibleManualCheck({row,body,enabled:decisionRoutingEnabled,voiceProfile:profile})){
   const alternate=await manualRecipient.check(current,row.key,body.trim(),false)
   if(!linked||keys!==current)throw Error('Pairing changed.')
   const other=alternate&&directModels().find(r=>r.key===alternate&&r.route===r.key&&directRecipient(r))
@@ -1814,7 +1801,7 @@ async function sendAgent(row,body,voice,profile,form){
  const msg={body:body.trim(),...agentAddress(row),
    agentLabel:['Luna Light','Sol Light','Luna Medium','Luna Max','Sol Medium','Horse','Scout','Fork','Fox','Crab'].includes(row.name)&&row.host==='PC'?row.name:[row.name,row.host==='PC'&&row.key.startsWith('worker/')&&row.role!=='Worker'?row.role:row.host].join(' · '),
    ...(voice?{voice}:{}),...(profile?{voiceProfile:{clip:profile.clip,name:profile.name}}:{}),
-   ...(!/^(local|speech|runtime|pi)\//.test(row.key)&&readings.enabled()?{jev:true}:{})}
+   ...(!/^(local|speech|runtime|pi)\//.test(row.key)&&decisionRoutingEnabled?{jev:true}:{})}
  const envelope=await current.seal(msg)
  if(!linked||keys!==current)throw Error()
  const item={envelope,at:Date.now(),body:msg,preparing:true}
@@ -1838,7 +1825,7 @@ async function submitMessage(voice=false,onQueued){
  }
  let queued=false
  const owner=keys,selectedRoute=who,input=$('text'),wasReadOnly=input.readOnly
- const check=navigator.onLine!==false&&agents.canManualRecipientCheck()&&eligibleManualCheck({row:model,body,enabled:readings.enabled(),reply:quote?.id,voiceProfile:noteVoice})
+ const check=navigator.onLine!==false&&agents.canManualRecipientCheck()&&eligibleManualCheck({row:model,body,enabled:decisionRoutingEnabled,reply:quote?.id,voiceProfile:noteVoice})
  if(check)input.readOnly=true
  busy=true;fit()
  try{
@@ -1857,7 +1844,7 @@ async function submitMessage(voice=false,onQueued){
    const prepared=tableRefBody(body,refs)
    if(refs.length&&prepared.length>8000){toast('Shorten the draft before sending the Table references.');return false}
    const msg={body:prepared||'Photo',...(refs.length?{tableRefs:refs,tableCaption:body}:{}),...(model?agentAddress(model):{to:selectedRoute}),reply:quote?.id||null,
-    ...((model?model.key==='coordinator'||model.key.startsWith('worker/'):desktopRoute())&&readings.enabled()?{jev:true}:{})}
+    ...((model?model.key==='coordinator'||model.key.startsWith('worker/'):desktopRoute())&&decisionRoutingEnabled?{jev:true}:{})}
   if(noteVoice)msg.voiceProfile=noteVoice
   if(body&&spokenRanges.length)msg.dictated=true
   const parts=msg.dictated?draftParts.slice():[]
@@ -1943,7 +1930,6 @@ async function earlierPage(){
    outputs.refresh()
    appendEarlierReplies()
    history.sort((a,b)=>a.seq-b.seq)
-   readings.messagesChanged()
    refreshPin()
    const panel=$('conversation')
    const restoredPosition=navigation?.restorePending()
@@ -1967,11 +1953,10 @@ async function sync(){
  try{
   const start=firstBatch
   firstBatch=null
-  const r=start?await start:await api('messages',{after:cursor,recent:initialLoad&&!cursor,wait:realtime.ready()?0:initialLoad?0:cursor||liveInput?16:0,liveAfter:liveSequence,ackLive,quick:!!liveInput,appApprovals:true,localPictures:true,meters:true},ctrl.signal)
+  const r=start?await start:await api('messages',{after:cursor,recent:initialLoad&&!cursor,wait:realtime.ready()?0:initialLoad?0:cursor||liveInput?16:0,liveAfter:liveSequence,ackLive,quick:!!liveInput,appApprovals:true,localPictures:true},ctrl.signal)
   if(r.initialError)throw r.initialError
   if(initialLoad&&r.olderBefore>0)olderBefore=r.olderBefore
   pictures.receive(r.pictures)
-  void readings.refresh(r.meterSeq)
   await computerApprovals.receive(r.approvals)
   ackLive=false
   for(const packet of r.streams||[]){
@@ -1983,9 +1968,9 @@ async function sync(){
       if(item.kind==='nowPlayingState'){nowPlaying.receive(item,packet.seq);continue}
       if(item.kind==='jarvisState'){if(packet.from==='pc')jarvisState(item);continue}
       if(item.kind==='voiceList'||item.kind==='voicePart'){recorded.receive(item);continue}
-      if(item.kind==='ratingResult'){toast(item.body);continue}
+      if(item.kind==='ratingResult')continue
       if(['agentList','agentPortrait','agentStopResult','publicToolResult','agentPublicActivity'].includes(item.kind)){await agents.receive(item,packet);continue}
-      if(item.kind==='meter'){await readings.apply(item);continue}
+      if(item.kind==='meter'){if(item.group==='activity'&&item.ref){for(const other of item.content?.others||[])restoreActivity(item.ref,other);restoreActivity(item.ref,item.content)}continue}
       if(item.kind==='recall'){recall.receive(item);continue}
       if(item.kind==='pcUsage'){usage.receive(item);continue}
       if(item.kind==='settingsHealth'){settingsHealth.receive(item);continue}
@@ -2038,7 +2023,7 @@ async function sync(){
   idle(r.more||socketWake?0:(liveInput||voiceReply)?140:realtime.ready()?30000:cursor?220:2000)
  }catch(e){
   if(e.status===401||e.status===409){
-    if(trail.open)trail.close();readings.reset();agents.reset();notes.reset();recorded.reset();markVoice(null);clearSpoken();parallelMic?.cancel();reports.reset();outputs.reset();pictures.reset();computerApprovals.reset();realtime.stop();earlyVoiceDrafts.clear();settledVoiceRequests.clear();linked=false;history=[];forkRequests.clear();pending=[];tableAttachments=[];paintTableAttachments();recentDirectRoutes.clear();cursor=lastRead=0;keys=null;earlier.clear()
+    if(trail.open)trail.close();agents.reset();notes.reset();recorded.reset();markVoice(null);clearSpoken();parallelMic?.cancel();reports.reset();outputs.reset();pictures.reset();computerApprovals.reset();realtime.stop();earlyVoiceDrafts.clear();settledVoiceRequests.clear();linked=false;history=[];forkRequests.clear();pending=[];tableAttachments=[];paintTableAttachments();recentDirectRoutes.clear();cursor=lastRead=0;keys=null;earlier.clear()
     for(const urls of photos.values())for(const url of urls)URL.revokeObjectURL(url)
     navigation?.reset();photos.clear();$('conversation').replaceChildren();$('text').value=''
     document.querySelectorAll('dialog[open]').forEach(d=>d.close())
@@ -2109,7 +2094,7 @@ $('disconnect').onclick=()=>$('confirm').showModal()
 $('forget').onclick=async()=>{try{await api('disconnect');await disconnectHere()}catch{$('confirm').close();$('pushState').textContent='Could not disconnect. Check your connection.'}}
 async function enter(){
  visibleCount=pageSize;olderBefore=0;clearTimeout(pageTimer)
- firstBatch=api('messages',{after:0,recent:true,wait:0,liveAfter:0,ackLive:false,appApprovals:true,localPictures:true,meters:true},AbortSignal.timeout(16000)).catch(initialError=>({initialError}))
+ firstBatch=api('messages',{after:0,recent:true,wait:0,liveAfter:0,ackLive:false,appApprovals:true,localPictures:true},AbortSignal.timeout(16000)).catch(initialError=>({initialError}))
  for(const [id,events] of (await get('messagePhases'))||[]){
    deliveryTimes.set(id,events)
    const last=events.at(-1)
@@ -2123,7 +2108,7 @@ async function enter(){
  }
  earlier=await pastChannels(keys,self.archive)
  for(const p of (await get('out'))||[]){try{pending.push({...p,body:await keys.open(p.envelope)})}catch{}}
- linked=true;realtime.start();$('route').hidden=false;await readings.boot();void agents.preload();nowPlaying.start()
+ linked=true;realtime.start();$('route').hidden=false;decisionRoutingEnabled=(await get('rateChat').catch(()=>null))!==false;void agents.preload();nowPlaying.start()
  if(window.location.hash==='#cards')navigation.visit('attention')
  void workspace.preload()
  void usage.preload()
@@ -3010,8 +2995,8 @@ setInterval(()=>checkVersion(),90000)
 // switching tabs are different operations. Parking a root never runs close().
 function installWorkspaceTabs(){
  const nav=$('tabs'),thread=$('thread')
- const ids=['all','attention','tasksTab','openAgents','ratings','outputs','settings']
- const roots={openAgents:$('agents'),ratings:$('scores'),outputs:$('outputGallery'),settings:$('preferences')}
+ const ids=['all','attention','tasksTab','openAgents','outputs','settings']
+ const roots={openAgents:$('agents'),outputs:$('outputGallery'),settings:$('preferences')}
  const enter=Object.fromEntries(ids.map(id=>[id,$(id).onclick]))
  const mounted=new Set(['all']),positions=new Map(),positionKey='th-panel-scroll-v1'
  let current='all',activeFeed='all',pendingPosition=null,tryingPosition=false,positionFrame=0,hydratedPositions=false
@@ -3027,14 +3012,13 @@ function installWorkspaceTabs(){
      return [...body.querySelectorAll('.workLane')].sort((a,b)=>Math.abs(a.getBoundingClientRect().left)-Math.abs(b.getBoundingClientRect().left))[0]||body
    }
    if(id==='openAgents')return document.querySelector('#agents.agentActivityMode .agentPublicLog')||$('agentList')
-   if(id==='ratings')return $('scoreBody')
    if(id==='outputs')return $('outputGrid')
    return roots[id]
  }
  function measure(){
    const page=roots[current]
    if(!page)return
-   const foot=nav.getBoundingClientRect(),bounds=thread.getBoundingClientRect()
+   const foot=(nav.closest('.hb-bottom-bento')||nav).getBoundingClientRect(),bounds=thread.getBoundingClientRect()
    if(foot.height&&bounds.width){
      page.style.setProperty('--page-bottom',Math.round(foot.top)+'px')
      page.style.setProperty('--page-width',Math.round(bounds.width)+'px')
@@ -3189,7 +3173,7 @@ function installWorkspaceTabs(){
    if(location.hash.startsWith('#task/'))visit('tasksTab')
  })
  const observer=new ResizeObserver(measure)
- observer.observe(nav);observer.observe(thread)
+ observer.observe(nav.closest('.hb-bottom-bento')||nav);observer.observe(thread)
  window.visualViewport?.addEventListener('resize',measure)
  window.addEventListener('resize',measure)
  paint()

@@ -793,7 +793,7 @@ dialog#preferences.bottomPanel .top,#preferences .top{padding:10px 14px 10px 17p
 
 /* The primary destinations share a single footer. Only secondary actions
    use the modal stack. The footer measurement includes the device safe area. */
-#thread[data-page]>:not(#tabs):not(#nowPlayingFooter){visibility:hidden;pointer-events:none}
+#thread[data-page]>:not(#tabs):not(#nowPlayingFooter):not(.hb-bottom-bento){visibility:hidden;pointer-events:none}
 #thread[data-page] #tabs{margin-top:auto}
 #thread:not([data-active-tab="all"]) :is(#searchLine,#recallModes,#recallList){display:none!important}
 #thread #tabs button[aria-pressed=true]{color:var(--ink)}
@@ -872,10 +872,11 @@ dialog#preferences.bottomPanel .top,#preferences .top{padding:10px 14px 10px 17p
 #workspace .workBar{background:white;border-top:1px solid #dfe1e5}
 #workspace .workBar button{min-height:42px}
 
-#workspace:has(.tableHeading) .workTop{position:absolute;right:8px;top:0;padding:0;z-index:3;background:none;border:0;height:56px}
-#workspace:has(.tableHeading) .workMode{display:none}
-#workspace:has(.tableHeading) #workRefresh{width:44px;height:44px}
-#workspace .tableHeading{padding-right:55px;min-height:57px;border-top:none}
+html:not(.hb-harness-page) #workspace:has(.tableHeading) .workTop{position:absolute;right:8px;top:0;padding:0;z-index:3;background:none;border:0;height:56px}
+html:not(.hb-harness-page) #workspace:has(.tableHeading) .workMode{display:none}
+html:not(.hb-harness-page) #workspace:has(.tableHeading) #workRefresh{width:44px;height:44px}
+#workspace .tableHeading{min-height:57px;border-top:none}
+html:not(.hb-harness-page) #workspace .tableHeading{padding-right:55px}
 #workspace .tableHeading .tableHeadingName{font-size:1rem}
 #workspace .tableHeading .tableBack{font-size:.86rem}
 #workspace:has(.tableHeading){position:relative}

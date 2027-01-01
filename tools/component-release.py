@@ -80,7 +80,7 @@ def viewerSyntax(data,key):
         subprocess.run(['node','--input-type='+('module' if 'module' in options else 'commonjs'),'--check'],
                        input=body.encode(),check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 def syntax(data,key):
-    if key in workspace_release.SCOPE:
+    if key in workspace_release.SCOPE|workspace_release.SCORE_RETIRE_SCOPE:
         subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));return
     if key in GUEST_CATALOG or key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING or key in OWNER_HOME_MUSIC or key in OWNER_CAPTURE or key in OWNER_SENSOR_SETTINGS:
         subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
@@ -174,20 +174,21 @@ class WorkspaceOwners:
         return method('Inspect')
     def ready(self,name,expected):
         if self.inspect(name)!=expected:raise ValueError('Workspace owner readiness changed')
-def plan_workspace():
+def plan_workspace(chosen):
     if args.owner:raise ValueError('Workspace scope owns its exact receiver and publisher')
     folder=private/uuid.uuid4().hex
     owners=WorkspaceOwners(folder)
     bodies={};sources={}
-    for key in sorted(workspace_release.SCOPE):
+    for key in sorted(chosen):
         body,sha=render(key);workspace_syntax((key,body));bodies[key]=body;sources[key]={'source':layout[key]['file'],'sourceSha':sha}
-    receipts={name:owners.inspect(name) for name in ('receiver','publisher')}
+    receipts={name:owners.inspect(name) for name in workspace_release.owner_names(chosen)}
     if args.action=='plan':workspace_release.prepare(stage,folder,bodies,receipts,source_info=sources)
     print(json.dumps({'plan':folder.name if args.action=='plan' else None,'files':sorted(bodies),'owners':receipts,'writesToOriginal':False,'workspace':True},indent=2))
 def plan():
     global route_khronos
     chosen={select(s) for s in args.modules}
-    if chosen==workspace_release.SCOPE:return plan_workspace()
+    if chosen in (workspace_release.SCOPE,workspace_release.SCORE_RETIRE_SCOPE):return plan_workspace(chosen)
+    if chosen & workspace_release.SCORE_RETIRE_SCOPE:raise ValueError('Release only the exact desktop score component separately')
     catalog=chosen==GUEST_CATALOG
     if chosen & (GUEST_CATALOG-OWNER_PAIRING) and not catalog:raise ValueError('Release exact guest camera catalog scope together')
     if catalog and args.owner:raise ValueError('Guest catalog owns only the guest reader lifecycle')
@@ -269,7 +270,7 @@ def apply(rollback):
     folder=private/args.id
     spec=read(folder/'plan.json')
     if spec['id']!=args.id:raise ValueError('Plan mismatch')
-    if set(spec['files'])==workspace_release.SCOPE:
+    if set(spec['files']) in (workspace_release.SCOPE,workspace_release.SCORE_RETIRE_SCOPE):
         return workspace_release.execute(stage,folder,WorkspaceOwners(folder),rollback=rollback,syntax=workspace_syntax,source_check=lambda rec:check(local(ROOT,rec['source']),rec['sourceSha']))
     done='restored' if rollback else 'active'
     if (folder/(done+'.json')).exists():raise ValueError('Already '+done)

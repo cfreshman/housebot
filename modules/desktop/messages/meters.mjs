@@ -1,12 +1,10 @@
-import {inspectMessage,coverage} from '../control/handler-intelligence.mjs'
-
 const time=()=>Date.now()
-export function phoneMeters({db,keys,device,api,owner,judge=inspectMessage,review=coverage,previous=async()=>[],readPhotos,assessImage}){
- const pending=new Map(),streams=new Map(),rated=new Set()
+export function phoneMeters({keys,device,api,owner}){
+ const streams=new Map()
  let latest=0
  const clock=()=>latest=Math.max(latest+1,time())
  async function publish(kind,ref,content,forDevice=device(),stamp=clock()){
-   if(!owner(forDevice))return
+   if(kind==='reading'||!owner(forDevice))return
    const k=keys()
    const packet=await k.seal({kind:'meter',body:'Display',ref,group:kind,content,stamp})
    if(!owner(forDevice)||k!==keys())return
@@ -18,81 +16,11 @@ export function phoneMeters({db,keys,device,api,owner,judge=inspectMessage,revie
    }
    return receipt
  }
- async function measure(ref,text,known,route,forDevice){
-   if(!owner(forDevice)||pending.has(ref))return
-   const stamp=clock()
-   const task=(async()=>{
-     const reading=known||await judge(text,[])
-     const {reason,actor,ms}=route||{}
-     if(!reading?.ok)return
-     const data={ratings:reading.ratings,model:reading.model,ms:reading.ms,intent:reading.intent,route:{reason,actor,ms,match:reading.match,choice:reading.subject?.p,confidence:reading.subject?.confidence},aspects:reading.scores}
-     if(data.ratings)await publish('reading',ref,data,forDevice,stamp)
-   })().finally(()=>pending.delete(ref))
-   pending.set(ref,task);return task
- }
- async function preference(reader,forDevice){
-   const pref=await api('meter-preference',{},AbortSignal.timeout(6000))
-   if(!owner(forDevice)||reader!==keys())return {enabled:false}
-   if(!pref.packet)return null
-   const setting=await reader.open(JSON.parse(pref.packet))
-   if(setting.kind!=='ratingSetting'||setting.enabled!==true)return {enabled:false}
-   return {enabled:true}
- }
- async function ratePhotos(m,forDevice){
-   if(!m?.photo||m.author!=='you'||m.to==='local'||rated.has(m.id)||!owner(forDevice)||!readPhotos||!assessImage||pending.has(m.id))return
-   const reader=keys()
-   const task=(async()=>{
-     const pref=await preference(reader,forDevice)
-     if(!(pref?.enabled??m.jev))return
-     const images=await readPhotos(m,reader)
-     if(!owner(forDevice)||reader!==keys())return
-     if(images.length!==(m.photo.count||1))return
-     const r=await assessImage(m.body,images,AbortSignal.timeout(15000))
-     if(r?.ratings&&reader===keys()&&owner(forDevice)){
-       const receipt=await publish('reading',m.id,{model:r.model,ms:r.ms,ratings:r.ratings,photos:r.photos},forDevice)
-       if(receipt?.stored){rated.add(m.id);if(rated.size>800)rated.delete(rated.values().next().value)}
-       return receipt
-     }
-   })().finally(()=>pending.delete(m.id))
-   pending.set(m.id,task);return task
- }
- async function response(message,forDevice,manual=false){
-   if(!owner(forDevice)||message.kind||!['astra','sol','terra','codex','luna'].includes(message.author)||!message.body||
-      rated.has(message.id)||pending.has(message.id))return
-   const task=(async()=>{
-     const reader=keys()
-     const row=message.reply&&db.prepare('SELECT box FROM received WHERE device=? AND id=?').get(forDevice,message.reply)
-     const origin=row?await reader.open(JSON.parse(row.box)):null
-     if(origin?.to==='local'||origin?.to==='agent'&&/^(local|speech|runtime)\//.test(origin.agentKey))return
-     const pref=await preference(reader,forDevice)
-     if(pref&&!pref.enabled)return
-     if(!pref&&!origin?.jev&&!manual){
-       // Before the phone has synced the preference, require a positive signal
-       // on the latest eligible text from the current paired device.
-       const latest=(await previous()).slice().reverse().find(m=>m.author==='you'&&!m.photo&&!m.kind&&['cloud','auto'].includes(m.to))
-       if(latest?.jev!==true)return
-     }
-     if(!owner(forDevice)||reader!==keys())return
-     // An attachment belongs to this message, never to a quoted question.
-     const question=!manual&&origin?.author==='you'&&origin.jev&&!origin.kind&&!origin.photo?origin.body:undefined
-     let r
-     if(message.photo){
-       if(!readPhotos||!assessImage)return
-       const photos=await readPhotos(message,reader)
-       if(!owner(forDevice)||reader!==keys()||photos.length!==(message.photo.count||1))return
-       r=await assessImage(message.body,photos,AbortSignal.timeout(15000))
-     }else r=await review(question,message.body)
-     if(!r?.ok||!r.ratings||!owner(forDevice)||reader!==keys())return
-     const coverage=r.total?{values:r.values,covered:r.covered,total:r.total,missing:r.missing}:undefined
-     const receipt=await publish('reading',message.id,{model:r.model,ms:r.ms,author:message.author,photos:r.photos,ratings:r.ratings,highlights:r.highlights,coverage},forDevice)
-     if(receipt?.stored){
-       rated.add(message.id)
-       if(rated.size>800)rated.delete(rated.values().next().value)
-     }
-     return receipt
-   })().finally(()=>pending.delete(message.id))
-   pending.set(message.id,task);return task
- }
+ // Retired message score experiment. Keep compatibility with existing desktop
+ // callers and old queued requests, but never run a scoring model or write a score.
+ async function measure(){return undefined}
+ async function ratePhotos(){return undefined}
+ async function response(){return undefined}
  async function status(){
    const reader=keys(),result=await api('meter-state')
    const rows=await Promise.all(result.rows.map(async ({reading,...row})=>{
@@ -136,5 +64,5 @@ export function phoneMeters({db,keys,device,api,owner,judge=inspectMessage,revie
    }
    return publish('activity',ref,snapshot,forDevice,row.at)
  }
- return {measure,response,ratePhotos,activity,publish,status,reset(){streams.clear();pending.clear();rated.clear()}}
+ return {measure,response,ratePhotos,activity,publish,status,reset(){streams.clear()}}
 }

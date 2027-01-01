@@ -623,7 +623,7 @@ edit('public/app.mjs',s=>{
  s=one(s,"rosterChanged:()=>{paintRoute();","rosterChanged:()=>{queueMicrotask(()=>updateRoster(agents.members()));paintRoute();")
  s=one(s,'function installWorkspaceTabs(){' ,'function installWorkspaceTabs(){\n composeWorkspace(document)')
  s=one(s,"page.style.setProperty('--page-bottom',Math.round(foot.top)+'px')",
-   "page.style.setProperty('--page-top',Math.round(bounds.top)+'px');page.style.setProperty('--page-bottom',Math.round(foot.top)+'px')")
+   "page.style.setProperty('--page-top',Math.round(bounds.top+parseFloat(getComputedStyle(thread).paddingTop||0))+'px');page.style.setProperty('--page-bottom',Math.round(foot.top)+'px')")
  const i=s.indexOf(' function choose(id){',s.indexOf('function installWorkspaceTabs(){'))
  const j=s.indexOf(' for(const [id,sheet] of Object.entries(roots))',i)
  if(i<0||j<=i)throw Error('Review current workspace tab dispatch')

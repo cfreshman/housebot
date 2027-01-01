@@ -35,15 +35,10 @@ export function arrangePreferences(root){
 }
 export function composeWorkspace(doc=document){
  const frame=doc.getElementById('shell'),nav=doc.getElementById('tabs')
- if(!frame||!nav||frame.querySelector('.hb-utilities'))return
- const thread=doc.getElementById('thread'),top=frame.querySelector('.housebot-header')
- const utility=group(top,'nav','hb-utilities')
- utility.setAttribute('aria-label','Workspace tools')
- // Utility pages retain existing IDs, dispatch, sheets and keyboard shortcuts.
- for(const id of ['settings']){
-  const button=doc.getElementById(id)
-  if(button)utility.append(button)
- }
+ if(!frame||!nav||frame.dataset.hbWorkspaceComposed)return
+ frame.dataset.hbWorkspaceComposed='true'
+ const thread=doc.getElementById('thread')
+ // Settings remains in its original bottom-dock button.
  const prefs=doc.getElementById('preferences')
  if(prefs){
    const groups=[...prefs.children].filter(x=>x.matches('.prefGroup,.prefShortcuts'))
@@ -67,15 +62,9 @@ export function composeWorkspace(doc=document){
  const show=group(h,'button','hb-open-roster')
  show.type='button';show.textContent='Open';show.onclick=()=>doc.getElementById('openAgents').click()
  group(glance,'div','hb-members')
- for(const id of ['settings']){
-   const button=doc.getElementById(id)
-   if(!button)continue
-   const label='Settings'
-   group(button,'span','hb-wide-label').textContent=label
- }
- const toggle=()=>{utility.hidden=thread.hidden;if(thread.hidden)updateRoster([])}
- toggle()
- new MutationObserver(toggle).observe(thread,{attributes:true,attributeFilter:['hidden']})
+ const clearRoster=()=>{if(thread.hidden)updateRoster([])}
+ new MutationObserver(clearRoster).observe(thread,{attributes:true,attributeFilter:['hidden']})
+ clearRoster()
 }
 
 const handles=new Map()

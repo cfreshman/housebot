@@ -91,7 +91,7 @@
   assets.push("/housebot-owner-qr.mjs", "/shared-harness-workspace.mjs");
   assets.push("/panels.mjs", "/usage.mjs", "/outputs.mjs", "/board.mjs", "/board.css", "/board-data.mjs", "/table-data.mjs", "/table-wire.mjs", "/table-pane.mjs", "/table-pane.css", "/table-compose.css", "/table-refs.mjs", "/app-permissions.mjs", "/bloom.mjs", "/ripple.mjs", "/markdown-it.min.js", "/scanner.mjs", "/jsQR.js", "/pcm.js", "/pictures.mjs", "/render-codec.mjs");
   assets.push("/settings-health.mjs", "/hibernate.mjs", "/settings-health.css", "/public-tool-panel.mjs");
-  assets.push("/station-mirror-panel.mjs", "/station-mirror-client.mjs", "/station-mirror.css", "/manual-recipient.mjs", "/socket-client.mjs", "/fast-final.mjs", "/now-playing.mjs", "/now-playing.css", "/documents.mjs", "/readings.mjs", "/score-history.mjs", "/pca.mjs", "/readings.css", "/finish.css", "/character.mjs", "/audio-notes.mjs", "/recording-data.mjs", "/recordings.mjs", "/animated-note.mjs", "/voice-format.mjs", "/voice-paint.mjs", "/agents.mjs");
+  assets.push("/station-mirror-panel.mjs", "/station-mirror-client.mjs", "/station-mirror.css", "/manual-recipient.mjs", "/socket-client.mjs", "/fast-final.mjs", "/now-playing.mjs", "/now-playing.css", "/documents.mjs", "/readings.css", "/finish.css", "/audio-notes.mjs", "/recording-data.mjs", "/recordings.mjs", "/animated-note.mjs", "/voice-format.mjs", "/voice-paint.mjs", "/agents.mjs");
   self.addEventListener("activate", (e) => e.waitUntil((async () => {
     for (const name of await caches.keys()) if (name.startsWith("th-shell-") && name !== cache) await caches.delete(name);
     await self.clients.claim();

@@ -9,6 +9,11 @@ SCOPE=frozenset({
 'T/server.mjs','T/bridge.mjs','T/mcp.cjs','T/control/dispatch.mjs','T/control/handler.mjs','T/control/handoffs.mjs','T/control/agent-messages.mjs','T/control/fleet.mjs','T/messages/desktop.mjs','T/messages/pi-agent-chat.mjs',
 'T/control/receiver-transaction.mjs','T/control/conversation-principal.mjs','T/control/owner-grant-reader.mjs','T/control/owner-device-storage.mjs','T/control/owner-device-ingress.mjs','T/control/paired-device-ingress.mjs',
 'H/research/housebot-app-stage/publisher-entry.mjs','H/research/housebot-app-stage/housebot-publisher.intercom-integrated.candidate.mjs','H/research/housebot-app-stage/harness-owner-provider.mjs','H/research/housebot-app-stage/incumbent-workspace.mjs','H/research/housebot-app-stage/merge-workspace-history.mjs','H/research/housebot-app-stage/owner-device-approval-provider.mjs'})
+SCORE_RETIRE_SCOPE=frozenset({'T/messages/meters.mjs'})
+def owner_names(scope):
+ if set(scope)==SCOPE:return ('receiver','publisher')
+ if set(scope)==SCORE_RETIRE_SCOPE:return ('receiver',)
+ raise ValueError('Exact reviewed workspace or score component scope required')
 ROOTS={'H':'housebot','T':'turtle-hares'}
 def digest(data):return hashlib.sha256(data).hexdigest()
 def file_hash(p):return digest(p.read_bytes()) if p.is_file() else None
@@ -24,7 +29,7 @@ def atomic(p,data):
   if Path(temp).exists():Path(temp).unlink()
 def encoded(x):return (json.dumps(x,sort_keys=True,indent=2)+'\n').encode()
 def target(stage,key):
- if key not in SCOPE:raise ValueError('Unexpected workspace component')
+ if key not in SCOPE|SCORE_RETIRE_SCOPE:raise ValueError('Unexpected workspace component')
  root=stage/ROOTS[key[0]];p=root/key[2:]
  if not p.resolve().is_relative_to(root.resolve()) or not root.resolve().is_relative_to(stage.resolve()):raise ValueError('Workspace component escapes private assembly')
  for part in [p,*p.parents]:
@@ -34,13 +39,14 @@ def target(stage,key):
  return p
 def prepare(stage,folder,bodies,owners,source_info=None):
  stage=stage.resolve();folder=folder.resolve()
- if set(bodies)!=SCOPE or set(owners)!={'receiver','publisher'}:raise ValueError('Exact owner workspace scope required')
+ names=owner_names(bodies)
+ if set(owners)!=set(names):raise ValueError('Exact owner workspace scope required')
  if folder.is_relative_to(stage):raise ValueError('Plan backup must be outside assembly')
  manifest=stage/'assembly.json';before=manifest.read_bytes();record=json.loads(before)
  folder.mkdir(parents=True,exist_ok=False)
  spec={'id':folder.name,'baseline':digest(before),'owners':owners,'files':{}}
  atomic(folder/'assembly.before.json',before)
- for k in sorted(SCOPE):
+ for k in sorted(bodies):
   p=target(stage,k);old=file_hash(p);expected=record.get('files',{}).get(k)
   if old!=expected:raise ValueError('Assembly source receipt mismatch')
   body=bodies[k];spec['files'][k]={'before':old,'after':digest(body),'prior':record.get('componentPaths',{}).get(k),**(source_info or {}).get(k,{})}
@@ -52,14 +58,15 @@ def execute(stage,folder,lifecycle,rollback=False,syntax=lambda _:None,source_ch
  # Caller holds existing component-release OS lock. Never accept arbitrary
  # lifecycle commands from a release manifest; only local owner adapter.
  stage=stage.resolve();folder=folder.resolve();spec=json.loads((folder/'plan.json').read_bytes())
- if set(spec['files'])!=SCOPE or set(spec['owners'])!={'receiver','publisher'}:raise ValueError('Exact workspace scope required')
+ names=owner_names(spec['files'])
+ if set(spec['owners'])!=set(names):raise ValueError('Exact workspace scope required')
  mark=folder/('restored.json' if rollback else 'active.json')
  if mark.exists():raise ValueError('Already activated/restored')
  if rollback and not (folder/'active.json').is_file():raise ValueError('Release not active')
  manifest=stage/'assembly.json';before=manifest.read_bytes();record=json.loads(before)
  priorOwners=json.loads((folder/'active.json').read_bytes())['owners'] if rollback else spec['owners']
  if not rollback and digest(before)!=spec['baseline']:raise ValueError('Assembly changed since plan')
- inspected={name:lifecycle.inspect(name) for name in ('receiver','publisher')}
+ inspected={name:lifecycle.inspect(name) for name in names}
  if inspected!=priorOwners:raise ValueError('Owner identity changed since plan')
  if not lifecycle.idle():raise ValueError('Owner workspace is busy')
  changes=[]
@@ -83,7 +90,7 @@ def execute(stage,folder,lifecycle,rollback=False,syntax=lambda _:None,source_ch
  try:
   # Check again immediately before any drain, not merely when plan created.
   if not lifecycle.idle():raise ValueError('Owner workspace became busy')
-  for name in ('publisher','receiver'):
+  for name in reversed(names):
    lifecycle.drain(name,inspected[name]);drained.append(name)
   checked(manifest,digest(before))
   for key,p,old,new,data,previous in changes:
@@ -96,12 +103,12 @@ def execute(stage,folder,lifecycle,rollback=False,syntax=lambda _:None,source_ch
    else:atomic(p,data)
    applied.append((p,previous,new))
   atomic(manifest,encoded(record))
-  for name in ('receiver','publisher'):
+  for name in names:
    started[name]=lifecycle.resume(name,inspected[name]);lifecycle.ready(name,started[name])
   for _,p,_,new,_,_ in changes:checked(p,new)
   atomic(mark,encoded({'owners':started,'manifest':file_hash(manifest)}));return started
  except BaseException:
-  for name in ('publisher','receiver'):
+  for name in reversed(names):
    if name in started:lifecycle.drain(name,started[name])
   for p,previous,post in reversed(applied):
    checked(p,post)
@@ -109,6 +116,6 @@ def execute(stage,folder,lifecycle,rollback=False,syntax=lambda _:None,source_ch
    else:atomic(p,previous)
   if applied:atomic(manifest,before)
   recovered={}
-  for name in ('receiver','publisher'):
+  for name in names:
    if name in drained:recovered[name]=lifecycle.resume(name,inspected[name]);lifecycle.ready(name,recovered[name])
   atomic(log/'recovered.json',encoded(recovered));raise

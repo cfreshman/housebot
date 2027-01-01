@@ -17,7 +17,7 @@
 .appRequest select{width:100%;min-height:44px;font:inherit;font-size:1rem;color:black;background:#f4f5f7;border:1px solid #d2d6dd;border-radius:8px;margin-top:4px;padding:7px}
 .decision .meta{gap:8px;flex-wrap:wrap}
 #shell:has([data-board]) #toast{bottom:calc(54px + env(safe-area-inset-bottom))}
-#thread[data-board] > :not(#workspace,#tabs,#update,#nowPlayingFooter){display:none!important}
+#thread[data-board] > :not(#workspace,#tabs,#update,#nowPlayingFooter,.hb-bottom-bento){display:none!important}
 #workspace{
  --margin:clamp(14px,4vw,24px);--paper:#f6f7f9;--line:#dedfe4;
  --todo:#b9c0ca;--doing:#4978e3;--review:#de9725;--done:#459574;
