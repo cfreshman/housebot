@@ -23,7 +23,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {readFileSync} from 'node:fs'
 import {mountOwnerIntercom} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/Housebot/intercom/intercom-owner-mount.mjs'
 import {createGuestOwnerRequester} from './guest-owner-requester.mjs'
-import {createOwnerHomeMusic} from './home-music-provider.mjs'
+import {createOwnerHomeMusic,readHomeStationSummary} from './home-music-provider.mjs'
 import {musicAction} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/control/music-control.mjs'
 import {rainNowPlaying} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/control/rain-now-playing.mjs'
 import {createRainStream} from 'file:///__HB_root_platform_slash_79f01eb0b9ccb8__/control/rain-stream.mjs'
@@ -58,7 +58,7 @@ while(!stop){
   const guestOwner=createGuestOwnerRequester({origin:base,ownerCode:peer.code,desktopToken:desk.token,authority,activeOwner:()=>ownerCode});
  const ownerSharedRequest=async(route,input)=>{const r=await fetch(base+'/v1/housebot-guest/'+route,{method:'POST',headers:{'Content-Type':'application/json',Origin:base,'x-th-key':desk.token},body:JSON.stringify({...input,device:peer.code}),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(13000)});if(!r.ok)throw Error('Owner read unavailable');const p=await r.json();if(p.ok!==true)throw Error('Owner read unavailable');return p.result};
  sharedRead=createOwnerSharedReadProvider({ownerCode:peer.code,activeOwner:()=>ownerCode,authority,assets,mapProjection,rawRoom:async()=>{const r=await fetch(new URL('/api/housebot',station),{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error('Room unavailable');const bytes=await r.arrayBuffer();if(bytes.byteLength>2700000)throw Error('Room too large');return JSON.parse(Buffer.from(bytes).toString('utf8'))},listCapabilities:input=>ownerSharedRequest('owner-app-read-capabilities',input),requestOwnerRead:input=>ownerSharedRequest('owner-app-real-read',input),requestOwnerRevoke:input=>ownerSharedRequest('owner-app-read-revoke',input)});
- const rain=createRainStream();homeMusic=createOwnerHomeMusic({authority,ownerCode:peer.code,activeOwner:()=>ownerCode,musicAction,control:(action,value)=>rainNowPlaying(action,value,{stream:rain}),close:()=>rain.close()});
+ const rain=createRainStream();homeMusic=createOwnerHomeMusic({authority,ownerCode:peer.code,activeOwner:()=>ownerCode,musicAction,control:(action,value)=>rainNowPlaying(action,value,{stream:rain}),summary:()=>readHomeStationSummary({origin:station}),close:()=>rain.close()});
  const provide=async(request,ctx)=>{
  if(homeMusic.handles(request.op))return homeMusic.request(request,ctx)
  if(request.op==='owner.cutout.preview'){

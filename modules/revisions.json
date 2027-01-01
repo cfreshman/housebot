@@ -37,7 +37,7 @@
   "modules/media/archive-isolation/queue-overlay.ps1.in": "0ff74c25f774616354abc6bba99da878d5162d7ac602e689ad006f206d284f46",
   "modules/native/dot-box-tv-window/kiosk-presentation-receipt.mjs": "f7a46929e8e5cfeb910077e3f6bad94e530379b3dad505aa501339de107b5731",
   "modules/owner/housebot-app/housebot-pairing.mjs": "ad8f33a880d440f741e78f0220d085b7684fc929e254d6d29651d50e111dbde4",
-  "modules/owner/housebot-app/publisher-entry.mjs.in": "71a16518ea96806e0fde8fdaa72a7349848193bb7bfcf93929e9e03d7767a347",
+  "modules/owner/housebot-app/publisher-entry.mjs.in": "7144685de6d344df8cfa4242c25222a58a7277247fe073b68979aa1f90b6f15e",
   "modules/perception/joint-pose-model/joint_pose_pipeline.py": "032020642915c1e539ad7e53a86c57a8209215bb5afcffcc8683614bc6922902",
   "modules/perception/joint-pose-model/latest_common_pose_stream.py": "eadd30aaedebc79f14108bced7a2249a1ba8460151d8ed8726acd146924807db",
   "modules/perception/joint-pose-model/shadow_evidence_native_candidate.py": "cd5fabe077192ca0919dde703906e0203431d9acabe1fa64652961215ac5a8be",

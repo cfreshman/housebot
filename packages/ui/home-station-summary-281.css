@@ -1,0 +1,22 @@
+
+/* Full-width mini-Station cards; Home music component remains untouched. */
+#pane-home .home-system-card{background:#000;border-radius:var(--card-radius,8px);padding:12px;display:grid;gap:9px;min-width:0;font-family:var(--housebot-ui-font,sans-serif);font-variant-numeric:tabular-nums}
+#pane-home .home-system-card[hidden]{display:none!important}
+#pane-home .home-system-card h2{margin:0;font-size:15px;font-weight:650;letter-spacing:0}
+#pane-home .home-system-head,#pane-home .home-system-pair{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+#pane-home .home-system-head strong{font-size:14px;font-weight:650}
+#pane-home .home-system-pair{font-size:11px;color:var(--secondary,#b9b9b9)}
+#pane-home .home-pace-rail{position:relative;height:8px;background:#282828;border-radius:4px;margin-block:2px}
+#pane-home .home-pace-rail i{display:block;position:absolute;height:8px;border-radius:4px}
+#pane-home .home-pace-rail .used{left:0;background:var(--accent,#098deb)}
+#pane-home .home-pace-rail .gap{background:var(--status-good,#f5d000);opacity:.9}
+#pane-home .home-pace[data-tone=over] .home-pace-rail .gap{background:var(--status-bad,#ff343d)}
+#pane-home .home-pace[data-tone=neutral] .home-pace-rail .gap{background:transparent}
+#pane-home .home-pace-rail .target{width:2px;height:12px;top:-2px;background:#fff;border-radius:1px;transform:translateX(-1px)}
+#pane-home .home-volume-list{display:grid;gap:9px}
+#pane-home .home-volume-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;font-size:12px}
+#pane-home .home-volume-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pane-home .home-volume-row small{font-size:11px;text-align:right;color:var(--secondary,#b9b9b9);white-space:nowrap}
+#pane-home .home-storage-rail{grid-column:1/-1;height:5px;border-radius:3px;overflow:hidden;background:#282828}
+#pane-home .home-storage-rail i{display:block;background:var(--accent,#098deb);height:100%;border-radius:3px}
+#homeMusicSettings .home-pace-preference{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;font-size:13px}

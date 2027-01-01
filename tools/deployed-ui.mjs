@@ -31,6 +31,8 @@ import {homePreimage,homeApp,homeHTML,homePWA,homeEarly,homeVersion,homeWorker} 
 import {homePolishApp,homePolishHTML,homePolishComponent,homePolishCSS,homePolishVersion,homePolishWorker} from './housebot-home-polish-followup.mjs'
 import {homeSolidJS,homeSolidCSS,homeSourceLessJS,homeSourceLessCSS,homeStepApp,homeStepHTML,homeStepVersion,homeStepWorker} from './housebot-home-controls-followup.mjs'
 import {housebotSansHTML,housebotSansVersion,housebotSansWorker} from './housebot-sans-followup.mjs'
+import {homeSummaryJS,homeSummaryApp,homeSummaryHTML,homeSummaryVersion,homeSummaryWorker} from './housebot-home-summary-followup.mjs'
+import {stationSummaryPresentation} from './station-summary-extract.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -79,8 +81,9 @@ const homePolishMode=process.argv.includes('--home-polish-followup')
 const homeSolidMode=process.argv.includes('--home-controls-followup')
 const homeSourceLessMode=process.argv.includes('--home-source-less-followup')
 const housebotSansMode=process.argv.includes('--housebot-sans-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const homeSummaryMode=process.argv.includes('--home-summary-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -122,7 +125,22 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(housebotSansMode){
+if(homeSummaryMode){
+ if(before.marker!=='2027.01.01.280'||next!=='2027.01.01.281')throw Error('Verify exact prior Home summary release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ apply("public/housebot/app.mjs",homeSummaryApp,"2141e47616e36d2b823cfc61a23e76d44146437fe611ee0c2a5e0f7ab47502fb","68c7af349b5f21f1f0da031aaa954cba2a9bb5f649894fd9cdb24a1a1ae6eb1e");
+ apply("public/housebot/root-app.mjs",homeSummaryApp,"e8ce58189a9b7a2fd408f31e765b3cadebf884f9633f16bc05290f6f4aeb5d0c","dba017eedd39e6aa2f8668746757f63b63438ffbcc790e16053c8e6674ac9593");
+ apply("public/housebot/index.html",homeSummaryHTML,"93f1d956142ebdfbdef20a2e785546fa57efe4d7a6741960396261d380f84471","f10685f8c8ff96a6c9d682225e75b585fe672f5a6bc718dae00be7fb7961ad6b");
+ apply("public/housebot/root.html",homeSummaryHTML,"c27ec04bf4647df59c63e22b4db75d949f216904117ac8cf016911a6dc3befd1","c4bac9c9bea50f1bf7d35fdaeef1c8aff6ebf8e8477192914ae9191fa2ea297c");
+ apply("public/harness-app.mjs",homeSummaryVersion,"a89a719c8c7b876983a9e67421b64cef622b5ed6905f243cc2f8b0f42620a519","1d61a5e33df1a4826ef69cd80338491bd94bfd754513757c49641e44e23d41b7");
+ apply("public/harness-new-shell.html",homeSummaryVersion,"f7d4ee0cadd608067e17e34fc98a5073b298d6d213f56cf8342322e4ccc91eee","f9b77a1eea4a1b7cae0238bc8d9763ff0a4d811b2b12b10189722e5429d9dc42");
+ apply("public/host-layout-worker.js",homeSummaryWorker,"56c522d7fed5c91e7d5840b3385076b03a069b2954db206375edea32e645b0aa","51c635e2274db58b869b91e8beca9ebb53f0989b1330897b8a21a87584c2b841");
+ add("public/housebot/station-summary-presentation-281.mjs",stationSummaryPresentation(read(join(root,'modules/station/experimental/generic/station-generic-summary.mjs'))),"a8388dbb176928e91f9c16a57440fb705df78c4ad5d99ee0b4a6e2f86c605f86");
+ add("public/housebot/home-station-summary-281.mjs",read(join(root,'packages/ui/home-station-summary-281.mjs')),"202f76502d7b9c7e49df219c6c0f4d2a8cafbb8832bb855ab5d2002fbbad517d");
+ add("public/housebot/housebot-home-281.mjs",homeSummaryJS(read(join(base,'public/housebot/housebot-home-279.mjs'))),"b985d7dbea7b3c520371e867a4b67533bb61eae1423b29018621276a535776ee");
+ add("public/housebot/housebot-home-281.css",read(join(base,'public/housebot/housebot-home-279.css'))+read(join(root,'packages/ui/home-station-summary-281.css')),"e057fcc1966337395fba05c4e41b3d1341d2a773950f147cb346ea5b93e6fdd9");
+}else if(housebotSansMode){
  if(before.marker!=='2027.01.01.279'||next!=='2027.01.01.280')throw Error('Verify exact prior Housebot font release');
  const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
  const add=(path,input,expected)=>{const bytes=readFileSync(join(root,input));if(createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Exact font asset mismatch '+path);writeFileSync(join(site,path),bytes,{flag:'wx'});brand.push(path)};

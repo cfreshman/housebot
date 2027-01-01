@@ -12,5 +12,6 @@ run(process.execPath,['--test','tests/enrollment.test.mjs','tests/contracts.test
 run(process.execPath,['--experimental-vm-modules','tests/map-recovery.mjs'])
 run(process.execPath,['--experimental-vm-modules','tests/room-progress.mjs'])
 run(process.execPath,['tests/home-music-provider.mjs'])
+run(process.execPath,['tests/home-summary-provider.mjs'])
 run(process.execPath,['tests/owner-artwork-policy.mjs'])
 run(python,['-B','-m','unittest','discover','-s','tests'])
