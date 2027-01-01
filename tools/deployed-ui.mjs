@@ -25,6 +25,7 @@ import {stripPreimage,nativeRoomFilmstrip,nativeRoomFilmstripCSS,filmstripShared
 import {sunDefaultAsset} from './sun-default-followup.mjs'
 import {metadataPreimage,metadataShared,metadataCSS,metadataSharedImport,metadataEntry,metadataVersion,metadataWorker} from './feed-metadata-followup.mjs'
 import {revealPreimage,revealShared,revealCSS,revealEarly,revealSharedImport,revealEntry,revealVersion,revealWorker} from './tap-reveal-followup.mjs'
+import {headerStatusAsset} from './header-status-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -66,8 +67,9 @@ const filmstripMode=process.argv.includes('--room-filmstrip-followup')
 const sunDefaultMode=process.argv.includes('--sun-default-followup')
 const metadataMode=process.argv.includes('--feed-metadata-followup')
 const revealMode=process.argv.includes('--tap-reveal-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const headerStatusMode=process.argv.includes('--header-status-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -109,7 +111,13 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(revealMode){
+if(headerStatusMode){
+ if(before.marker!=='2027.01.01.273'||next!=='2027.01.01.274')throw Error('Verify exact previous header status release');
+ const apply=path=>{edit(path,s=>headerStatusAsset(s,'hub/'+path));brand.push(path)};
+ apply('public/housebot/index.html');
+ if(existsSync(join(base,'public/housebot/root.html'))){apply('public/housebot/root.html');for(const name of ['harness-app.mjs','harness-new-shell.html','host-layout-worker.js'])apply('public/'+name)}
+ const path='public/housebot/header-status-274.css';if(existsSync(join(base,path)))throw Error('Header status CSS must be new');writeFileSync(join(site,path),read(join(root,'packages/ui/header-status-274.css')),{flag:'wx'});brand.push(path)
+}else if(revealMode){
  if(before.marker!=='2027.01.01.272'||next!=='2027.01.01.273')throw Error('Verify exact prior tap reveal release');
  const apply=(path,fn,expected)=>{edit(path,s=>fn(revealPreimage(s,expected)));brand.push(path)};
  apply('public/housebot/shared-room-camera.mjs',revealShared,'e0d45e51d56dab5676d8386ac534e9a4ec64708322b19410e626ae0569909a64');

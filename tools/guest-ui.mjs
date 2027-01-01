@@ -14,6 +14,7 @@ import {stripPreimage,filmstripSharedImport,filmstripEntry} from './room-filmstr
 import {sunDefaultAsset} from './sun-default-followup.mjs'
 import {metadataPreimage,metadataSharedImport,metadataEntry} from './feed-metadata-followup.mjs'
 import {revealPreimage,revealSharedImport,revealEntry} from './tap-reveal-followup.mjs'
+import {headerStatusAsset} from './header-status-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -38,6 +39,11 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--header-status-followup')){
+ if(version!=='2027.01.01.274')throw Error('Verify exact header status guest release');
+ mkdirSync(resolve(to));const receipts=[];for(const path of ['index.html','new-host-index.html']){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=src(path),value=headerStatusAsset(before,'guest/'+path);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest header status follow-up');process.exit(0)
+}
 if(process.argv.includes('--tap-reveal-followup')){
  if(version!=='2027.01.01.273')throw Error('Verify exact tap reveal guest release');
  const expected={"index.html":"3b12dcfe4c6b9d0ad12887779aac6008adcdfa834678f18c9f58c200123d0b4c","new-host-index.html":"e191606bf2b398fe9effd4897829bb1a610172d62909cb90f099e316ef497772","guest.mjs":"0ea5d3965b330cf4e73a119a71a40110f59ecfb9f4d6c2caca43cd3d82c0f4c0","new-host-guest.mjs":"cda7dd07a3000fb2abd6d118b59c95ed14c9f59a655bcb00b68fc6e52c6623a8"};
