@@ -40,7 +40,7 @@ const markStyle=[fontFace,theme.replaceAll('--line:', '--housebot-line:'),rule('
   'nav button[aria-current=page],#tabs button[aria-pressed=true]{color:var(--accent)}'
 ].join('\n')
 const shellCss=(await text(join(source,'installed.css')))+'\n'+(await text(join(source,'tabs.css')))
-const activeStyle=markStyle+String.fromCharCode(10)+shellCss+String.fromCharCode(10)+await text(join(source,'product-frame.css'))+'\n'+await text(join(source,'workspace.css'))+'\n'+await text(join(source,'working-surfaces.css'))
+const activeStyle=markStyle+String.fromCharCode(10)+shellCss+String.fromCharCode(10)+await text(join(source,'product-frame.css'))+'\n'+await text(join(source,'workspace.css'))+'\n'+await text(join(source,'working-surfaces.css'))+await text(join(source,'harness-nav-291.css'))
 await save(join(web,'housebot-brand.css'),installed?activeStyle:markStyle)
 await save(join(web,'noto-sans-mono.ttf'),await readFile(join(source,'fonts','noto-sans-mono.ttf')))
 for(const app of ['housebot','harness']){

@@ -1,0 +1,46 @@
+{
+  "public/app.mjs": {
+    "before": "da5de90eaabf866fb905739adadd5b16d7c580c89046e77ff846731436c03c5d",
+    "after": "51a269d3faa87e39326b8b36df4ecf83a5988c16e2f8bcd5d35a0da86169adfb"
+  },
+  "public/harness-app.mjs": {
+    "before": "93721eefd3c7dd53861854c7c0e019d5be20275a0d9834554a5c7559521f20ff",
+    "after": "31e6cee0b172a47b23a2fbe271d80d998c1f644836068028bb2f0449781c2dbf"
+  },
+  "public/harness-new-shell.html": {
+    "before": "00a098584dee46208f4daa1c63c673bad0bb23f90d187584c68b7b9a1167bb13",
+    "after": "1b5a183fd5743a59db335700fb3b301eaa8853736b6f3cb99dd5ee447e39ef7c"
+  },
+  "public/host-layout-worker.js": {
+    "before": "6a1acabad1562c1421b0ed58a820b51c07e67a5956075ad20e8e62d3d0c99ce6",
+    "after": "09ad8eb4ad415bc4067688f16db7f409982432496ac6581c5d44e4600072fe4e"
+  },
+  "public/housebot-brand.css": {
+    "before": "35b235bc7725073f7ad4ac96058ffcc1dafdbbd12cb7fb6e99115807f0ce3a87",
+    "after": "08642410b3092b49a16398fef2a3d49091ee301731bd2124ab8e2e4351734296"
+  },
+  "public/housebot-layout.mjs": {
+    "before": "888cfed932df9986e79f8ed7f9b4636628fd5745262655757367fdeade897923",
+    "after": "c4957a4afb80e6a90936486a850b9f9ff0b6d8e55c4115846b2d32e95f4ffe3b"
+  },
+  "public/housebot/index.html": {
+    "before": "37d2a3ac84d5b531fc6a8c45db60cc1dc30278b246949f0538851f6a9a426c2d",
+    "after": "8db84b2e937ca7db91edb27b77e704e7507874c385937683a4d3e11258f30b4c"
+  },
+  "public/housebot/root.html": {
+    "before": "787c13592b4ccf529143a65aca34b0c890597cb8f84c9dcaebe9719ce59ffd8d",
+    "after": "1059e2a8250e5ef38a44af3179f2e85ada0eed0fcff30661147b41a188f8ca83"
+  },
+  "public/release.json": {
+    "before": "bf5d0eb47f53f61f63e9f0d0e9c82247b26bb843beaddd744eb87771f658f267",
+    "after": "94c36dd4ae676f7f2af533df466ff491eb141626906f44e0dac08631997d419a"
+  },
+  "public/worker.js": {
+    "before": "8bf7145977133b5fb573d4a0e0d2b265b7b58d2740a4541c563a76eede4851ad",
+    "after": "ed85a94d62455725ab8b6d02113b520f5e92430d872ea9436f44db4d05c4e27b"
+  },
+  "shell.html": {
+    "before": "6943881632b4ae6773ab4269720cad2b186bf550717cb2c79527f7ceb22e89ca",
+    "after": "4d7eb2caf1b4a2086be2d3403271f70c5a44bd01d9ba72c4917d5ff79b7f3c92"
+  }
+}

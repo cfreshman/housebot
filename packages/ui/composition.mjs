@@ -40,7 +40,7 @@ export function composeWorkspace(doc=document){
  const utility=group(top,'nav','hb-utilities')
  utility.setAttribute('aria-label','Workspace tools')
  // Utility pages retain existing IDs, dispatch, sheets and keyboard shortcuts.
- for(const id of ['readerTab','ratings','outputs','settings']){
+ for(const id of ['settings']){
   const button=doc.getElementById(id)
   if(button)utility.append(button)
  }
@@ -59,9 +59,6 @@ export function composeWorkspace(doc=document){
    const b=doc.getElementById(id)
    if(!b)continue
    b.setAttribute('aria-label',label)
-   if(id==='openAgents'&&!b.querySelector('.tabWord')){
-    const name=group(b,'span','tabWord');name.textContent=label
-   }
  }
  const glance=group(thread,'aside','hb-glance')
  glance.hidden=true
@@ -70,23 +67,11 @@ export function composeWorkspace(doc=document){
  const show=group(h,'button','hb-open-roster')
  show.type='button';show.textContent='Open';show.onclick=()=>doc.getElementById('openAgents').click()
  group(glance,'div','hb-members')
- for(const id of ['readerTab','ratings','outputs','settings']){
+ for(const id of ['settings']){
    const button=doc.getElementById(id)
    if(!button)continue
-   const label={readerTab:'Reader',ratings:'Scores',outputs:'Outputs',settings:'Settings'}[id]
+   const label='Settings'
    group(button,'span','hb-wide-label').textContent=label
- }
- const glyphs={attention:'cards',tasksTab:'kanban'}
- for(const [id,icon] of Object.entries(glyphs)){
-  const b=doc.getElementById(id)
-  if(!b||b.querySelector('svg'))continue
-  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg')
-  svg.setAttribute('aria-hidden','true')
-  svg.setAttribute('viewBox','0 0 24 24')
-  const path=doc.createElementNS(svg.namespaceURI,'path')
-  path.setAttribute('d',icon==='kanban'?'M3 4h18v16H3z M9 4v16M15 4v16':'M4 7h16v13H4z M7 3h10')
-  path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('fill','none')
-  svg.append(path);b.prepend(svg)
  }
  const toggle=()=>{utility.hidden=thread.hidden;if(thread.hidden)updateRoster([])}
  toggle()
