@@ -34,3 +34,6 @@ body.station-generic #hb-room-scene>.hb-cloud-console{inset:0}
 #art-frame>.hb-cloud-console{inset:10px;z-index:0}
 @media(min-width:1800px) and (min-height:1040px){#art-frame>.hb-cloud-console{inset:14px}}
 #art-frame>#ambient-canvas{position:absolute;inset:0;z-index:1;mix-blend-mode:screen}
+
+.hb-cloud-writehead{position:absolute;inset-inline:0;height:1px;background:#fff;pointer-events:none}
+.hb-cloud-writehead[hidden]{display:none!important}

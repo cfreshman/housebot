@@ -29,7 +29,7 @@ export function reduceStationCallRows(previous,rows,run){
  return new Map([...next].sort((a,b)=>(a[1].orderAt??a[1].at)-(b[1].orderAt??b[1].at)));
 }
 export function createCloudDisplay({house,room,art=null,request=fetch,storage=localStorage}){
- const consoleEl=el('section','hb-cloud-console');consoleEl.hidden=true;consoleEl.setAttribute('aria-label','Housebot public activity');const lines=el('div','hb-cloud-lines');lines.setAttribute('role','log');consoleEl.append(lines);room.append(consoleEl)
+ const consoleEl=el('section','hb-cloud-console');consoleEl.hidden=true;consoleEl.setAttribute('aria-label','Housebot public activity');const lines=el('div','hb-cloud-lines');lines.setAttribute('role','log');const writeHead=el('div','hb-cloud-writehead');writeHead.hidden=true;writeHead.setAttribute('aria-hidden','true');lines.append(writeHead);consoleEl.append(lines);room.append(consoleEl)
  let selected=true,timer=null,controller=null;
  let events=new Map();const slots=new Map(),seen=new Set(),maxAge=900000;let cursor=0,geometry=null;
  const activeHost=()=>document.documentElement.dataset.crtSuspended==='true'?null:!house.hidden?room:art&&!document.querySelector('.body-grid')?.hidden?art:null;
@@ -38,10 +38,10 @@ export function createCloudDisplay({house,room,art=null,request=fetch,storage=lo
  function expire(now){for(const [id,row] of events)if(now-row.at>=maxAge){events.delete(id);seen.delete(id);erase(id)}}
  function refreshVisibility(){const host=activeHost();if(host&&consoleEl.parentNode!==host)host.append(consoleEl);consoleEl.hidden=!selected||!host||events.size===0;}
  function layout(){
-  if(consoleEl.hidden||!onscreen())return;
+  if(consoleEl.hidden||!onscreen()){writeHead.hidden=true;return;}
   const probe=el('div','hb-cloud-line','M');probe.style.visibility='hidden';lines.append(probe);
   const lineHeight=parseFloat(getComputedStyle(probe).lineHeight);probe.remove();
-  const capacity=Math.floor(lines.clientHeight/lineHeight);if(!(capacity>0))return;
+  const capacity=Math.floor(lines.clientHeight/lineHeight);if(!(capacity>0)){writeHead.hidden=true;return;}
   const width=lines.clientWidth,changed=!geometry||geometry.capacity!==capacity||geometry.width!==width||geometry.lineHeight!==lineHeight;
   const old=changed?[...slots].sort((a,b)=>a[1].start-b[1].start).map(([id])=>id):[];
   if(changed){for(const id of slots.keys())erase(id);cursor=0;geometry={capacity,width,lineHeight}}
@@ -58,6 +58,9 @@ export function createCloudDisplay({house,room,art=null,request=fetch,storage=lo
   }
   if(changed)for(const id of old)if(events.has(id))place(id);
   for(const [id,row] of events){const slot=slots.get(id);if(slot){if(slot.text!==row.text)place(id,slot.start);continue}if(seen.has(id))continue;seen.add(id);place(id)}
+  // Only the actual empty rollover row between newly written and older text.
+  const gap=cursor>0&&[...slots.values()].some(x=>x.start>cursor)&&![...slots.values()].some(x=>x.start<=cursor&&x.start+x.count>cursor);
+  writeHead.hidden=!gap;if(gap)writeHead.style.top=((cursor+.5)*lineHeight)+'px';
  }
  function render(d){
    const now=Date.now();
