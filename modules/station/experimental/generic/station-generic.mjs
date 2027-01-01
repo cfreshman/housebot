@@ -70,7 +70,9 @@ document.addEventListener('station-weather-summary',e=>paintWeather(e.detail));
    const THREE=await import('three');
    const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const GLOBE_RADIUS = 1.8;
-const GLOBE_CAMERA_FOV_DEGREES = 38;
+const GLOBE_CAMERA_FOV_DEGREES = 38;
+// Original textured coastline: median two CSS pixels in the 274px reference render.
+const GLOBE_COASTLINE_REFERENCE_WIDTH=2, GLOBE_COASTLINE_REFERENCE_VIEWPORT=274;
 const GLOBE_INK_COLOR = 0x1d1b16;
 const GLOBE_ATMOSPHERE_COLOR = 0x0088ff;
 const GLOBE_OCEAN_COLOR = GLOBE_ATMOSPHERE_COLOR;
@@ -363,7 +365,7 @@ function latLonToVector3(lat, lon, radius) {
    // Never send or persist coordinates; no Webcast stations or network calls.
    let home=null;
    function clearHome(){if(!home)return;globe.remove(home);home.material.map.dispose();home.material.dispose();home=null;delete mount.dataset.homeMarker}
-   function renderGlobe(){if(home){globe.updateWorldMatrix(true,false);const normal=home.position.clone().transformDirection(globe.matrixWorld),point=home.getWorldPosition(new THREE.Vector3());home.visible=normal.dot(camera.position.clone().sub(point))>0;if(home.visible){camera.updateMatrixWorld();const depth=-point.clone().applyMatrix4(camera.matrixWorldInverse).z,pixels=home.scale.y*renderer.getSize(new THREE.Vector2()).y*camera.projectionMatrix.elements[5]/(2*depth);home.userData.drawOutline(2*256/(.30*Math.max(1,pixels)))}}renderer.render(scene,camera)}
+   function renderGlobe(){if(home){globe.updateWorldMatrix(true,false);const normal=home.position.clone().transformDirection(globe.matrixWorld),point=home.getWorldPosition(new THREE.Vector3());home.visible=normal.dot(camera.position.clone().sub(point))>0;if(home.visible){camera.updateMatrixWorld();const depth=-point.clone().applyMatrix4(camera.matrixWorldInverse).z,pixels=home.scale.y*renderer.getSize(new THREE.Vector2()).y*camera.projectionMatrix.elements[5]/(2*depth);home.userData.drawOutline(2*256*(GLOBE_COASTLINE_REFERENCE_WIDTH*renderer.getSize(new THREE.Vector2()).y/GLOBE_COASTLINE_REFERENCE_VIEWPORT)/(.30*Math.max(1,pixels)))}}renderer.render(scene,camera)}
    function setHome(coords){const {latitude,longitude}=coords||{};if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return;clearHome();const canvas=document.createElement('canvas');canvas.width=canvas.height=256;const ctx=canvas.getContext('2d'),edge=new Path2D('M512 172L852 368.299L852 655.701L512 852L172 655.701L172 368.299Z');const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;let width=-1;const drawOutline=value=>{const w=Math.round(value);if(w===width)return;width=w;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,256,256);ctx.translate(128,128);ctx.scale(.30,.30);ctx.translate(-512,-512);ctx.lineJoin='round';ctx.lineWidth=w;ctx.strokeStyle='#000';ctx.stroke(edge);ctx.fillStyle='#098DEB';ctx.fill(new Path2D('M512,172L172,368.299L512,564.598L852,368.299Z'));ctx.fillStyle='#F5D000';ctx.fill(new Path2D('M172,368.299L512,564.598L512,852L172,655.701Z'));ctx.fillStyle='#FF343D';ctx.fill(new Path2D('M512,564.598L852,368.299L852,655.701L512,852Z'));map.needsUpdate=true};home=new THREE.Sprite(new THREE.SpriteMaterial({map,transparent:true,alphaTest:.02,depthTest:false,depthWrite:false,toneMapped:false}));home.userData.drawOutline=drawOutline;home.position.copy(latLonToVector3(latitude,longitude,GLOBE_RADIUS+.003));home.scale.set(.33,.33,1);home.renderOrder=23;globe.add(home);mount.dataset.homeMarker='true';renderGlobe()}
    renderHome=coords=>{if(coords)setHome(coords);else{clearHome();renderGlobe()}};renderHome(homeCoords);
    let timer=0,last=performance.now(),lastRender=0;const reduced=matchMedia('(prefers-reduced-motion: reduce)');
