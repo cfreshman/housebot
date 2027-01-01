@@ -1,0 +1,10 @@
+const fs=require('node:fs'),Module=require('node:module'),assert=require('node:assert/strict');
+const path=require('node:path');
+if(!process.argv[2])throw Error('Use: node tests/selected-camera-freshness.cjs <neutral-assembly>');
+const current=path.join(path.resolve(process.argv[2]),'turtle-hares','HousebotConversation','decision-tool.cjs'),m=require(current);
+const req=Module.createRequire(process.env.HOUSEBOT_DECISION_TEST_PACKAGE||current),z=req('zod').z;
+const source='browser-aaaaaaaaaaaaaaaaaaaaaaaa',native='fixture-native',args={images:[{source:native},{source}],questions:[{id:'q',type:'noul',subject:'neutral',attribute:'visible',instructions:'Neutral fixture'}]};
+const cfg={python:'neutral',script:'neutral',provider:'typesafe-cloud',cloudContract:true,state:'neutral',port:0,model:'neutral',authorizedSources:[native,source]};
+const out={status:'unavailable',code:'fresh-exact-frame-unavailable',newObservation:false,selectedImageUnavailable:{source,latestReceiptAgeSeconds:3.3}};
+const execute=async()=>({stdout:JSON.stringify(out)});
+(async()=>{const r=await m.queryDecision(z,args,cfg,{execute});assert.equal(r.selectedImageUnavailable.source,source);await assert.rejects(m.queryDecision(z,args,{...cfg,authorizedSources:[native]},{execute}));const unrelated={...out,selectedImageUnavailable:{source:'other-camera'}};await assert.rejects(m.queryDecision(z,args,cfg,{execute:async()=>({stdout:JSON.stringify(unrelated)})}));console.log(JSON.stringify({pass:true,typedUnavailablePreserved:true,unselectedRejected:true,unauthorizedRejected:true}));})().catch(e=>{console.error(e);process.exitCode=1});

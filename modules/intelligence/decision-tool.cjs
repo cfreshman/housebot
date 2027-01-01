@@ -149,6 +149,7 @@ async function queryDecision(z,args,cfg,{signal,execute=exec}={}){
    throw Error('Decision tool unavailable. This is not a negative observation.')
  }
  if(valid.references&&result.status==='unavailable')return result
+ if(valid.images&&result.status==='unavailable'&&result.code==='fresh-exact-frame-unavailable'&&valid.images.some(v=>v.source===result.selectedImageUnavailable?.source)&&cfg.authorizedSources?.includes(result.selectedImageUnavailable.source))return result
  if(result.status!=='model_hypothesis'||!result.frame||!result.answers)throw Error('Decision evidence unavailable.')
  if(valid.images){
    const views=result.frame.views||[result.frame]

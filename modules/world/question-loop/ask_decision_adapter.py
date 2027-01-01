@@ -110,6 +110,26 @@ def ask_world(args,*,state,provider,port,model,db,decide,diagnostics,preflight,a
     mark('complete')
     return {'status':'model_hypothesis','model':model,'provider':provider,'frame':frame,'answers':answers,**layout,'evidenceIds':dict(zip(validated,ids)),'persisted':db is not None,'elapsedSeconds':elapsed,'usage':{k:v for k,v in (response.get('usage') or {}).items() if k in ('input_tokens','output_tokens','total_tokens') and type(v) in (int,float)},'note':'One local typed model judgment from ordered distinct measured camera crops, not synchronized exposure or independent verification. The result contains no raw media.'}
 
+def selected_frame_unavailable(state,source):
+    """Expose only the exact authorized camera's existing receipt timestamp."""
+    receipt=None
+    try:
+        from browser_sensor_registry import sources
+        enrolled=next((r for r in sources(state,'camera') if r['id']==source),None)
+        if enrolled is not None:
+            receipt=(enrolled.get('sampledImage') or {}).get('observedAt')
+            if receipt is None and enrolled.get('transport')=='enrolled-native-mtls':
+                receipt=enrolled.get('lastReceivedAt')
+        else:
+            raw=json.loads((Path(state)/'segmentation-input'/(source+'.json')).read_text(encoding='utf-8-sig'))
+            if raw.get('source')==source:receipt=raw.get('observedAt')
+        age=round(time.time()-stamp(receipt),3) if isinstance(receipt,str) else None
+        if age is not None and not math.isfinite(age):raise ValueError('receipt age')
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        receipt=age=None
+    return {'source':source,'latestReceiptObservedAt':receipt,'latestReceiptAgeSeconds':age,
+            'timeBasis':'receiver receipt metadata; not a newly acquired image'}
+
 def ask_selected(args,*,state,provider,port,model,db,decide,diagnostics,preflight,authorized_sources,resolved=None,private=None,replay=None):
     def mark(stage):
         if diagnostics is not None:diagnostics["stage"]=stage
@@ -181,7 +201,16 @@ def ask_selected(args,*,state,provider,port,model,db,decide,diagnostics,prefligh
             if spec["source"] not in authorized_sources:raise ValueError("source")
         wanted=list(dict.fromkeys(spec["source"] for spec in specs))
         read_begin=time.perf_counter()
-        parents={source:read_frame(source,state) for source in wanted}
+        if diagnostics is not None:diagnostics.update(requestedViews=len(specs),requestedSources=wanted)
+        for source in wanted:
+            try:parents[source]=read_frame(source,state)
+            except RuntimeError as exc:
+                if str(exc)!='fresh exact frame unavailable':raise
+                from sensory_adapters import unavailable
+                missing=selected_frame_unavailable(state,source)
+                if diagnostics is not None:diagnostics.update(failingSource=source,latestReceiptObservedAt=missing['latestReceiptObservedAt'],latestReceiptAgeSeconds=missing['latestReceiptAgeSeconds'],parentReadMs=round((time.perf_counter()-read_begin)*1000,3))
+                return {**unavailable('fresh-exact-frame-unavailable'),'selectedImageUnavailable':missing,
+                        'note':'A selected current camera had no exact fresh image. No image was sent to the decision provider. Select another currently available source or an explicit stored reference; this is not a negative observation.'}
         parent_times=[p["observedAt"] for p,_ in parents.values()]
         first=min(parent_times,key=stamp);last=max(parent_times,key=stamp)
         span_ms=round((stamp(last)-stamp(first))*1000,3)
