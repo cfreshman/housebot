@@ -9,6 +9,7 @@ import {nativePlaybackFollowup} from './continuity-followup.mjs'
 import {recoveryImport,recoveryEntry} from './video-recovery-followup.mjs'
 import {mapRecoveryImport,mapRecoveryEntry,mapRecoveryMedia,verifyMapPreimage} from './map-recovery-followup.mjs'
 import {startupVersion} from './owner-startup-followup.mjs'
+import {promptPreimage,promptSharedImport,promptEntry} from './video-prompt-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -33,6 +34,12 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--video-prompt-followup')){
+ if(version!=='2027.01.01.267')throw Error('Verify exact camera-prompt guest release');
+ const expected={'index.html':'81ead2caba0cd31fc0c813dd4481d1aba3d576ab8661c376d7a9bcc06d8f0c94','guest.mjs':'9f012c636e263d49d0c797e1da8e0b34270db482785a00e8c19becfd364f4d9c','new-host-index.html':'b6708d40681776c287cba4a3ebd67a07cc4d04736b181c658bf1d837bac9a465','new-host-guest.mjs':'e07db04b397cfeb5e056b1205e6f07a59d240cfe cce18df573623585648dc37f'.replace(' ','')};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,want] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=promptPreimage(src(path),want),value=path.endsWith('.html')?promptEntry(before,'guest.mjs','2027.01.01.259'):promptSharedImport(before);writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:hash(before),after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest camera prompt follow-up');process.exit(0)
+}
 if(process.argv.includes('--owner-startup-followup')){
  if(version!=='2027.01.01.255')throw Error('Verify exact owner startup release');
  const expected={"index.html": "8df97117c6b3059e7b8c95cd4531b8f533865e190a40c47be49fe50ef4f33ece", "new-host-index.html": "a5a86fdc53fb67e90ceb5b86a38dd4eab17bbb1410e9a03b08e7fe4294b13139", "guest.mjs": "31e66f744c56a45ed473bc403b74cef1f1a23a61fb706370064f00b2a64785c8", "new-host-guest.mjs": "beaecd8c1d837112368bdc34d1e86d5ca06027ea1dbe86553fb32d2a772606bb"};

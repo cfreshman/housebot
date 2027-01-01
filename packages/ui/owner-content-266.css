@@ -1,0 +1,31 @@
+/* Companion only: put the page title, notice, list and controls inside the same bento.
+   Media views keep their existing card grid and sizing; the PWA shell/safe-area is untouched. */
+html:root body #shell.hb-home[data-current-view]:not([data-current-view="room"],[data-current-view="cameras"],[data-current-view="ipad"]) #page {
+ background:var(--surface)!important;
+ margin:0 9px;
+ border-radius:var(--card-radius);
+ padding:8px 12px 12px;
+}
+#shell.hb-home[data-current-view]:not([data-current-view="room"],[data-current-view="cameras"]) #page>.heading {
+ margin:0 0 4px;
+ padding:0;
+}
+#shell.hb-home #page>#notice:empty {display:none}
+/* A call history is one list inside the content bento, not a stack of cards. */
+#shell.hb-home[data-current-view="history"] .calls-library .calls-list:not([hidden]) {
+ grid-template-columns:minmax(0,1fr);gap:0;
+}
+#shell.hb-home[data-current-view="history"] .calls-library .calls-row.hb-card {
+ background:transparent!important;border-radius:0!important;padding:9px 2px;margin:0;
+}
+#shell.hb-home[data-current-view="history"] .calls-library .calls-detail:not([hidden]) {
+ background:transparent;padding:4px 0;
+}
+/* Existing Settings groups retain their headings, controls and ordering. */
+#shell.hb-home[data-current-view="settings"] #pane-settings .hb-preferences {gap:16px}
+#shell.hb-home[data-current-view="settings"] #pane-settings .hb-preferences>.hb-card {
+ background:transparent;padding:0;
+}
+#shell.hb-home[data-current-view="settings"] .hb-owner-sun-setting {padding:0;background:transparent}
+/* The pairing gate is already a bento; make its fill explicit for both canvases. */
+html:root body #shell.hb-home #gate:not([hidden]) {background:var(--surface)!important}
