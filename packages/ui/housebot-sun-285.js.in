@@ -1,0 +1,25 @@
+/* The installed Station solar simulation, exact shader and palette/hue functions. */
+(()=>{
+/*__HB_STATION_SOLAR_SOURCE__*/
+
+const root=document.documentElement,key='housebot:owner-sun-background-v1',meta=document.querySelector('meta[name="theme-color"]'),guest=root.classList.contains('hb-visit'),purple=guest?'#130D21':'#1B142D';
+let enabled=true,layer=null,stopRenderer=null,bodyObserver=null;
+try{enabled=localStorage.getItem(key)!=='false'}catch{}
+function paintMode(){root.toggleAttribute('data-hb-owner-sun',enabled);root.toggleAttribute('data-hb-sun-purple',!enabled);if(meta)meta.content=enabled?'#000000':purple}
+function stop(){bodyObserver?.disconnect();bodyObserver=null;stopRenderer?.();stopRenderer=null;layer?.remove();layer=null;root.removeAttribute('data-hb-owner-sun-fallback')}
+function start(){
+ if(!enabled||layer)return;
+ if(!document.body){bodyObserver??=new MutationObserver(()=>{if(document.body){bodyObserver.disconnect();bodyObserver=null;start()}});bodyObserver.observe(root,{childList:true,subtree:true});return}
+ const c=document.createElement('canvas');c.id='hb-owner-solar';c.setAttribute('aria-hidden','true');document.body.prepend(c);layer=c;
+ let renderer=null,stopped=false,edgeObserver=null,edgeBoot=null,edgeFrame=0;
+ const headerNode=()=>document.querySelector(guest?'body>header.housebot-header':'#shell.hb-home header.housebot-header'),navNode=()=>document.querySelector(guest?'#actions':'#shell.hb-home #views>nav');
+ const edge=()=>{if(stopped||!enabled)return;const header=headerNode(),nav=navNode();if(!header||!nav)return;const h=header.getBoundingClientRect(),n=nav.getBoundingClientRect();if(!h.height)return;const top=parseFloat(getComputedStyle(root).getPropertyValue('--hb-owner-sun-top-clip'))||0,gutter=h.top-(c.hidden?0:c.getBoundingClientRect().top)-top,gap=gutter>0?gutter:7;const value=gap+'px';if(root.style.getPropertyValue('--hb-owner-sun-edge-gap')!==value){root.style.setProperty('--hb-owner-sun-edge-gap',value);cancelAnimationFrame(edgeFrame);edgeFrame=requestAnimationFrame(edge);return}const bottom=c.hidden?Math.max(innerHeight,root.clientHeight):c.getBoundingClientRect().bottom;if(!n.height){root.style.removeProperty('--hb-owner-sun-mask-bottom');return}const mask=Math.max(0,bottom-(n.bottom+gap))+'px';if(root.style.getPropertyValue('--hb-owner-sun-mask-bottom')!==mask)root.style.setProperty('--hb-owner-sun-mask-bottom',mask)};
+ const bindEdge=()=>{const header=headerNode(),nav=navNode(),shell=document.querySelector(guest?'body':'#shell.hb-home'),views=document.querySelector(guest?'#app':'#views');if(!header||!nav||!shell||!views)return;edgeBoot?.disconnect();edgeBoot=null;if(globalThis.ResizeObserver){edgeObserver=new ResizeObserver(edge);for(const e of [root,shell,header,views,nav,c])edgeObserver.observe(e)}edge()};
+ edgeBoot=new MutationObserver(bindEdge);edgeBoot.observe(root,{childList:true,subtree:true});bindEdge();addEventListener('resize',edge,{passive:true});
+ stopRenderer=()=>{stopped=true;renderer?.close();cancelAnimationFrame(edgeFrame);edgeObserver?.disconnect();edgeBoot?.disconnect();removeEventListener('resize',edge);root.style.removeProperty('--hb-owner-sun-edge-gap');root.style.removeProperty('--hb-owner-sun-mask-bottom')};
+ renderer=createSolarRenderer(c,{active:()=>enabled&&!stopped,onFallback(){if(stopped||!enabled)return;root.setAttribute('data-hb-owner-sun-fallback','');c.hidden=true;edge()},onReady(){if(stopped||!enabled)return;c.hidden=false;root.removeAttribute('data-hb-owner-sun-fallback');edge()}});
+}
+function set(value){enabled=value===true;try{localStorage.setItem(key,String(enabled))}catch{}paintMode();if(enabled)start();else stop()}
+function mountSetting(parent){const label=document.createElement('label');label.className='settings-row hb-owner-sun-setting';const text=document.createElement('span'),toggle=document.createElement('input');text.textContent='Sun background';toggle.type='checkbox';toggle.checked=enabled;toggle.addEventListener('change',()=>set(toggle.checked));label.append(text,toggle);parent.append(label);return label}
+window.HousebotOwnerSun={mountSetting};paintMode();if(enabled)start();
+})();

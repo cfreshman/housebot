@@ -14,7 +14,7 @@ body.station-generic .generic-room .hb-splat-status[data-state="loading"],body.s
 @media(max-width:620px){body.station-generic .generic-header .brand{flex-wrap:wrap;gap:3px 8px}body.station-generic .generic-wordmark{font-size:23px}body.station-generic .generic-wordmark .housebot-mark{height:32px;width:32px}}
 
 body.station-generic .generic-room-preview{position:relative;flex:1;display:flex;min-height:300px}body.station-generic #generic-no-scan{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font:500 16px var(--sans);background:#000;margin:0;z-index:3;pointer-events:none}
-body.station-generic .generic-pace,body.station-generic .generic-storage{display:flex;flex-direction:column;gap:12px}body.station-generic .generic-pace .pace-rail{height:10px;background:#252525;position:relative;border-radius:5px;overflow:visible}body.station-generic .generic-pace .pace-rail i{height:10px;display:block;position:absolute;border-radius:5px}body.station-generic #pace-used-fill{background:var(--brand-primary,#098DEB)}body.station-generic #pace-target-fill{width:2px;background:#fff;top:-4px;height:18px}body.station-generic #pace-gap-fill{background:repeating-linear-gradient(135deg,transparent,transparent 4px,#fff6 4px,#fff6 6px)}body.station-generic .generic-pace .pace-headline,body.station-generic .generic-pace .pace-ticks,body.station-generic .generic-pace .pace-foot{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}body.station-generic .generic-pace .pace-headline{margin:0 0 12px}body.station-generic .generic-pace .pace-used b{font:700 31px var(--sans)}body.station-generic .generic-pace .pace-foot,body.station-generic .generic-pace .pace-ticks{color:var(--muted);font:13px var(--sans);margin-top:9px}body.station-generic .generic-pace[data-tone=over] .pace-verdict{color:#FF343D}body.station-generic .generic-pace[data-tone=under] .pace-verdict{color:#F5D000}
+body.station-generic .generic-pace,body.station-generic .generic-storage{display:flex;flex-direction:column;gap:12px}body.station-generic .generic-pace .pace-rail{height:10px;background:#252525;position:relative;border-radius:5px;overflow:visible}body.station-generic .generic-pace .pace-rail i{height:10px;display:block;position:absolute;border-radius:5px}body.station-generic #pace-used-fill{background:var(--brand-primary,#098DEB)}body.station-generic #pace-target-fill{width:2px;background:#fff;top:-4px;height:18px}body.station-generic #pace-gap-fill{background:repeating-linear-gradient(135deg,transparent,transparent 4px,#fff6 4px,#fff6 6px)}body.station-generic .generic-pace .pace-headline,body.station-generic .generic-pace .pace-ticks,body.station-generic .generic-pace .pace-foot{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}body.station-generic .generic-pace .pace-headline{margin:0 0 12px}body.station-generic .generic-pace .pace-used b{font:700 31px var(--sans)}body.station-generic .generic-pace .pace-foot,body.station-generic .generic-pace .pace-ticks{color:var(--muted);font:13px var(--sans);margin-top:9px}body.station-generic .generic-pace[data-tone=over] .pace-verdict{color:#F5D000}body.station-generic .generic-pace[data-tone=under] .pace-verdict{color:var(--muted)}body.station-generic .generic-pace[data-overage=true] #pace-gap-fill{background:#F5D000}
 body.station-generic #storage-volumes{display:grid;gap:12px}body.station-generic .storage-volume{display:grid;grid-template-columns:1fr auto;gap:5px 12px;align-items:center;font:500 15px var(--sans)}body.station-generic .storage-volume small{color:var(--muted);font:400 12px var(--sans);text-align:right}body.station-generic .storage-volume .storage-rail{height:5px;border-radius:3px;overflow:hidden;background:#252525;grid-column:1/-1}body.station-generic .storage-volume i{display:block;height:100%;background:var(--brand-primary,#098DEB)}body.station-generic .generic-usage-settings{max-width:590px;display:grid;gap:8px}body.station-generic .generic-usage-settings h3{font:600 21px var(--sans);margin:0}body.station-generic .generic-usage-settings select{height:44px;background:#131313;border:0;border-radius:6px;color:var(--ink);padding:10px;font:500 16px var(--sans)}
 
 @media(min-width:851px){body.station-generic .generic-room{min-height:clamp(300px,45dvh,620px)}body.station-generic .generic-room #hb-mini-scene{min-height:245px}body.station-generic .generic-room-preview{min-height:245px}body.station-generic .generic-music{gap:14px}body.station-generic .generic-now-playing .cover-frame{max-width:185px}}
@@ -22,7 +22,11 @@ body.station-generic #storage-volumes{display:grid;gap:12px}body.station-generic
 /* Keep the summary card intrinsic, not a percentage-height child of its auto-height grid row. */
 body.station-generic .generic-pace #pace-data{height:auto;display:flex;flex-direction:column;gap:7px}
 body.station-generic .generic-pace .pace-gauge{display:flex;flex-direction:column;margin-inline:2px;gap:5px}
-body.station-generic .generic-pace .pace-ticks span{position:static;transform:none}
+/* Keep the original Station seven-day tick centers aligned to the segmented rail. */
+body.station-generic .generic-pace .pace-ticks{height:1em;flex:none}
+body.station-generic .generic-pace .pace-ticks span{position:absolute;transform:translate(-50%,-50%)}
+body.station-generic .generic-pace .pace-ticks span:first-child{transform:translate(0,-50%)}
+body.station-generic .generic-pace .pace-ticks span:last-child{transform:translate(-100%,-50%)}
 @media(min-width:851px) and (max-height:800px){
  body.station-generic .station{padding:14px;gap:14px}
  body.station-generic .generic-dashboard{gap:14px;grid-template-rows:minmax(0,1fr) auto;align-content:start}
@@ -124,3 +128,98 @@ body.station-generic .station:has(.generic-dashboard:not([hidden])) .generic-hea
  body.station-generic .storage-volume small{font-size:11px}
  body.station-generic .storage-volume .storage-rail{height:6px}
 }
+
+/* Original personal Station music-card presentation, within the generic three-column grid. */
+body.station-generic .generic-dashboard>.generic-music.music-card{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:14px;padding:clamp(12px,1.2vw,20px);min-width:0;min-height:0;align-self:stretch;justify-self:stretch;container-type:size}
+body.station-generic .generic-music .cover-frame{width:min(100%, max(0px, calc(100cqh - 185px)));max-width:none;aspect-ratio:1;position:relative;display:grid;place-items:center;background:#151515;overflow:hidden;border-radius:4px;align-self:center;flex:none}
+body.station-generic .generic-music:has(#media-state:not([hidden])) .cover-frame{width:min(100%,max(0px,calc(100cqh - 215px)))}
+body.station-generic .generic-music .cover-frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+body.station-generic .generic-music #cover-empty{font:500 15px var(--sans);color:var(--dim);padding:12px;text-align:center}
+body.station-generic .generic-music .media{width:100%;margin:0;padding:0;background:transparent;border-radius:0;border:0;display:flex;flex-direction:column;gap:0;min-width:0;flex:none}
+body.station-generic .generic-music .media-line{display:block}
+body.station-generic .generic-music #track-title{display:block;font:650 clamp(17px,1.56vw,30px)/1.06 var(--sans);white-space:normal;overflow-wrap:anywhere;letter-spacing:-.045em;max-height:2.15em;overflow:hidden}
+body.station-generic .generic-music #media-state{display:block;font:600 14px var(--sans);color:var(--muted);margin-top:8px}
+body.station-generic .generic-music .media-artist{font:500 clamp(14px,1.1vw,21px)/1.2 var(--sans);margin:5px 0 11px;white-space:normal;overflow:hidden;max-height:2.4em;color:var(--muted)}
+body.station-generic .generic-music .media-progress{margin:0;display:flex;flex-direction:column;align-items:stretch;gap:8px}
+body.station-generic .generic-music .progress-rail{height:5px;border-radius:2px;flex:none;background:#303a3e}
+body.station-generic .generic-music #media-fill{background:var(--green)}
+body.station-generic .generic-music .media-progress>span{color:var(--muted);font:550 16px var(--sans);text-align:right}
+@media(max-width:850px){body.station-generic .generic-dashboard>.generic-music.music-card{container-type:normal;min-height:0;justify-content:flex-start;gap:14px}body.station-generic .generic-music .cover-frame,body.station-generic .generic-music:has(#media-state:not([hidden])) .cover-frame{width:min(100%,240px)}body.station-generic .generic-music #track-title{font-size:21px}body.station-generic .generic-music .media-artist{font-size:16px}}
+
+/* Weather/clock retain the original Station reading order. No music/pace changes. */
+body.station-generic .generic-header-right{display:flex;align-items:center;justify-content:flex-end;gap:clamp(14px,2vw,32px);margin-left:auto;min-width:0}
+body.station-generic .generic-weather{display:flex;gap:12px;align-items:center;min-width:0}
+body.station-generic .generic-weather[hidden]{display:none}
+body.station-generic .generic-weather>strong{font:650 clamp(24px,3vw,46px)/.95 var(--sans);letter-spacing:-.045em;white-space:nowrap;color:var(--ink)}
+body.station-generic .generic-weather>div{min-width:0}
+body.station-generic .generic-weather span,body.station-generic .generic-weather small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:clamp(90px,18vw,300px)}
+body.station-generic .generic-weather span{font:650 15px/1.25 var(--sans);letter-spacing:.04em}
+body.station-generic .generic-weather small{font:500 13px/1.15 var(--sans);color:var(--muted);margin-top:4px}
+body.station-generic .generic-clock{justify-content:flex-end;flex:none;font-size:clamp(24px,3vw,48px)}
+body.station-generic .generic-clock small{display:block;text-align:right;white-space:nowrap}
+@media(max-width:620px){body.station-generic .generic-header-right{width:100%;justify-content:flex-end;gap:12px}body.station-generic .generic-weather{margin-right:auto;gap:6px}body.station-generic .generic-weather span{font-size:11px}body.station-generic .generic-weather small{font-size:11px}body.station-generic .generic-clock{font-size:24px;gap:7px}body.station-generic .generic-clock small{font-size:10px}}
+
+/* Shared volume row: free space is the headline; the blue rail is used capacity. */
+body.station-generic .storage-volume{grid-template-columns:minmax(0,1fr) auto}
+body.station-generic .storage-volume>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.station-generic .storage-volume .storage-amount{font:650 clamp(14px,1.1vw,18px) var(--sans);text-align:right;white-space:nowrap;color:var(--ink,#fff)}
+
+/* Original independent Station columns: natural music card, flexible storage; room/pace independent. */
+body.station-generic .generic-sidebar{display:flex;flex-direction:column;min-width:0;min-height:0;gap:14px}
+body.station-generic .generic-left-stack{grid-area:left}
+body.station-generic .generic-right-stack{grid-area:right}
+body.station-generic .generic-sidebar>.bento{background:#000;border:0;border-radius:12px;min-width:0;width:100%;max-width:100%;align-self:stretch;overflow:hidden}
+body.station-generic .generic-left-stack>.generic-room{display:flex;flex:1 1 0;min-height:0;padding:clamp(10px,1.1vw,18px)}
+body.station-generic .generic-left-stack>.generic-pace{display:flex;flex:0 0 auto;min-height:0;padding:clamp(10px,1.1vw,18px);gap:6px}
+body.station-generic .generic-right-stack>.generic-storage{display:flex;flex:0 0 auto;min-height:0;height:auto;padding:clamp(10px,1.1vw,18px);gap:10px}
+body.station-generic .generic-right-stack>.generic-music.music-card{display:flex;flex:0 0 auto;flex-direction:column;justify-content:flex-start;align-items:stretch;align-self:stretch;width:100%;max-width:100%;gap:14px;padding:clamp(12px,1.2vw,20px);min-width:0;min-height:0;height:auto;container-type:normal}
+body.station-generic .generic-right-stack .generic-music .cover-frame,body.station-generic .generic-right-stack .generic-music:has(#media-state:not([hidden])) .cover-frame{width:100%;max-width:100%;max-height:none;aspect-ratio:1;flex:none;align-self:center}
+body.station-generic .generic-right-stack .generic-music .media-line{display:flex;align-items:center;gap:8px;min-width:0}
+body.station-generic .generic-right-stack .generic-music #track-title{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:none;line-height:1.15;height:1.15em}
+body.station-generic .generic-right-stack .generic-music #media-state{flex:none;margin-top:0;white-space:nowrap;line-height:1}
+body.station-generic .generic-right-stack .generic-music .media-artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:none;min-height:1.2em;height:1.2em;line-height:1.2}
+body.station-generic .generic-right-stack .generic-music .media-progress>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2;height:1.2em}
+body.station-generic .generic-left-stack>.generic-pace{block-size:clamp(164px,10.42vw,200px)}
+body.station-generic .generic-left-stack .generic-pace #pace-data{flex:1 1 0;justify-content:space-evenly;min-height:0;gap:6px}
+body.station-generic .generic-right-stack .generic-storage #storage-volumes{flex:0 0 auto;align-content:start;gap:10px}
+body.station-generic .generic-right-stack .storage-volume{grid-template-columns:minmax(0,1fr) auto}
+body.station-generic .generic-right-stack .storage-volume>span,body.station-generic .generic-right-stack .storage-volume>small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media(min-width:851px){
+ body.station-generic .generic-dashboard{grid-template-areas:"left visualizer right";grid-template-rows:minmax(0,1fr)}
+}
+@media(min-width:851px) and (max-height:800px){
+ body.station-generic .generic-sidebar>.generic-room,body.station-generic .generic-sidebar>.generic-pace,body.station-generic .generic-sidebar>.generic-storage{padding:10px}
+}
+@media(max-width:850px){
+ body.station-generic .generic-sidebar{display:contents}
+ body.station-generic .generic-left-stack>.generic-room{grid-area:room;min-height:230px}
+ body.station-generic .generic-left-stack>.generic-pace{grid-area:pace;min-height:140px}
+ body.station-generic .generic-right-stack>.generic-storage{grid-area:storage;min-height:140px}
+ body.station-generic .generic-right-stack>.generic-music{grid-area:music}
+ 
+}
+
+/* Main thumbnail has no visible title row; retain its exact existing open-Room action. */
+body.station-generic .generic-room .generic-room-open{position:absolute;inset:0;pointer-events:none;z-index:4;width:100%;height:100%;background:transparent;border:0;padding:0;cursor:pointer;outline:none}
+body.station-generic .generic-room .generic-room-open:focus-visible{outline:2px solid var(--brand-primary,#098DEB);outline-offset:-2px;border-radius:6px}
+
+/* Original Webcast globe beneath the flexible Room; pace/music/storage remain intrinsic or fixed. */
+body.station-generic .generic-left-stack>.generic-globe{display:grid;place-items:center;flex:0 0 auto;block-size:clamp(150px,27dvh,290px);padding:8px;min-height:0}
+body.station-generic #webcast-globe{display:grid;place-items:center;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden}
+body.station-generic #webcast-globe canvas{display:block;max-width:100%;max-height:100%;aspect-ratio:1}
+body.station-generic .generic-right-stack>.generic-pace{display:flex;flex:0 0 auto;min-height:0;block-size:clamp(164px,10.42vw,200px);padding:clamp(10px,1.1vw,18px);gap:6px}
+body.station-generic .generic-right-stack .generic-pace #pace-data{flex:1 1 0;justify-content:space-evenly;min-height:0;gap:6px}
+@media(min-width:851px) and (min-height:801px){}
+@media(min-width:851px) and (max-height:800px){body.station-generic .generic-right-stack>.generic-pace{block-size:150px;padding:10px}}
+@media(max-width:850px){body.station-generic .generic-dashboard{grid-template-areas:"visualizer" "room" "globe" "music" "storage" "pace"}body.station-generic .generic-left-stack>.generic-globe{grid-area:globe;block-size:clamp(175px,48vw,290px)}body.station-generic .generic-right-stack>.generic-pace{grid-area:pace;block-size:164px}}
+
+@media(min-width:851px) and (max-height:700px){body.station-generic .generic-right-stack{gap:8px}body.station-generic .generic-right-stack>.generic-pace{block-size:140px}body.station-generic .generic-right-stack>.generic-music.music-card{padding:10px}}
+
+/* Selected Station tabs use the same Phosphor 2.1.1 filled counterparts as mobile. */
+.station-view-switch .station-nav-filled{display:none}
+.station-view-switch button[aria-pressed="true"] .station-nav-outline{display:none}
+.station-view-switch button[aria-pressed="true"] .station-nav-filled{display:inline}
+ 
+/* The date and time share the same visual scale. */
+body.station-generic .generic-clock small{font:inherit;color:var(--ink)}
+@media(max-width:620px){body.station-generic .generic-clock{font-size:clamp(16px,4.6vw,24px);gap:7px}}

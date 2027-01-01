@@ -183,7 +183,7 @@ Use the route receipt number, not an unrelated current PID. After recovery, veri
 
 ## Owner Home music
 
-The paired owner Home uses the existing Rain media provider and typed music actions. Release the two owner modules together using the supported existing owner publisher lifecycle. Confirm that no intercom is active before applying; do not alter pairing or guest authority. Use the actual resolved assembly path, not an unresolved alias; preview and plan do not restart anything.
+The paired owner Home uses the existing Rain media provider and typed music actions. Release the two owner modules together, or the mapped `home-music-provider.mjs` alone when only its implementation changes, using the supported existing owner publisher lifecycle. A publisher-only or arbitrary mixed release is not supported. Confirm that no intercom is active before applying; do not alter pairing or guest authority. Use the actual resolved assembly path, not an unresolved alias; preview and plan do not restart anything.
 
 ```powershell
 & $py -B tools/component-release.py preview H/research/housebot-app-stage/publisher-entry.mjs H/research/housebot-app-stage/home-music-provider.mjs @target

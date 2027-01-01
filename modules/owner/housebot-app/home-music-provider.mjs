@@ -10,12 +10,21 @@ export function createOwnerHomeMusic({authority,ownerCode,activeOwner,musicActio
 // Fixed existing loopback Station read projection. This does not expose a local
 // URL or accept an arbitrary path. Preserve the existing Station receipt semantics.
 // Existing Station projection produces human labels only, never the configured paths.
-const humanVolumeLabel=label=>typeof label==='string'&&(label==='Media host'||label.startsWith('Main · ')&&label.slice(7).split(' / ').every(part=>/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(part)));
+// GENERATED label validation from the authoritative Station summary source.
+export function humanVolumeLabel(value){
+ if(typeof value!=='string'||/[\x00-\x1f\x7f/\\]/.test(value))return null;
+ const label=value.trim();if(!label||label.length>64)return null;
+ if(/^[A-Za-z]:$/.test(label))return label.toUpperCase();
+ if(/^[^:]+ \([A-Za-z]:\)$/.test(label))return label.slice(0,-3)+label.slice(-3).toUpperCase();
+ return label.includes(':')?null:label;
+}
+const legacyVolumeLabel=label=>typeof label==='string'&&(label==='Media host'||label.startsWith('Main · ')&&label.slice(7).split(' / ').every(part=>/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(part)));
+const acceptedVolumeLabel=value=>humanVolumeLabel(value)??(legacyVolumeLabel(value)?value:null);
 export async function readHomeStationSummary({origin,fetchImpl=fetch}){
  const url=new URL(origin);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1')throw Error('Local Station required');
  const response=await fetchImpl(new URL('/api/station-summary',url),{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});
  if(!response.ok)throw Error('Station summary unavailable');
- const data=await response.json(),volumes=(Array.isArray(data?.volumes)?data.volumes:[]).filter(v=>humanVolumeLabel(v?.label)&&Number.isSafeInteger(v.total)&&v.total>0&&Number.isSafeInteger(v.free)&&v.free>=0&&v.free<=v.total).map(({label,total,free})=>({label,total,free}));
+ const data=await response.json(),volumes=(Array.isArray(data?.volumes)?data.volumes:[]).filter(v=>acceptedVolumeLabel(v?.label)&&Number.isSafeInteger(v.total)&&v.total>0&&Number.isSafeInteger(v.free)&&v.free>=0&&v.free<=v.total).map(({label,total,free})=>({label:acceptedVolumeLabel(label),total,free}));
  const sample=data?.providers?.codex,w=Array.isArray(sample?.value?.windows)?sample.value.windows.find(x=>x.minutes===10080):null,providers={};
  if(Number.isFinite(sample?.at)&&w&&Number.isFinite(w.remaining)&&w.remaining>=0&&w.remaining<=100&&Number.isFinite(w.resetsAt))providers.codex={at:sample.at,value:{windows:[{minutes:10080,remaining:w.remaining,resetsAt:w.resetsAt}]}};
  return {providers,volumes};

@@ -1,5 +1,6 @@
 // Extracted existing Station procedural Sun renderer. No personalized services.
 const stationSuspended=()=>document.documentElement.dataset.crtSuspended==='true';
+/* BEGIN SHARED SOLAR RENDERER */
 const SOLAR_HUE_TIME_SCALE=1; // Temporary visual review can use 100; texture clock is separate.
 
 function createSolarHueWander(seed=(Math.random()*4294967296)>>>0,{meanWait=240,transitionScale=1,onJump=null}={}){
@@ -148,16 +149,6 @@ function createSolarPalette(){
 
 }
 
-(function installSolarSim(){
-
- if(document.body.dataset.stationSolarSim!=='true')return;
-
- const c=document.createElement('canvas');c.id='solar-sim';c.setAttribute('aria-hidden','true');document.body.prepend(c);
-
- const gl=c.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'});if(!gl){document.body.dataset.stationSolarSim='false';document.body.dataset.stationSun='true';return}
-
- const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error('Solar shader failed');return s};
-
  const vs='attribute vec2 position;void main(){gl_Position=vec4(position,0.,1.);}';
 
  const fs=`precision highp float;
@@ -174,7 +165,7 @@ function createSolarPalette(){
 
  vec2 xy=(gl_FragCoord.xy-.5*res)/res.x;vec2 disk=xy*.66;
 
- float t=time*.0168;vec2 p=xy*13.0+vec2(t*.14,-t*.08);
+ float t=time*.0672;vec2 p=xy*13.0+vec2(t*.14,-t*.08);
 
  vec2 flow=vec2(fbm(p*.72+vec2(t*.12,4.)),fbm(p*.77+vec2(7.,-t*.14)));
 
@@ -202,28 +193,27 @@ function createSolarPalette(){
 
  }`;
 
- try{
-
- const pr=gl.createProgram();gl.attachShader(pr,compile(gl.VERTEX_SHADER,vs));gl.attachShader(pr,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error();
-
- gl.useProgram(pr);const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
-
- const ur=gl.getUniformLocation(pr,'res'),ut=gl.getUniformLocation(pr,'time'),up=gl.getUniformLocation(pr,'palette[0]');let last=-1000,solarStart=null;
-
+// Shared Station and mobile lifecycle. WebGL objects must be rebuilt after context restoration.
+function createSolarRenderer(c,{active=()=>true,onFallback=()=>{},onReady=()=>{}}={}){
+ let gl,pr,buf,vsObj,fsObj,raf=0,last=-1000,solarStart=null,stopped=false,contextReady=false,needsReady=true,ut,up;
  const wander=createSolarHueWander(undefined,{transitionScale:Math.max(1,SOLAR_HUE_TIME_SCALE*.15)}),palette=createSolarPalette();
-
- function resize(){const w=Math.min(960,innerWidth);c.width=w;c.height=Math.round(w*innerHeight/innerWidth);gl.viewport(0,0,c.width,c.height);gl.uniform2f(ur,c.width,c.height)}
-
- resize();addEventListener('resize',resize,{passive:true});
-
- let solarFrame=0;
-
- function frame(ms){solarFrame=0;if(stationSuspended())return;solarFrame=requestAnimationFrame(frame);if(document.hidden||ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE)));gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
-
- if(!stationSuspended())solarFrame=requestAnimationFrame(frame);
-
- document.addEventListener("station-display-power",()=>{if(stationSuspended()){cancelAnimationFrame(solarFrame);solarFrame=0}else if(!solarFrame)solarFrame=requestAnimationFrame(frame)});
-
- }catch{document.body.dataset.stationSolarSim='false';document.body.dataset.stationSun='true'}
-
+ const cancel=()=>{cancelAnimationFrame(raf);raf=0};
+ const usable=()=>!stopped&&active()&&!document.hidden&&contextReady&&gl&&!gl.isContextLost();
+ const fallback=()=>{if(stopped)return;contextReady=false;cancel();onFallback()};
+ const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error('Solar shader failed');return s};
+ const resize=()=>{if(!contextReady||stopped||!gl||gl.isContextLost())return;const w=Math.min(960,innerWidth);c.width=w;c.height=Math.round(w*innerHeight/innerWidth);gl.viewport(0,0,c.width,c.height);gl.uniform2f(gl.getUniformLocation(pr,'res'),c.width,c.height)};
+ function frame(ms){raf=0;if(!usable())return;raf=requestAnimationFrame(frame);if(ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE)));gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(needsReady){needsReady=false;onReady()}}
+ function sync(){if(!usable()){cancel();return}if(!raf)raf=requestAnimationFrame(frame)}
+ function init(){if(stopped)return;cancel();contextReady=false;try{gl=c.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'});if(!gl||gl.isContextLost()){fallback();return}
+  pr=gl.createProgram();vsObj=compile(gl.VERTEX_SHADER,vs);fsObj=compile(gl.FRAGMENT_SHADER,fs);gl.attachShader(pr,vsObj);gl.attachShader(pr,fsObj);gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('Solar shader failed');gl.useProgram(pr);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);ut=gl.getUniformLocation(pr,'time');up=gl.getUniformLocation(pr,'palette[0]');contextReady=true;needsReady=true;resize();sync()
+ }catch{fallback()}}
+ const lost=e=>{e.preventDefault();fallback()},restored=()=>init();c.addEventListener('webglcontextlost',lost);c.addEventListener('webglcontextrestored',restored);addEventListener('resize',resize,{passive:true});document.addEventListener('visibilitychange',sync);init();
+ return {sync,close(){if(stopped)return;stopped=true;cancel();c.removeEventListener('webglcontextlost',lost);c.removeEventListener('webglcontextrestored',restored);removeEventListener('resize',resize);document.removeEventListener('visibilitychange',sync);if(gl&&!gl.isContextLost())try{if(buf)gl.deleteBuffer(buf);if(pr)gl.deleteProgram(pr);if(vsObj)gl.deleteShader(vsObj);if(fsObj)gl.deleteShader(fsObj);gl.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}}
+}
+/* END SHARED SOLAR RENDERER */
+(function installSolarSim(){
+ if(document.body.dataset.stationSolarSim!=='true')return;
+ const c=document.createElement('canvas');c.id='solar-sim';c.setAttribute('aria-hidden','true');document.body.prepend(c);
+ const renderer=createSolarRenderer(c,{active:()=>!stationSuspended(),onFallback(){c.hidden=true;document.body.dataset.stationSolarSim='false';document.body.dataset.stationSun='true'},onReady(){c.hidden=false;document.body.dataset.stationSolarSim='true';delete document.body.dataset.stationSun}});
+ document.addEventListener('station-display-power',renderer.sync);
 })();

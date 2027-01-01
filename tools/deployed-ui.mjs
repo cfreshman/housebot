@@ -33,6 +33,13 @@ import {homeSolidJS,homeSolidCSS,homeSourceLessJS,homeSourceLessCSS,homeStepApp,
 import {housebotSansHTML,housebotSansVersion,housebotSansWorker} from './housebot-sans-followup.mjs'
 import {homeSummaryJS,homeSummaryApp,homeSummaryHTML,homeSummaryVersion,homeSummaryWorker} from './housebot-home-summary-followup.mjs'
 import {stationSummaryPresentation} from './station-summary-extract.mjs'
+import {paceApp,paceVersion,paceHTML,paceWorker,pacePlayer,paceCSS,paceSummary} from './housebot-home-pace-followup.mjs'
+import {stationPaceVisual} from './station-pace-visual-extract.mjs'
+import {storageApp,storageVersion,storageHTML,storageWorker,storagePlayer,storageCSS,storageSummary} from './housebot-home-storage-followup.mjs'
+import {stationPaceVisual as stationSummaryVisual} from './station-summary-visual-extract.mjs'
+import {colorApp,colorVersion,colorHTML,colorWorker,colorPlayer,colorCSS,colorSummary} from './housebot-home-pace-color-followup.mjs'
+import {solarEntry,ownerEntry,captureLauncher,solarSource,capture285} from './housebot-sun-capture-followup.mjs'
+import {captureVersion,appVersion,solar286Entry,solar286,workerVersion} from './housebot-acoustic-capture-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const tool=file=>join(root,'tools',file)
 const read=p=>readFileSync(p,'utf8')
@@ -82,8 +89,13 @@ const homeSolidMode=process.argv.includes('--home-controls-followup')
 const homeSourceLessMode=process.argv.includes('--home-source-less-followup')
 const housebotSansMode=process.argv.includes('--housebot-sans-followup')
 const homeSummaryMode=process.argv.includes('--home-summary-followup')
-if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
-const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
+const homePaceMode=process.argv.includes('--home-pace-followup')
+const homeStorageMode=process.argv.includes('--home-storage-followup')
+const homePaceColorMode=process.argv.includes('--home-pace-color-followup')
+const sunCaptureMode=process.argv.includes('--housebot-sun-capture-followup')
+const acousticCaptureMode=process.argv.includes('--acoustic-capture-followup')
+if((followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode)&&(sensorMode||process.argv.includes('--include-sensor')))throw Error('Separate sensor update from camera continuity')
+const brand=sensorMode||followupMode||presentationMode||gestureMode||harnessMode||recoveryMode||mapMode||startupMode||brandMode||negativeMode||restoreMode||sunMode||sunCorrectionMode||sunSafeMode||viewportMode||ownerContentMode||promptMode||stabilityMode||ownerAudioMode||filmstripMode||sunDefaultMode||metadataMode||revealMode||headerStatusMode||roomProgressMode||homeMusicMode||homePolishMode||homeSolidMode||homeSourceLessMode||housebotSansMode||homeSummaryMode||homePaceMode||homeStorageMode||homePaceColorMode||sunCaptureMode||acousticCaptureMode?[]:run(tool('installed-ui.mjs'),site,'--deployed-site')
 function edit(name,modify){
  const path=join(site,name),source=read(path)
  const after=modify(source)
@@ -125,7 +137,100 @@ if(sensorMode||process.argv.includes('--include-sensor')){
     !nextWorker.includes('app.mjs?v='+version)||!nextWorker.includes('housebot-portable-sensor-v'+version))throw Error('Inconsistent sensor release')
  console.log('Sensor cache transition',current,version)
 }
-if(homeSummaryMode){
+if(acousticCaptureMode){
+ const generation=Number(next.split('.').at(-1)),priorGeneration=generation-1;
+ if(![286,287].includes(generation)||before.marker!=='2027.01.01.'+priorGeneration)throw Error('Verify exact prior acoustic release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ const patch=JSON.parse(read(join(root,'tools/ui-releases',String(generation),'capture-patches.json')));
+ if(generation===286){
+  apply("public/housebot/app.mjs",s=>captureVersion(s,285,286),"87c89a4e3681c25f20bde8c751e641b8f1e137c9cf3555cfae8b8f42c28f6eb4","06e49e0de3c029793331795e780ab638be6613500c007d6c1de2846a5a8e6864");
+  apply("public/housebot/root-app.mjs",s=>captureVersion(s,285,286),"0824e2210abada86070d98229dee997ca5e29efd1d7f89dce323829ec5226c69","7fcee969f37d9892b6bf954ea9a437de626bceda6bf805f94157e2066c413108");
+  apply("public/housebot/index.html",s=>appVersion(solar286Entry(s),285,286),"e8d9f812e3cf6f5cbf136a65d44bfb57e934ee697715bc1ec181c36e19f2c4f5","40075ed35e2bdbf5b762e0eaa591866e2d3bdb503a7728ed1c388394e425f5b2");
+  apply("public/housebot/root.html",s=>appVersion(solar286Entry(s),285,286),"fddb34bac588ab4bbf4f3029ab56bdbbe48dd123e0a884f6f950e8d63eb2f5de","c7c1632b8c78e4c7fa9716ac0048d29830a13c3e666f187859905967a6f0b807");
+  apply("public/harness-app.mjs",s=>appVersion(s,285,286),"6a78cd00631de97bf7c6ccc28222594f565c1ef25e34bd7f7405b0411911ddc7","2178ed2be8c2d1ed6111153aa63717bf6d921c795245ca28f9ca8fdc4398be86");
+  apply("public/harness-new-shell.html",s=>appVersion(s,285,286),"4b3fdbb3f2ccbd44dc50225ab2005f80a145985ff0f59ce7ae060ad9915b0981","47b9a315c71ae06ec1526c083773aa1db4645e1fc02fbfb0d55eae8edb1a3c23");
+  apply("public/host-layout-worker.js",s=>workerVersion(s,285,286),"867ee308d4c44de81a1da2fcbdbf7b4ebdb433ef60d1c768e2fb67d36dc1fc0b","ef56b07227fb91befb61b974e581095a9ab6a78d88d03287719a180188e840d1");
+  add('public/housebot/room-capture-286.mjs',capture285(homePreimage(read(join(base,'public/housebot/room-capture-285.mjs')),'bc32881ba60dee31c3a3382e336dd03b2dc0d86309c3eedbebade1959fb383bb'),patch),'ac3599b70bd0d4a6b93e022620ce6473ef6ece7907cc4cc5cce8fc0856d9859c');
+  add('public/housebot/room-capture-music.mjs',read(join(root,'tools/ui-releases/286/room-capture-music.mjs')),'28cac224ee1b3a7666a7bfb417aa1124a42973255e5d8e3b808fda53dcd87948');
+  add('public/housebot/housebot-sun-286.js',solar286(homePreimage(read(join(base,'public/housebot/housebot-sun-285.js')),'159e6f84b2c2cae11c065a8369ce9473f0e023c6e5ebc32ac874136761d6ee49')),'1e883acecd51f41099b2760c3bb23efdd20101b0dda98d0120585a7f4926ad9d');
+ }
+ if(generation===287){
+  apply("public/housebot/app.mjs",s=>captureVersion(s,286,287),"06e49e0de3c029793331795e780ab638be6613500c007d6c1de2846a5a8e6864","2db6091faa129a3523e905f2a3dadbc13bf5030e952c7a47aaaefb314b39f793");
+  apply("public/housebot/root-app.mjs",s=>captureVersion(s,286,287),"7fcee969f37d9892b6bf954ea9a437de626bceda6bf805f94157e2066c413108","fa9a1f50c28a699e6b1493f2f24dc84c4fa815170b2f0c16934b3a9d5ee76f8e");
+  apply("public/housebot/index.html",s=>appVersion(s,286,287),"40075ed35e2bdbf5b762e0eaa591866e2d3bdb503a7728ed1c388394e425f5b2","91ae9f77d0d1ffc96de776636ee71e4953f6a2c283592224503de317e28f06d0");
+  apply("public/housebot/root.html",s=>appVersion(s,286,287),"c7c1632b8c78e4c7fa9716ac0048d29830a13c3e666f187859905967a6f0b807","d9d3b3937c3098ef24b3ebfc8276bb4a282318ae16eee44ebec1bf009ce52906");
+  apply("public/harness-app.mjs",s=>appVersion(s,286,287),"2178ed2be8c2d1ed6111153aa63717bf6d921c795245ca28f9ca8fdc4398be86","1d4e6e1bd07e5fa64858590078c6f314e32243293081f643b6a489b4a8e6f548");
+  apply("public/harness-new-shell.html",s=>appVersion(s,286,287),"47b9a315c71ae06ec1526c083773aa1db4645e1fc02fbfb0d55eae8edb1a3c23","6faa6282cc962a1ae067e3aba718c035c664295e0eb191ccc62c0a3a723cb570");
+  apply("public/host-layout-worker.js",s=>workerVersion(s,286,287),"ef56b07227fb91befb61b974e581095a9ab6a78d88d03287719a180188e840d1","40e867e4e2f20c4a16c7cf6ffbcd6a1b2687491a76df75524f486c03f35c1013");
+  add('public/housebot/room-capture-287.mjs',capture285(homePreimage(read(join(base,'public/housebot/room-capture-286.mjs')),'ac3599b70bd0d4a6b93e022620ce6473ef6ece7907cc4cc5cce8fc0856d9859c'),patch),'a7c81d9312cbc75b9b24fa2e59cf4d1d2d5593c4b9cb1bbc5733d1b5d444b065');
+  add('public/housebot/room-capture-music-287.mjs',read(join(root,'tools/ui-releases/287/room-capture-music.mjs')),'f8e3048d31b7bd99557e70f2d4efb308da9e24022e016f51ecbd0b2f9c0a66d9');
+ }
+}else if(sunCaptureMode){
+ if(before.marker!=='2027.01.01.284'||next!=='2027.01.01.285')throw Error('Verify exact prior 285 release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ const patches=JSON.parse(read(join(root,'tools/ui-releases/285/capture-patches.json')));
+ apply("public/housebot/app.mjs",captureLauncher,"f358a68614c63988192ebf79974ad17851db1dc8186258a022a5bb8b6f836c9c","87c89a4e3681c25f20bde8c751e641b8f1e137c9cf3555cfae8b8f42c28f6eb4");
+ apply("public/housebot/root-app.mjs",captureLauncher,"a01f1cd5f0f3d079ab27217b469c6603d91406be36f4e8668f435b8b591f8214","0824e2210abada86070d98229dee997ca5e29efd1d7f89dce323829ec5226c69");
+ apply("public/housebot/index.html",ownerEntry,"58ca64d5a7a9b3247c6820d49defaac51c887c3ef29b7afdd6a65cacaedbeed3","e8d9f812e3cf6f5cbf136a65d44bfb57e934ee697715bc1ec181c36e19f2c4f5");
+ apply("public/housebot/root.html",ownerEntry,"409fd1fbe57ed01aacd1e24619be3fb53941c2907e581bfc7b177c5b2bd1d851","fddb34bac588ab4bbf4f3029ab56bdbbe48dd123e0a884f6f950e8d63eb2f5de");
+ apply("public/harness-app.mjs",s=>one(s,'2027.01.01.284','2027.01.01.285'),"0a011bec0593cd2606beb3dc7fc843884d661f6b5d787b2a38def093e3ee1118","6a78cd00631de97bf7c6ccc28222594f565c1ef25e34bd7f7405b0411911ddc7");
+ apply("public/harness-new-shell.html",s=>one(s,'2027.01.01.284','2027.01.01.285'),"abf1f46ee52afdbc8ad7defd81a5a71394ebd6a815d49a68910a322dd029b753","4b3fdbb3f2ccbd44dc50225ab2005f80a145985ff0f59ce7ae060ad9915b0981");
+ apply("public/host-layout-worker.js",s=>one(s,'th-shell-new-host-284','th-shell-new-host-285'),"70dabe637aa96e5acd7831c1c542bd7b6d1267833f6ea5b0b4667f44c17e2e0b","867ee308d4c44de81a1da2fcbdbf7b4ebdb433ef60d1c768e2fb67d36dc1fc0b");
+ apply("public/housebot/room-capture-transfer.mjs",s=>capture285(s,patches.transfer),"eda6ff1625d5608ee89547e8c2220123eb90bb3ff200380141a2d02804cef667","c44260e7f5c662675d1117ed10157806f2cdeff81035d03c83d282c265517265");
+ apply("public/housebot/housebot-home-284.css",s=>capture285(s,patches.selector),"ba72d86d540afa949d06036bd05784a25787cb962bc4ad55169c8fdee47b4979","5d6f9c177b93e52cc90d51b6a022f1ba7008e64ebb8166c344b7b93970d1e815");
+ add('public/housebot/room-capture-285.mjs',capture285(homePreimage(read(join(root,'modules/client-browser/public/housebot/room-capture.mjs')),'11c097eaaaa6a22de8bdaeec8aec09689208e875c7bdbd558bf4305eed566bda'),patches.capture),'bc32881ba60dee31c3a3382e336dd03b2dc0d86309c3eedbebade1959fb383bb');
+ add('public/housebot/housebot-sun-285.js',solarSource(read(join(root,'tools/ui-releases/285/station-generic-solar.mjs')),read(join(root,'packages/ui/housebot-sun-285.js.in'))),'159e6f84b2c2cae11c065a8369ce9473f0e023c6e5ebc32ac874136761d6ee49');
+}else if(homePaceColorMode){
+ if(before.marker!=='2027.01.01.283'||next!=='2027.01.01.284')throw Error('Verify exact prior Home pace color release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ const station=join(root,'modules/station/experimental');const v=stationSummaryVisual(read(join(root,'tools/ui-releases/284/index.html')),read(join(station,'generic/station-generic-summary.mjs')),read(join(root,'tools/ui-releases/284/station-generic.css')),read(join(station,'station.css')));
+ apply("public/housebot/app.mjs",colorApp,"83770a5a266768909272b776adbf0b4e4d5b66df67c4d015826086e85835ad9f","f358a68614c63988192ebf79974ad17851db1dc8186258a022a5bb8b6f836c9c");
+ apply("public/housebot/root-app.mjs",colorApp,"dbc5bb23a4118d685756d291717ef13c09a875e151fce8a5f26c846c29597b35","a01f1cd5f0f3d079ab27217b469c6603d91406be36f4e8668f435b8b591f8214");
+ apply("public/housebot/index.html",colorHTML,"cd0ce8787b1b0dade3d4f9c5cbcd69765b09bf008d0ab4b413b02a5b5926bb58","58ca64d5a7a9b3247c6820d49defaac51c887c3ef29b7afdd6a65cacaedbeed3");
+ apply("public/housebot/root.html",colorHTML,"12377c721bd2a1cd334ef7204e64ab24b75c00a947ec33a6a88cab386e5ae02b","409fd1fbe57ed01aacd1e24619be3fb53941c2907e581bfc7b177c5b2bd1d851");
+ apply("public/harness-app.mjs",colorVersion,"fa12068ebb6bd76ec2faa792d2e14dc322adca96f8789cb474c50c45ababf15c","0a011bec0593cd2606beb3dc7fc843884d661f6b5d787b2a38def093e3ee1118");
+ apply("public/harness-new-shell.html",colorVersion,"e0b3ab21abc82e99decf2af2e4c9fa5d8a3b27569aac2533e37d47429a43204d","abf1f46ee52afdbc8ad7defd81a5a71394ebd6a815d49a68910a322dd029b753");
+ apply("public/host-layout-worker.js",colorWorker,"e506f3eea066da797c7370ae425641193dad0ef2a6af448596bfa60dc386b70b","70dabe637aa96e5acd7831c1c542bd7b6d1267833f6ea5b0b4667f44c17e2e0b");
+ add("public/housebot/station-summary-visual-284.mjs",v.js,"19ffc1145057bec4ea4d0df47d68f24c1258e0da9eb461e19a47e4391d4f5cd4");
+ add("public/housebot/home-station-summary-284.mjs",colorSummary(read(join(base,'public/housebot/home-station-summary-283.mjs'))),"0fd797ac0d8585bc15ddcd0fc46b702526e1c004d08f709eeb74d115c37491c7");
+ add("public/housebot/housebot-home-284.mjs",colorPlayer(read(join(base,'public/housebot/housebot-home-283.mjs'))),"2a0c1bf1109fe9830330b0bb1a5e114d514bdd5e6a866fb5ec3594b0b563814e");
+ add("public/housebot/housebot-home-284.css",colorCSS(read(join(base,'public/housebot/housebot-home-283.css')),v.css),"ba72d86d540afa949d06036bd05784a25787cb962bc4ad55169c8fdee47b4979");
+}else if(homeStorageMode){
+ if(before.marker!=='2027.01.01.282'||next!=='2027.01.01.283')throw Error('Verify exact prior Home storage release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ const station=join(root,'modules/station/experimental');const v=stationSummaryVisual(read(join(root,'tools/ui-releases/283/index.html')),read(join(root,'tools/ui-releases/283/station-generic-summary.mjs')),read(join(root,'tools/ui-releases/283/station-generic.css')),read(join(station,'station.css')));
+ apply("public/housebot/app.mjs",storageApp,"cef0b5404f1268bf8c393963a52a8ae75b418eaf4ce1cfb75e9ddeb6f6d0dac7","83770a5a266768909272b776adbf0b4e4d5b66df67c4d015826086e85835ad9f");
+ apply("public/housebot/root-app.mjs",storageApp,"fdf74c744ee0c02a19dba44e6e9c198ab089311028071b3e504a95282fc924ab","dbc5bb23a4118d685756d291717ef13c09a875e151fce8a5f26c846c29597b35");
+ apply("public/housebot/index.html",storageHTML,"83ed2523d3fbfd5016fbc9c608174625bfc5f3562b4e45d3c62e4eb995bc881f","cd0ce8787b1b0dade3d4f9c5cbcd69765b09bf008d0ab4b413b02a5b5926bb58");
+ apply("public/housebot/root.html",storageHTML,"262820714cb73838f9f0926cd807b7faadfe71bfc6b5a0a3cdf346e8cef12ed1","12377c721bd2a1cd334ef7204e64ab24b75c00a947ec33a6a88cab386e5ae02b");
+ apply("public/harness-app.mjs",storageVersion,"02dc2f8aca426fe993fa39d356e056efff8f0bf2272e012aa06e417040548709","fa12068ebb6bd76ec2faa792d2e14dc322adca96f8789cb474c50c45ababf15c");
+ apply("public/harness-new-shell.html",storageVersion,"254bbd630b2c439cb2b0b6eb688d03a3725627e3d0d5a6997e34efb7d9ffadbd","e0b3ab21abc82e99decf2af2e4c9fa5d8a3b27569aac2533e37d47429a43204d");
+ apply("public/host-layout-worker.js",storageWorker,"a99e76dc8eb0509f9d82217e93a19e05ff724834d7bb9af1189b932f1e48526e","e506f3eea066da797c7370ae425641193dad0ef2a6af448596bfa60dc386b70b");
+ add("public/housebot/station-summary-visual-283.mjs",v.js,"ef431889290e0d604c1c03fcfc30b65be8b51217a30643653b95f50afc652c05");
+ add("public/housebot/home-station-summary-283.mjs",storageSummary(read(join(base,'public/housebot/home-station-summary-282.mjs'))),"5036eb84b64b9fe2d8dd79eb528c57f8ba700c0f009ac960010b593c7819dff1");
+ add("public/housebot/housebot-home-283.mjs",storagePlayer(read(join(base,'public/housebot/housebot-home-282.mjs'))),"bb355494e342c55164c143262ba833beaaed49abeb8e2084af0c84cb7be81f7d");
+ add("public/housebot/housebot-home-283.css",storageCSS(read(join(base,'public/housebot/housebot-home-282.css')),v.css),"80815d6bc775dcd6834ab29087d1f644962c82624437a9a8fd6b02f5aa36f1ea");
+}else if(homePaceMode){
+ if(before.marker!=='2027.01.01.281'||next!=='2027.01.01.282')throw Error('Verify exact prior Home pace release');
+ const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
+ const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
+ const station=join(root,'modules/station/experimental');const v=stationPaceVisual(read(join(root,'tools/ui-releases/282/index.html')),read(join(root,'tools/ui-releases/281/station-generic-summary.mjs')),read(join(root,'tools/ui-releases/282/station-generic.css')),read(join(station,'station.css')));
+ apply("public/housebot/app.mjs",paceApp,"68c7af349b5f21f1f0da031aaa954cba2a9bb5f649894fd9cdb24a1a1ae6eb1e","cef0b5404f1268bf8c393963a52a8ae75b418eaf4ce1cfb75e9ddeb6f6d0dac7");
+ apply("public/housebot/root-app.mjs",paceApp,"dba017eedd39e6aa2f8668746757f63b63438ffbcc790e16053c8e6674ac9593","fdf74c744ee0c02a19dba44e6e9c198ab089311028071b3e504a95282fc924ab");
+ apply("public/housebot/index.html",paceHTML,"f10685f8c8ff96a6c9d682225e75b585fe672f5a6bc718dae00be7fb7961ad6b","83ed2523d3fbfd5016fbc9c608174625bfc5f3562b4e45d3c62e4eb995bc881f");
+ apply("public/housebot/root.html",paceHTML,"c4bac9c9bea50f1bf7d35fdaeef1c8aff6ebf8e8477192914ae9191fa2ea297c","262820714cb73838f9f0926cd807b7faadfe71bfc6b5a0a3cdf346e8cef12ed1");
+ apply("public/harness-app.mjs",paceVersion,"1d61a5e33df1a4826ef69cd80338491bd94bfd754513757c49641e44e23d41b7","02dc2f8aca426fe993fa39d356e056efff8f0bf2272e012aa06e417040548709");
+ apply("public/harness-new-shell.html",paceVersion,"f9b77a1eea4a1b7cae0238bc8d9763ff0a4d811b2b12b10189722e5429d9dc42","254bbd630b2c439cb2b0b6eb688d03a3725627e3d0d5a6997e34efb7d9ffadbd");
+ apply("public/host-layout-worker.js",paceWorker,"51c635e2274db58b869b91e8beca9ebb53f0989b1330897b8a21a87584c2b841","a99e76dc8eb0509f9d82217e93a19e05ff724834d7bb9af1189b932f1e48526e");
+ add("public/housebot/station-pace-visual-282.mjs",v.js,"aa02e05aab5c619530dd3c781eb70952f2271adcbcac7301f39021af90fcd6a6");
+ add("public/housebot/home-station-summary-282.mjs",paceSummary(read(join(base,'public/housebot/home-station-summary-281.mjs'))),"a668bc78084ed6a787d39ac81dda5d923227996e56e037901c86d11a4c2a104e");
+ add("public/housebot/housebot-home-282.mjs",pacePlayer(read(join(base,'public/housebot/housebot-home-281.mjs'))),"3b84e72f7883abccf291fa1695ccb1c251721f73f64cd1321a6c8d01edf98d50");
+ add("public/housebot/housebot-home-282.css",paceCSS(read(join(base,'public/housebot/housebot-home-281.css')),v.css),"f5cb0a6bc7314ef8b7e77429cdf34b28362e7fce3f7e398242cfa278efe89a94");
+}else if(homeSummaryMode){
  if(before.marker!=='2027.01.01.280'||next!=='2027.01.01.281')throw Error('Verify exact prior Home summary release');
  const apply=(path,fn,expected,after)=>{edit(path,s=>homePreimage(fn(homePreimage(s,expected)),after));brand.push(path)};
  const add=(path,text,expected)=>{writeFileSync(join(site,path),homePreimage(text,expected),{flag:'wx'});brand.push(path)};
@@ -136,7 +241,7 @@ if(homeSummaryMode){
  apply("public/harness-app.mjs",homeSummaryVersion,"a89a719c8c7b876983a9e67421b64cef622b5ed6905f243cc2f8b0f42620a519","1d61a5e33df1a4826ef69cd80338491bd94bfd754513757c49641e44e23d41b7");
  apply("public/harness-new-shell.html",homeSummaryVersion,"f7d4ee0cadd608067e17e34fc98a5073b298d6d213f56cf8342322e4ccc91eee","f9b77a1eea4a1b7cae0238bc8d9763ff0a4d811b2b12b10189722e5429d9dc42");
  apply("public/host-layout-worker.js",homeSummaryWorker,"56c522d7fed5c91e7d5840b3385076b03a069b2954db206375edea32e645b0aa","51c635e2274db58b869b91e8beca9ebb53f0989b1330897b8a21a87584c2b841");
- add("public/housebot/station-summary-presentation-281.mjs",stationSummaryPresentation(read(join(root,'modules/station/experimental/generic/station-generic-summary.mjs'))),"a8388dbb176928e91f9c16a57440fb705df78c4ad5d99ee0b4a6e2f86c605f86");
+ add("public/housebot/station-summary-presentation-281.mjs",stationSummaryPresentation(read(join(root,'tools/ui-releases/281/station-generic-summary.mjs'))),"a8388dbb176928e91f9c16a57440fb705df78c4ad5d99ee0b4a6e2f86c605f86");
  add("public/housebot/home-station-summary-281.mjs",read(join(root,'packages/ui/home-station-summary-281.mjs')),"202f76502d7b9c7e49df219c6c0f4d2a8cafbb8832bb855ab5d2002fbbad517d");
  add("public/housebot/housebot-home-281.mjs",homeSummaryJS(read(join(base,'public/housebot/housebot-home-279.mjs'))),"b985d7dbea7b3c520371e867a4b67533bb61eae1423b29018621276a535776ee");
  add("public/housebot/housebot-home-281.css",read(join(base,'public/housebot/housebot-home-279.css'))+read(join(root,'packages/ui/home-station-summary-281.css')),"e057fcc1966337395fba05c4e41b3d1341d2a773950f147cb346ea5b93e6fdd9");

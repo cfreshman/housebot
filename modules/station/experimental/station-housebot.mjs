@@ -108,7 +108,7 @@ function drawCameraFrustum(g,cam,project,length){
  const wire=svg('g',{'data-camera-frustum':cam.id,'aria-label':cameraDisplayName(cam)+' calibrated native camera view frustum, display depth'})
  const outline='M'+boundary.map(p=>p.slice(0,2).join(',')).join('L')+'Z'+(f.corners||[]).map(i=>{const p=boundary[i];return p?'M'+origin.slice(0,2).join(',')+'L'+p.slice(0,2).join(','):''}).join('')
  const path={d:outline,fill:'none','stroke-linejoin':'round','stroke-linecap':'round','vector-effect':'non-scaling-stroke'}
- wire.append(svg('path',{...path,stroke:'#000','stroke-width':'4'}),svg('path',{...path,stroke:(cam.offline===true||cam.retained===true)?'#67a5ff':'#ff5cc8','stroke-width':'2'}))
+ wire.append(svg('path',{...path,stroke:'#000','stroke-width':'4'}),svg('path',{...path,stroke:cam.offline===true?'var(--hb-camera-base)':'var(--hb-camera-live)','stroke-width':'2'}))
  g.append(wire);return true
 }
 function drawCamera(s,cam,room,project,length,showFrustum=false){
@@ -124,7 +124,8 @@ function drawCamera(s,cam,room,project,length,showFrustum=false){
   else g.append(svg('circle',{cx:ex,cy:ey,r:2.5,class:'hb-camera-arrow-head'}))
  }
  g.append(svg('rect',{x:x-5,y:y-5,width:10,height:10,rx:2,class:'hb-camera-marker'}))
- const label=svg('text',{x:x+(x>490?-10:10),y:y-10,'text-anchor':x>490?'end':'start',class:'hb-camera-label'});label.textContent=cameraDisplayName(cam);g.append(label)
+ const name=cameraDisplayName(cam),view=s.viewBox.baseVal,left=view.x,right=left+view.width,top=view.y,bottom=top+view.height,anchor=x+name.length*6.6+10>right?'end':'start';
+ const label=svg('text',{x:Math.min(right-5,Math.max(left+5,x+(anchor==='end'?-7:7))),y:Math.max(top+14,Math.min(bottom-6,y-7)),'text-anchor':anchor,class:'hb-camera-label'});label.textContent=name;g.append(label)
  const title=svg('title');title.textContent=cameraDisplayName(cam)+' · '+(cam.registrationStatus||'Provisional registration')+(cameraTilt(cam)?' · optical axis '+cameraTilt(cam):' · current view direction unavailable');g.append(title);s.append(g)
 }
 function orientEnvelope(points){
@@ -137,14 +138,14 @@ function orientEnvelope(points){
  yaw=Math.PI-angle-Math.PI/12;pitch=Math.PI/4;roomViewInitialized=true
 }
 
-let splatFrame=null,splatFailed=false,splatStarted=0,splatHost=null
+let splatFrame=null,splatFailed=false,splatStarted=0,splatHost=null,splatAcceptedDocument=null,splatContextRecovery=false,splatResumeFrame=null
 function activeRoomTarget(){
  if(document.documentElement.dataset.crtSuspended==='true')return null
  if(!full.hidden)return q('hb-room-scene')
  return !mini.hidden&&!document.querySelector('.body-grid').hidden?q('hb-mini-scene'):null
 }
 function clearSplatHost(host){if(host)for(const child of [...host.children])if(child.classList.contains('hb-splat-overlay')||child.classList.contains('hb-splat-status')||child.classList.contains('hb-loading-room-wireframe'))child.remove()}
-function releaseSplat(){if(splatFrame){try{splatFrame.contentWindow?.roomViewer?.dispose()}catch{};splatFrame.remove()}clearSplatHost(splatHost);splatHost=null;splatFrame=null;splatFailed=false;splatStarted=0}
+function releaseSplat(){if(splatFrame){try{splatFrame.contentWindow?.roomViewer?.dispose()}catch{};splatFrame.remove()}clearSplatHost(splatHost);splatHost=null;splatFrame=null;splatFailed=false;splatStarted=0;splatAcceptedDocument=null;splatContextRecovery=false;splatResumeFrame=null}
 function placeSplat(target){
  if(splatHost!==target){clearSplatHost(splatHost);if(splatFrame&&splatFrame.parentElement!==target){
    // Atomic DOM move preserves the frame document, WebGL context and camera state.
@@ -155,43 +156,16 @@ function placeSplat(target){
 function updateSplatControls(target){
  try{const controls=splatFrame?.contentDocument?.getElementById('controls');if(controls){const display=target.id==='hb-mini-scene'?'none':'';if(controls.style.display!==display)controls.style.display=display}}catch{}
 }
-// Only existing structural evidence during actual viewer loading. The
-// RoomFormer candidate is explicitly provisional; otherwise use measured
-// floor outlines. Do not synthesize walls, height or furniture boxes.
-export function roomLoadingWireframeSegments(d){
- const ok=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite),p=d?.provisionalRoomPlanes;
- if(p?.provisional&&p.isAuthoritative===false&&p.model==='RoomFormer official SceneCAD'&&p.segments?.length===4&&p.segments.every(e=>ok(e.a)&&ok(e.b)))return p.segments.map(e=>({a:e.a,b:e.b}));
- return (d?.room?.floor?.outlines||[]).filter(r=>Array.isArray(r)&&r.length>=3&&r.every(ok)).flatMap(r=>r.map((a,i)=>({a,b:r[(i+1)%r.length]})));
-}
-function drawLoadingRoomWireframe(target,d){
- if(!d?.room)return null;
- const segments=roomLoadingWireframeSegments(d);if(!segments.length)return null;
- const cameras=(d.mapCameras||d.cameras||[]).filter(c=>validVec(c.position));
- const pts=[...segments.flatMap(e=>[e.a,e.b]),...cameras.map(c=>c.position)];
- const lo=[0,1,2].map(i=>Math.min(...pts.map(p=>p[i]))),hi=[0,1,2].map(i=>Math.max(...pts.map(p=>p[i])));
- const center=lo.map((x,i)=>(x+hi[i])/2),c=Math.cos(yaw),n=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
- const rotate=p=>{const x=p[0]-center[0],y=p[1]-center[1],z=p[2]-center[2],rx=x*c-z*n,rz=x*n+z*c;return [rx,-(y*cp-rz*sp),y*sp+rz*cp]};
- const rotated=pts.map(rotate),xs=rotated.map(p=>p[0]),ys=rotated.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys),mx=(minX+maxX)/2,my=(minY+maxY)/2,scale=Math.min(540/Math.max(maxX-minX,1e-6),282/Math.max(maxY-minY,1e-6)),span=Math.max(...hi.map((x,i)=>x-lo[i]));
- const project=p=>{if(!validVec(p))return null;const [x,y,z]=rotate(p);return [320+(x-mx)*scale,174+(y-my)*scale,z]};
- const s=svg('svg',{viewBox:'0 0 640 350',class:'hb-loading-room-wireframe',role:'img','aria-label':'Provisional room outline while measured room loads','pointer-events':'none',style:'position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none'});
- for(const e of segments){const a=project(e.a),b=project(e.b);if(a&&b)s.append(svg('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:'#9455ff','stroke-width':1.7,'stroke-linecap':'round',fill:'none'}))}
- for(const cam of cameras)drawCamera(s,cam,d.room,project,Math.max(.1,span*.095),true);
- drawSpatialPins(s,d,project);return s;
-}
-function splatStatus(target,failed=false,d=latest){
- const kind=failed?'error':'loading'
- let status=target.querySelector('.hb-splat-status')
- if(status?.dataset.state!==kind){
-   status=node('div',null,'hb-splat-status');status.dataset.state=kind;status.setAttribute('role','status');status.setAttribute('aria-live','polite')
-   if(!failed){const dot=node('span',null,'hb-splat-loading-dot');dot.setAttribute('aria-hidden','true');status.append(dot)}
-   status.append(node('span',failed?'Room reconstruction unavailable':'Loading room…'))
-   if(failed){const retry=node('button','Retry','hb-splat-retry');retry.type='button';retry.addEventListener('click',()=>{releaseSplat();splatRoom(target,latest||{cameras:[]})});status.append(retry)}
- }
- const wireframe=failed?null:target.querySelector('.hb-loading-room-wireframe')||drawLoadingRoomWireframe(target,d);
- for(const child of [...target.children])if(child!==splatFrame&&child!==status&&child!==wireframe&&!child.classList.contains('glimmer-console')&&!child.classList.contains('hb-cloud-console'))child.remove()
- if(wireframe&&!wireframe.isConnected)target.append(wireframe)
- if(!status.isConnected)target.append(status)
- q(target.id==='hb-mini-scene'?'hb-mini-caption':'hb-scene-caption').textContent=failed?'High-quality room reconstruction could not load.':'Loading high-quality room reconstruction'
+function acceptedSplatDocument(){try{return !!splatAcceptedDocument&&splatFrame?.contentDocument===splatAcceptedDocument}catch{return false}}
+function splatStatus(target,failed=false,keepAccepted=false){
+ const kind=failed?'error':'loading';let status=target.querySelector('.hb-splat-status');
+ if(status?.dataset.state!==kind){status=node('div',null,'hb-splat-status');status.dataset.state=kind;status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-label',failed?'Room reconstruction unavailable':'Loading room');if(failed){const retry=node('button','Retry','hb-splat-retry');retry.type='button';retry.addEventListener('click',()=>{releaseSplat();splatRoom(target,latest||{cameras:[]})});status.append(retry)}}
+ // Never paint unmeasured geometry, camera frustums, or pins over a missing scene.
+ // Retain the actual last accepted frame only while its document/context is still viable.
+ for(const child of [...target.children])if(child!==splatFrame&&child!==status&&!child.classList.contains('glimmer-console')&&!child.classList.contains('hb-cloud-console'))child.remove();
+ if(!keepAccepted)splatFrame?.classList.remove('hb-splat-ready');target.classList.toggle('hb-room-awaiting',!keepAccepted);
+ if(!status.isConnected)target.append(status);
+ q(target.id==='hb-mini-scene'?'hb-mini-caption':'hb-scene-caption').textContent='';
 }
 
 // Existing room-view projection; purple measured outlines never imply a closed wall.
@@ -202,7 +176,6 @@ function drawProvisionalRoomPlanes(s,d,project){
  const g=svg('g',{class:'hb-provisional-room-planes','aria-label':'Provisional RoomFormer floorplan','pointer-events':'none'});
  for(const e of p.segments){const a=project(e.a),b=project(e.b);if(!a||!b||![a[0],a[1],b[0],b[1]].every(Number.isFinite))continue;g.append(svg('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:'#9455ff','stroke-width':2.5,'stroke-opacity':1,'stroke-linecap':'round'}))}
  const labels=p.outline.map(project).filter(v=>v&&Number.isFinite(v[0])&&Number.isFinite(v[1])),v=labels.sort((a,b)=>a[1]-b[1])[0];
- if(v){const label=svg('text',{x:v[0],y:v[1]-6,fill:'#9455ff','font-size':10,stroke:'#000','stroke-width':2,'paint-order':'stroke'});label.textContent='Room outline · provisional';g.append(label)}
  s.append(g)
 }
 
@@ -215,7 +188,6 @@ function drawDirectPoseHypotheses(s,d,project){
   const coords=p.joints.map(project),g=svg('g',{class:'hb-direct-pose-hypothesis','aria-label':'Direct 3D pose hypothesis; camera exposure timing unverified','data-confidence':p.confidence});
   for(const [a,b] of directLinks){if(!coords[a]||!coords[b])continue;const [x1,y1]=coords[a],[x2,y2]=coords[b];g.append(svg('line',{x1,y1,x2,y2,stroke:'#000','stroke-width':4,'stroke-linecap':'round'}));g.append(svg('line',{x1,y1,x2,y2,stroke:'#6faaff','stroke-width':2,'stroke-dasharray':'4 2','stroke-linecap':'round'}))}
   for(const v of coords)if(v)g.append(svg('circle',{cx:v[0],cy:v[1],r:2,fill:'#6faaff',stroke:'#000','stroke-width':1}));
-  if(coords[1]){const label=svg('text',{x:coords[1][0]+5,y:coords[1][1]-6,fill:'#6faaff','font-size':10,stroke:'#000','stroke-width':2,'paint-order':'stroke'});label.textContent='3D provisional';g.append(label)}
   s.append(g)
  }
 }
@@ -264,18 +236,9 @@ function drawMotionMarkers(s,d,project){
 }
 // Project the stored search-center through the same actual map camera as all other markers.
 function drawSpatialPins(s,d,project){
- // SVG paints later siblings above earlier ones; only the active tooltip
- // moves into a final, non-interactive layer. Pin dots and hit order stay.
- const labels=svg('g',{class:'hb-spatial-pin-active-labels','pointer-events':'none'});
  for(const pin of d.spatialPins||[]){if(!validVec(pin.point)||typeof pin.label!=='string')continue;const p=project(pin.point);if(!p||!p.slice(0,2).every(Number.isFinite))continue;
-  const g=svg('g',{class:'hb-spatial-pin','data-spatial-pin':pin.id,'aria-label':pin.label+' (spatial candidate)'}),dot=svg('circle',{cx:p[0],cy:p[1],r:4,class:'hb-spatial-pin-dot'}),tip=svg('text',{x:p[0],y:p[1]-10,'text-anchor':'middle',class:'hb-spatial-pin-tooltip'});tip.textContent=pin.label;g.append(dot,tip);s.append(g)
-  let bar=null;
-  const show=()=>{labels.append(tip);tip.style.visibility='visible';tip.style.stroke='none';const b=tip.getBBox();bar?.remove();bar=svg('rect',{x:b.x-3,y:b.y-1,width:b.width+6,height:b.height+2,fill:'#000','pointer-events':'none',class:'hb-spatial-pin-label-background'});labels.insertBefore(bar,tip)};
-  const hide=()=>{bar?.remove();bar=null;g.append(tip);tip.style.removeProperty('visibility');tip.style.removeProperty('stroke')};
-  g.addEventListener('pointerenter',show);g.addEventListener('pointerleave',hide);
-  g.addEventListener('focusin',show);g.addEventListener('focusout',hide);
+  const g=svg('g',{class:'hb-spatial-pin','data-spatial-pin':pin.id,'aria-label':pin.label+' (spatial candidate)'}),dot=svg('circle',{cx:p[0],cy:p[1],r:4,class:'hb-spatial-pin-dot'});g.append(dot);s.append(g)
  }
- s.append(labels)
 }
 // The measured-only native viewer is static/on-demand and reports triangles,
 // not Gaussian splats. One completed frame is its actual readiness witness.
@@ -284,22 +247,24 @@ export function roomViewerReady(stats){
 }
 function splatRoom(target,d){
  placeSplat(target);
- if(splatFailed){splatStatus(target,true,d);return true}
+ if(splatFailed){splatStatus(target,true);return true}
  if(!splatFrame){
-   splatFrame=node('iframe',null,'hb-splat-frame');splatFrame.title='Local Gaussian reconstruction of the measured room';splatFrame.src='/housebot/splat-viewer/current-preview.html?embed=1&view=reverse&cut=1&roomWireframe=0';splatStarted=Date.now()
-   splatFrame.addEventListener('error',()=>{splatFailed=true;splatFrame?.remove();splatFrame=null;splatStatus(target,true)})
+   splatFrame=node('iframe',null,'hb-splat-frame');splatFrame.title='Local Gaussian reconstruction of the measured room';splatFrame.src='/housebot/splat-viewer/index.html?embed=1&view=reverse&cut=1&roomWireframe=0&stationPresentation=1';splatStarted=Date.now()
+   const frame=splatFrame;frame.addEventListener('error',()=>{if(splatFrame!==frame)return;const host=splatHost||target;releaseSplat();splatFailed=true;splatStatus(host,true)})
    target.append(splatFrame)
  }
  updateSplatControls(target);
  let viewer,stats,loadError
  try{viewer=splatFrame.contentWindow?.roomViewer;stats=viewer?.stats();loadError=splatFrame.contentWindow?.roomViewerLoadError}catch{}
- if(!roomViewerReady(stats)){
-   if(loadError||Date.now()-splatStarted>120000){releaseSplat();splatFailed=true;splatStatus(target,true)}
-   else splatStatus(target,false,d)
+ const accepted=acceptedSplatDocument(),ready=viewerReadyForPresentation(viewer,stats);
+ if(!ready){
+   // The timeout belongs to the initial load, not to a viewer that already rendered a good room.
+   if(loadError||(!accepted&&!splatContextRecovery&&Date.now()-splatStarted>120000)){releaseSplat();splatFailed=true;splatStatus(target,true)}
+   else splatStatus(target,false,accepted&&!splatContextRecovery)
    return true
  }
  const w=splatFrame.clientWidth,h=splatFrame.clientHeight
- if(!w||!h){splatStatus(target,false,d);return true}
+ if(!w||!h){splatStatus(target,false,accepted&&!splatContextRecovery);return true}
  if(typeof viewer.setObservedBodies==="function")viewer.setObservedBodies([])
  if(typeof viewer.setForestTracks==="function"){
   const eligible=new Set((d.cameras||[]).filter(c=>c.geometryStatus?.validForWorldGeometry===true).map(c=>c.id));
@@ -315,10 +280,23 @@ let lastOverlayHost=null,lastOverlayData=null,lastOverlayKey=null
 function onStationRoomFrame(){
  const target=splatHost,d=latest;if(!target||!d||!splatFrame||splatFrame.parentElement!==target||activeRoomTarget()!==target)return
  const viewer=splatFrame.contentWindow?.roomViewer,stats=viewer?.stats(),w=splatFrame.clientWidth,h=splatFrame.clientHeight
- if(!roomViewerReady(stats)||!w||!h)return
+ if(!viewerReadyForPresentation(viewer,stats)||!w||!h)return
  paintSplatOverlay(target,d,viewer,stats,w,h)
 }
+function viewerReadyForPresentation(viewer,stats){
+ let lost=false;try{lost=viewer?.renderer?.getContext?.()?.isContextLost()===true}catch{}
+ if(lost){splatContextRecovery=true;splatResumeFrame=null;return false}
+ if(splatContextRecovery){
+  if(!roomViewerReady(stats))return false;
+  if(splatResumeFrame===null){splatResumeFrame=stats.frame;requestAnimationFrame(()=>{try{viewer.requestRender?.()}catch{}});return false}
+  if(stats.frame===splatResumeFrame)return false;
+  splatContextRecovery=false;splatResumeFrame=null;
+ }
+ return roomViewerReady(stats)
+}
 function paintSplatOverlay(target,d,viewer,stats,w,h){
+ try{splatAcceptedDocument=splatFrame.contentDocument}catch{splatAcceptedDocument=null}target.classList.remove('hb-room-awaiting');
+
  const key=[stats.forestEnabled,w,h,...viewer.camera.matrixWorld.elements,...viewer.camera.projectionMatrix.elements].join(',')
  if(lastOverlayHost===target&&lastOverlayData===d&&lastOverlayKey===key&&target.querySelector('.hb-splat-overlay'))return true
  lastOverlayHost=target;lastOverlayData=d;lastOverlayKey=key
@@ -1068,6 +1046,3 @@ switchMode()
 
 // Owner-directed local Jarvis stop / re-arm, independent of the room agent.
 {const button=document.getElementById('hb-jarvis-control');if(button){let enabled=true,busy=false;const render=()=>{button.textContent=enabled?'STOP JARVIS':'ENABLE JARVIS';button.dataset.enabled=String(enabled)};const refresh=async()=>{if(busy)return;try{const r=await fetch('/api/jarvis/control',{cache:'no-store'});if(r.ok){enabled=(await r.json()).enabled;render()}}catch{}};button.addEventListener('click',async()=>{if(busy)return;busy=true;button.disabled=true;const action=enabled?'stop':'enable';try{const r=await fetch('/api/jarvis/control',{method:'POST',headers:{'X-Station-Jarvis':'1','X-Jarvis-Action':action}});const d=await r.json();if(!r.ok)throw Error(d.error);enabled=d.enabled;render();button.title=''}catch(e){button.title=String(e.message);button.textContent='RETRY JARVIS CONTROL'}finally{busy=false;button.disabled=false}});render();refresh();setInterval(refresh,2000)}}
-
-
-

@@ -1,0 +1,14 @@
+// Generate the exact owner Home gauge from the same Station source. No second visual implementation.
+const one=(s,a,b)=>{if(s.split(a).length!==2)throw Error('Review Home pace anchor '+a.slice(0,80));return s.replace(a,()=>b)};
+export const paceApp=s=>one(s,'./housebot-home-281.mjs','./housebot-home-282.mjs');
+export const paceVersion=s=>one(s,'2027.01.01.281','2027.01.01.282');
+export const paceHTML=s=>paceVersion(one(s,'/housebot/housebot-home-281.css','/housebot/housebot-home-282.css'));
+export const paceWorker=s=>one(s,'th-shell-new-host-281','th-shell-new-host-282');
+export const pacePlayer=s=>one(s,'./home-station-summary-281.mjs','./home-station-summary-282.mjs');
+export const paceCSS=(s,css)=>s.split('\n').filter(l=>!l.startsWith('#pane-home .home-pace-rail')&&!l.startsWith('#pane-home .home-pace[data-tone')).join('\n')+'\n'+css;
+export function paceSummary(s){
+ s=one(s,"import {weeklyPace,resetCountdown,formatBytes,validStorageVolumes} from './station-summary-presentation-281.mjs';\n","import {weeklyPace,formatBytes,validStorageVolumes} from './station-summary-presentation-281.mjs';\nimport {stationPaceMarkup,paintStationPace} from './station-pace-visual-282.mjs';\n");
+ s=one(s," const pace=el('section','','home-system-card home-pace'),ph=el('div','','home-system-head'),h=el('h2','Codex pace'),remaining=el('strong');ph.append(h,remaining);\n const rail=el('div','','home-pace-rail'),used=el('i','','used'),gap=el('i','','gap'),target=el('i','','target');rail.append(used,gap,target);\n const labels=el('div','','home-system-pair'),left=el('span'),right=el('span');labels.append(left,right);const foot=el('div','','home-system-pair'),verdict=el('span'),reset=el('span');foot.append(verdict,reset);pace.append(ph,rail,labels,foot);\n"," const holder=el('div');holder.innerHTML=stationPaceMarkup;const pace=holder.firstElementChild;pace.classList.remove('bento');pace.classList.add('home-system-card','home-pace');\n");
+ s=one(s," function paint(){const p=weeklyPace(data?.providers?.codex),now=Date.now();pace.hidden=!homePaceEnabled()||!p.valid;if(p.valid){pace.dataset.tone=p.tone;text(remaining,Math.round(p.remaining)+'% left');used.style.width=p.used+'%';gap.style.left=Math.min(p.used,p.elapsed)+'%';gap.style.width=Math.abs(p.difference)+'%';target.style.left=p.elapsed+'%';text(left,Math.round(p.used)+'% used');text(right,Math.round(p.elapsed)+'% of week');text(verdict,Math.abs(p.difference)<=1?'On pace':Math.round(Math.abs(p.difference))+' pts '+(p.difference>0?'over':'under')+' pace');text(reset,'Resets in '+resetCountdown(p.resetsAt,now));rail.setAttribute('role','img');rail.setAttribute('aria-label',left.textContent+', '+right.textContent+', '+verdict.textContent)}\n"," function paint(){const now=Date.now(),p=weeklyPace(data?.providers?.codex,now);pace.hidden=!homePaceEnabled()||!p.valid;paintStationPace(pace,p,now);\n");
+ return s
+}

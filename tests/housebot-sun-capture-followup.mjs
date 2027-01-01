@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {readFileSync as read} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {solarEntry,ownerEntry,captureLauncher,solarSource,capture285} from '../tools/housebot-sun-capture-followup.mjs';
+const file=s=>read(new URL('../'+s,import.meta.url),'utf8'),sha=s=>createHash('sha256').update(s).digest('hex');
+assert.equal(solarEntry('<script src="/housebot/housebot-sun-271.js"></script>'),'<script src="/housebot/housebot-sun-285.js"></script>');
+assert.equal(ownerEntry('<script src="/housebot/housebot-sun-271.js"></script><script src="app.mjs?v=2027.01.01.284"></script>'),'<script src="/housebot/housebot-sun-285.js"></script><script src="app.mjs?v=2027.01.01.285"></script>');
+assert.equal(captureLauncher("import('./room-capture.mjs');openRoomCapture({newClient:captureClient,identity})"),"import('./room-capture-285.mjs');openRoomCapture({newClient:captureClient,request,identity})");
+assert.throws(()=>captureLauncher('absent'));
+const patch=JSON.parse(file('tools/ui-releases/285/capture-patches.json'));
+assert.equal(sha(capture285(file('modules/client-browser/public/housebot/room-capture.mjs'),patch.capture)),'bc32881ba60dee31c3a3382e336dd03b2dc0d86309c3eedbebade1959fb383bb');
+assert.equal(sha(capture285(file('modules/mapping/room-capture-direct/room-capture-transfer.mjs'),patch.transfer)),'c44260e7f5c662675d1117ed10157806f2cdeff81035d03c83d282c265517265');
+assert.throws(()=>capture285('invalid',patch.capture));
+const solar=solarSource(file('tools/ui-releases/285/station-generic-solar.mjs'),file('packages/ui/housebot-sun-285.js.in'));
+assert.equal(sha(solar),'159e6f84b2c2cae11c065a8369ce9473f0e023c6e5ebc32ac874136761d6ee49');
+assert(!solar.includes('prefers-reduced-motion'));assert(solar.includes('webglcontextrestored'));assert(solar.includes('webglcontextlost'));
+console.log('Historical 285 exact source and neutral guard proof PASS');

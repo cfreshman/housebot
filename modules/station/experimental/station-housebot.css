@@ -218,7 +218,7 @@
 #hb-occupancy-count{inline-size:25ch;text-align:right;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 
 /* Named spatial hypothesis centers, no permanent labels. Hover only intercepts the dot. */
-.hb-spatial-pin-dot{fill:#45ff83;stroke:#081321;stroke-width:1;pointer-events:all;cursor:default}
+.hb-spatial-pin-dot{fill:var(--status-bad,#FF343D);stroke:#081321;stroke-width:1;pointer-events:all;cursor:default}
 .hb-spatial-pin-tooltip{visibility:hidden;pointer-events:none;font:12px var(--mono,monospace);fill:#d9eaff;stroke:#081321;stroke-width:4px;stroke-linejoin:round;paint-order:stroke fill}
 .hb-spatial-pin:hover .hb-spatial-pin-tooltip{visibility:visible}
 
@@ -246,3 +246,13 @@
 #hb-cameras[data-camera-layout="primary-stack"]>.hb-camera-card:not(.hb-primary-camera)>small,#hb-cameras[data-camera-layout="primary-stack"]>.hb-camera-card:not(.hb-primary-camera)>.hb-camera-angle{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:10px}
 @media(max-width:900px){#hb-cameras[data-camera-layout="primary-stack"]{grid-template-rows:none;grid-auto-rows:auto}}
 @media(max-width:460px){#hb-cameras[data-camera-layout="primary-stack"]{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:auto}}
+
+/* Match the existing mobile camera overlay role colors, without changing other spatial markers. */
+#hb-room-scene,#hb-mini-scene{--hb-camera-base:#098DEB;--hb-camera-live:#F5D000;--hb-camera-text:#F5F5F5}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-marker,:is(#hb-room-scene,#hb-mini-scene) .hb-camera-relocating .hb-camera-marker,:is(#hb-room-scene,#hb-mini-scene) .hb-camera-anchor{fill:var(--hb-camera-base)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-stem,:is(#hb-room-scene,#hb-mini-scene) .hb-camera-forward{stroke:var(--hb-camera-base)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-arrow-head{fill:var(--hb-camera-base)}
+:is(#hb-room-scene,#hb-mini-scene) .hb-camera-label{font:10px var(--sans);fill:var(--hb-camera-text)}
+
+/* Loading or a genuinely lost room context never exposes a wireframe-only view. */
+:is(#hb-room-scene,#hb-mini-scene).hb-room-awaiting{background:#000!important}

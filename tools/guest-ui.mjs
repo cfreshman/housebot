@@ -17,6 +17,8 @@ import {revealPreimage,revealSharedImport,revealEntry} from './tap-reveal-follow
 import {headerStatusAsset} from './header-status-followup.mjs'
 import {progressPreimage,progressSharedImport,progressEntry,progressLoader} from './room-progress-followup.mjs'
 import {housebotSansHTML} from './housebot-sans-followup.mjs'
+import {solarEntry} from './housebot-sun-capture-followup.mjs'
+import {solar286Entry} from './housebot-acoustic-capture-followup.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url)),portable=process.argv[2]==='--portable';
 const [from,to,version]=portable?[join(root,'modules/guest/owner-release/server/public/housebot/guest'),process.argv[3],process.argv[4]]:process.argv.slice(2)
 if(!from||!to||!/^20\d\d\.\d\d\.\d\d\.\d+$/.test(version)||existsSync(to))throw Error('Use --portable <fresh-public-directory> <version>, or supply prior guest assets, a fresh output directory and hub version')
@@ -41,6 +43,18 @@ if(portable){
  writeFileSync(join(to,'guest-static.json'),JSON.stringify({kind:'portable-guest-public-source',version,protocol:'existing-signed-guest-read',receipts},null,2),{flag:'wx'});console.log('Portable guest built from public source:',receipts.length,'assets');process.exit(0)
 }
 
+if(process.argv.includes('--acoustic-capture-followup')){
+ if(version!=='2027.01.01.286')throw Error('Verify actual 286 guest generation');
+ const expected={"index.html": "d7ea9515fa79e9b6a1ac2b3725d5a97b76a389c6c007b8c6b9fc49bce938224c", "new-host-index.html": "a869e415a856b3f075b059f36cb35bfd9dab36f41a64828a0985aa8d60a3c1d0"},after={"index.html": "fcd75d030e018f807361a60b088331fd77a97ccf38ffb15160dec8dc0cbf817a", "new-host-index.html": "c60a44901b77061a9f411edb7080ec1f2b3fb0226f0a67d24bb75e178669f8ec"};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,want] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=src(path),value=solar286Entry(before);if(hash(before)!==want||hash(value)!==after[path])throw Error('Review 286 guest exact hashes');writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:want,after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest 286 texture speed');process.exit(0)
+}
+if(process.argv.includes('--housebot-sun-capture-followup')){
+ if(version!=='2027.01.01.285')throw Error('Verify actual 285 guest generation');
+ const expected={"index.html": "432e44ab75dff663d01b5f7ad30dc94b4cc72fc407cad3c303858cd1072af820", "new-host-index.html": "81c8cd1af698d4ea05ef389c7d6a56de5dd4621aa3188f6062bec3e469d9cddd"},after={"index.html": "d7ea9515fa79e9b6a1ac2b3725d5a97b76a389c6c007b8c6b9fc49bce938224c", "new-host-index.html": "a869e415a856b3f075b059f36cb35bfd9dab36f41a64828a0985aa8d60a3c1d0"};
+ mkdirSync(resolve(to));const receipts=[];for(const [path,want] of Object.entries(expected)){if(path.startsWith('new-host-')&&!existsSync(join(from,path)))continue;const before=src(path),value=solarEntry(before);if(hash(before)!==want||hash(value)!==after[path])throw Error('Review 285 guest exact hashes');writeFileSync(join(to,path),value,{flag:'wx'});receipts.push({path,before:want,after:hash(value)})}
+ writeFileSync(join(to,'guest-static.json'),JSON.stringify({version,receipts},null,2));console.log('Guest 285 shared solar');process.exit(0)
+}
 if(process.argv.includes('--housebot-sans-followup')){
  if(version!=='2027.01.01.280')throw Error('Verify exact Housebot guest typography release');
  const expected={"index.html":["b18ac1054204d45a1f703a70418b7c6792460a9f6b99b367965b8377fc6093da","432e44ab75dff663d01b5f7ad30dc94b4cc72fc407cad3c303858cd1072af820"],"new-host-index.html":["0cebf94634db4f4d5e754291b7c790c6c183872bf6287724ac67e2f459b9c269","81c8cd1af698d4ea05ef389c7d6a56de5dd4621aa3188f6062bec3e469d9cddd"]};

@@ -1,0 +1,14 @@
+// Exact deployed Home storage follow-up: derived from the one Station visual source.
+const one=(s,a,b)=>{if(s.split(a).length!==2)throw Error('Review Home storage anchor '+a.slice(0,80));return s.replace(a,()=>b)};
+export const storageApp=s=>one(s,'./housebot-home-282.mjs','./housebot-home-283.mjs');
+export const storageVersion=s=>one(s,'2027.01.01.282','2027.01.01.283');
+export const storageHTML=s=>storageVersion(one(s,'/housebot/housebot-home-282.css','/housebot/housebot-home-283.css'));
+export const storageWorker=s=>one(s,'th-shell-new-host-282','th-shell-new-host-283');
+export const storagePlayer=s=>one(s,'./home-station-summary-282.mjs','./home-station-summary-283.mjs');
+export const storageCSS=(s,css)=>s.split('/* GENERATED from Station generic gauge CSS, compact card scope. */')[0].split('\n').filter(l=>!l.startsWith('#pane-home .home-volume-')&&!l.startsWith('#pane-home .home-storage-rail')&&!l.startsWith('#pane-home .home-system-head')&&!l.startsWith('#pane-home .home-system-pair')).join('\n')+'\n'+css;
+export function storageSummary(s){
+ s=one(s,"import {weeklyPace,formatBytes,validStorageVolumes} from './station-summary-presentation-281.mjs';\nimport {stationPaceMarkup,paintStationPace} from './station-pace-visual-282.mjs';\n","import {weeklyPace,validStorageVolumes} from './station-summary-presentation-281.mjs';\nimport {stationPaceMarkup,paintStationPace,stationStorageMarkup,paintStorageRows} from './station-summary-visual-283.mjs';\n");
+ s=one(s," const storage=el('section','','home-system-card home-storage'),sh=el('h2','Storage'),volumes=el('div','','home-volume-list');storage.append(sh,volumes);pace.hidden=storage.hidden=true;root.append(pace,storage);\n"," const storageHolder=el('div');storageHolder.innerHTML=stationStorageMarkup;const storage=storageHolder.firstElementChild;storage.classList.remove('bento');storage.classList.add('home-system-card','home-storage');const volumes=storage.querySelector('#storage-volumes');storage.querySelector('#storage-unavailable').hidden=true;pace.hidden=storage.hidden=true;root.append(pace,storage);\n");
+ s=one(s," const valid=validStorageVolumes(data),sig=JSON.stringify(valid);storage.hidden=valid.length===0;if(sig!==lastVolumeSignature){lastVolumeSignature=sig;volumes.replaceChildren();for(const v of valid){const row=el('div','','home-volume-row'),title=el('span',v.label),amount=el('small',formatBytes(v.free)+' free / '+formatBytes(v.total)),bar=el('div','','home-storage-rail'),fill=el('i');title.title=v.label;fill.style.width=(100*(v.total-v.free)/v.total)+'%';bar.append(fill);bar.setAttribute('role','img');bar.setAttribute('aria-label',amount.textContent);row.append(title,amount,bar);volumes.append(row)}}}\n"," const valid=validStorageVolumes(data),sig=JSON.stringify(valid);storage.hidden=valid.length===0;if(sig!==lastVolumeSignature){lastVolumeSignature=sig;paintStorageRows(volumes,valid)}}\n");
+ return s
+}
