@@ -166,7 +166,7 @@ if(roomProgressMode){
  const apply=(path,key)=>{edit(path,s=>sunDefaultAsset(s,key));brand.push(path)};
  for(const name of ['index.html','manifest.webmanifest'])apply('public/housebot/'+name,'owner/'+name);
  if(existsSync(join(base,'public/housebot/root.html'))){for(const name of ['root.html','root-manifest.webmanifest'])apply('public/housebot/'+name,'owner/'+name);for(const name of ['harness-app.mjs','harness-new-shell.html','host-layout-worker.js'])apply('public/'+name,'hub/'+name)}
- const solar=ownerSunJS(read(join(root,'modules/station/experimental/station.js')),read(join(root,'packages/ui/housebot-sun-271.js.in')),'d4e41d48a3d949e5f5208d9f36ed6b81595eb2c5b6dc09c081e14bd48d56e34f');
+ const solar=ownerSunJS(read(join(root,'packages/ui/station-solar-source.mjs.in')),read(join(root,'packages/ui/housebot-sun-271.js.in')),'d4e41d48a3d949e5f5208d9f36ed6b81595eb2c5b6dc09c081e14bd48d56e34f');
  for(const [name,value] of [['housebot-sun-271.js',solar],['housebot-sun-271.css',read(join(root,'packages/ui/housebot-sun-271.css'))]]){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Shared Sun asset must be new');writeFileSync(join(site,path),value,{flag:'wx'});brand.push(path)}
 }else if(filmstripMode){
  if(before.marker!=='2027.01.01.269'||next!=='2027.01.01.270')throw Error('Verify exact prior filmstrip release');
@@ -224,7 +224,7 @@ if(roomProgressMode){
  if(before.marker!=='2027.01.01.263'||next!=='2027.01.01.264')throw Error('Verify exact preceding Sun safe-area release');
  const apply=name=>{const path='public/housebot/'+name;edit(path,s=>ownerSunSafeAreaAsset(s,name));brand.push(path)};
  apply('index.html');if(existsSync(join(base,'public/housebot/root.html'))){apply('root.html');for(const [name,expected] of [["harness-app.mjs", "e4fb11a4932ba42e52b2ed350840ebc3986e48d40a8a39d11546ad4bdb284f13"], ["harness-new-shell.html", "c5ebbd0b9e1fb20445e6dd093a611849feccb63d049806bd06777181e9faa3db"], ["host-layout-worker.js", "b06457af4a6224bf2ba5673c47dc1fa4376e00822dfc87235134296a7deb5d7d"]]){const path='public/'+name;edit(path,s=>ownerSunSafeAreaStamp(s,name,expected));brand.push(path)}}
- const solar=ownerSunJS(read(join(root,'modules/station/experimental/station.js')),read(join(root,'packages/ui/owner-sun-264.js.in')),'8c2518b229171a901a99b4402c4f9721cdf34ee3004d71e81d31c66c4f031e86');
+ const solar=ownerSunJS(read(join(root,'packages/ui/station-solar-source.mjs.in')),read(join(root,'packages/ui/owner-sun-264.js.in')),'8c2518b229171a901a99b4402c4f9721cdf34ee3004d71e81d31c66c4f031e86');
  for(const [name,value] of [['owner-sun-264.js',solar],['owner-sun-264.css',read(join(root,'packages/ui/owner-sun-264.css'))]]){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Owner Sun safe-area asset must be new');writeFileSync(join(site,path),value,{flag:'wx'});brand.push(path)}
 }else if(sunCorrectionMode){
  if(before.marker!=='2027.01.01.262'||next!=='2027.01.01.263')throw Error('Verify exact preceding owner sun correction');
@@ -236,7 +236,7 @@ if(roomProgressMode){
  const apply=name=>{const path='public/housebot/'+name;edit(path,s=>ownerSunAsset(s,name));brand.push(path)};
  for(const name of ['index.html','app.mjs'])apply(name);
  if(existsSync(join(base,'public/housebot/root.html'))){apply('root.html');apply('root-app.mjs');for(const [name,expected] of [["harness-app.mjs", "11e136236b6b8864ee42022376bd66906458515a7a46dd0632e40f887103021c"], ["harness-new-shell.html", "5bfa8d7b9a6d620baab95c68be1ebb5ca7982a7f6cf1768bd57bd79f73e20082"], ["host-layout-worker.js", "54441c25f8fe8685e413499c6c5b56ec821cda45cecbde3d77792ee23af6b33c"]]){const path='public/'+name;edit(path,s=>ownerSunStamp(s,name,expected));brand.push(path)}}
- const solar=ownerSunJS(read(join(root,'modules/station/experimental/station.js')),read(join(root,'packages/ui/owner-sun-262.js.in')));
+ const solar=ownerSunJS(read(join(root,'packages/ui/station-solar-source.mjs.in')),read(join(root,'packages/ui/owner-sun-262.js.in')));
  for(const [name,value] of [['owner-sun-262.js',solar],['owner-sun-262.css',read(join(root,'packages/ui/owner-sun-262.css'))]]){const path='public/housebot/'+name;if(existsSync(join(base,path)))throw Error('Owner sun asset must be new');writeFileSync(join(site,path),value,{flag:'wx'});brand.push(path)}
 }else if(restoreMode){
  if(before.marker!=='2027.01.01.260'||next!=='2027.01.01.261')throw Error('Verify exact prior Harness restore release');

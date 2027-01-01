@@ -3,7 +3,7 @@
 param([Parameter(Mandatory=$true)][ValidateSet('Verify','Restart','Start','StartIfAbsent')][string]$Action)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$dir=Join-Path $root 'work\station-experimental'
+$dir=Join-Path $PSScriptRoot 'experimental'
 $scriptFile=Join-Path $dir 'preview-server.mjs'
 $node=(Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 if (!(Test-Path -LiteralPath $scriptFile -PathType Leaf)) { throw 'Missing Station server' }

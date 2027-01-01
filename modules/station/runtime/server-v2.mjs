@@ -24,7 +24,7 @@ const archiveRoot=thMachineConfig.stationArchiveRoot,run=promisify(execFile),POR
 const safeLabel=v=>typeof v==='string'&&/^[\p{L}\p{N}_ .:@+-]{1,64}$/u.test(v)&&!/(?:sk-|gh[pousr]_|github_pat_|bearer |[a-z0-9_-]{36,})/i.test(v)?v:null;
 const text=v=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,120):'';
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:0, number=v=>Number.isFinite(v)?v:null;
-const state=Object.fromEntries(['machine','gpu','disk','work','board','media','archive','weather','series','preview'].map(k=>[k,{value:null,at:0,error:false}]));
+const state=Object.fromEntries(['machine','gpu','disk','work','board','media','archive','series','preview'].map(k=>[k,{value:null,at:0,error:false}]));
 const events=[];let lastCPU=null,previewBytes=null,archiveBytes=null,feature={playing:false,bands:[0,0,0,0,0,0],at:0},sshChild=null;
 function cleanVisual(v){if(!v||typeof v!=='object'||Array.isArray(v)||!Number.isFinite(v.rms)||v.rms<0||v.rms>1)return null;
 return {rms:v.rms,...(Number.isFinite(v.centroid)&&v.centroid>=0&&v.centroid<=5?{centroid:v.centroid}:{})}}
@@ -65,7 +65,7 @@ async function board(){
  const counts={todo:0,doing:0,review:0,done:0};for(const c of b.cards)if(!c.archived&&Object.hasOwn(counts,c.state))counts[c.state]++;
  return {counts,plans:b.plans.filter(p=>!p.archived).length,measured:count(b.measured),revision:count(b.revision)}
 }
-function projectMedia(m){m=radioArtwork.observe(m);const metadataState=webcastMetadataState(m.metadataState,m.state),fallback=m.source==='webcast'&&metadataState==='station-only',handle=typeof m.stationId==='string'&&/^[a-z0-9_]{1,40}$/.test(m.stationId)?'@'+m.stationId:'Webcast';return {source:['webcast','radio'].includes(m.source)?m.source:'spotify',live:m.live===true,metadataState:m.source==='webcast'?metadataState:undefined,stationTitle:text(m.stationTitle),artworkAuthority:m.source==='radio'&&m.artworkAuthority==='rain'?'rain':undefined,stationId:m.source==='webcast'&&typeof m.stationId==='string'&&/^[a-z0-9_]{1,40}$/.test(m.stationId)?m.stationId:undefined,state:['playing','paused','loading','stopped'].includes(m.state)?m.state:'unknown',title:fallback?handle:text(m.title),artist:fallback?'webcast.social':text(m.artist),art:mediaArtReference(m.source,metadataState,m.art,m.state),position:m.source==='radio'?null:number(m.position),duration:m.source==='radio'?null:number(m.duration),spectrum:m.spectrum===true}}
+function projectMedia(m){m=radioArtwork.observe(m);const metadataState=webcastMetadataState(m.metadataState,m.state),fallback=m.source==='webcast'&&metadataState==='station-only',handle=typeof m.stationId==='string'&&/^[a-z0-9_]{1,40}$/.test(m.stationId)?'@'+m.stationId:'Webcast';return {source:['webcast','radio'].includes(m.source)?m.source:'spotify',live:m.live===true,metadataState:m.source==='webcast'?metadataState:undefined,stationTitle:text(m.stationTitle),artworkAuthority:m.source==='radio'&&m.artworkAuthority==='rain'?'rain':undefined,stationId:m.source==='webcast'&&typeof m.stationId==='string'&&/^[a-z0-9_]{1,40}$/.test(m.stationId)?m.stationId:undefined,state:['playing','paused','loading','stopped'].includes(m.state)?m.state:'unknown',title:fallback?handle:text(m.title),artist:fallback?(text(m.stationTitle)||'Webcast'):text(m.artist),art:mediaArtReference(m.source,metadataState,m.art,m.state),position:m.source==='radio'?null:number(m.position),duration:m.source==='radio'?null:number(m.duration),spectrum:m.spectrum===true}}
 async function media(){return Date.now()-lastRelayMedia<7000?state.media.value:projectMedia(await rainNowPlaying('status'))}
 async function archive(){
  const db=new DatabaseSync(join(archiveRoot,'index.sqlite'),{readOnly:true});
@@ -89,14 +89,6 @@ function series(){
  try{const rows=db.prepare('SELECT at,cpu,ram,gpu,vram FROM usage ORDER BY slot DESC LIMIT 120').all().reverse().filter(x=>count(x.at)&&['cpu','ram','gpu','vram'].every(k=>x[k]===null||(Number.isFinite(x[k])&&x[k]>=0&&x[k]<=100)));return {rows,latest:rows.at(-1)?.at||0}}
  finally{db.close()}
 }
-let hourlyURL=null,pointsAt=0;
-async function nws(url){if(!url.startsWith('https://api.weather.gov/'))throw Error();const r=await fetch(url,{headers:{'User-Agent':'StationLocalDashboard/1.0','Accept':'application/geo+json'},signal:AbortSignal.timeout(8000),redirect:'error'});if(!r.ok)throw Error();return r.json()}
-async function weather(){
- if(!hourlyURL||Date.now()-pointsAt>86400000){const p=await nws(thMachineConfig.stationWeatherPoints);hourlyURL=p.properties?.forecastHourly;if(typeof hourlyURL!=='string'||!/^https:\/\/api\.weather\.gov\/gridpoints\/[A-Z]{3}\/\d+,\d+\/forecast\/hourly$/.test(hourlyURL))throw Error();pointsAt=Date.now()}
- const [f,o]=await Promise.allSettled([nws(hourlyURL),nws(thMachineConfig.stationWeatherObservations)]);
- if(f.status!=='fulfilled')throw Error();const periods=(f.value.properties?.periods||[]).filter(p=>Date.parse(p.endTime)>Date.now()).slice(0,6).map(p=>({at:Date.parse(p.startTime),temp:number(p.temperature),unit:p.temperatureUnit==='F'?'F':'C',desc:text(p.shortForecast),rain:number(p.probabilityOfPrecipitation?.value)}));
- const obs=o.status==='fulfilled'?o.value.properties:null;const current=Number.isFinite(obs?.temperature?.value)?Math.round(obs.temperature.value*9/5+32):null;return {location:'Providence',current,observedAt:Date.parse(obs?.timestamp||''),description:text(obs?.textDescription),periods,updated:Date.parse(f.value.properties?.updated||''),source:'NWS'}
-}
 async function featureRelay(){
  try{
   const script=await readFile(join(here,'rain_features_remote.py'));
@@ -108,8 +100,8 @@ const value=projectMedia(x.media);lastRelayMedia=Date.now();mark('media',value);
  }catch{setTimeout(featureRelay,3000).unref()}
 }
 process.on('exit',()=>sshChild?.kill());featureRelay();
-poll('machine',machine,1500);poll('gpu',gpu,5000);poll('disk',disk,15000);poll('work',work,12000);poll('board',board,60000);poll('media',media,5000);poll('archive',archive,30000);poll('preview',preview,2000);poll('series',series,30000);poll('weather',weather,15*60000);
-const files=new Map([['/',[join(here,'index.html'),'text/html; charset=utf-8']],['/station.css',[join(here,'station.css'),'text/css; charset=utf-8']],['/station.js',[join(here,'station.js'),'text/javascript; charset=utf-8']],['/ambient-viz.js',[join(here,'ambient-viz.js'),'text/javascript; charset=utf-8']],['/particle.vert',[join(here,'particle.vert'),'text/plain; charset=utf-8']],['/particle.frag',[join(here,'particle.frag'),'text/plain; charset=utf-8']],['/font-sans.woff2',[join(repo,'public','vendor','dm-sans.woff2'),'font/woff2']],['/font-mono.ttf',[join(repo,'public','vendor','noto-sans-mono.ttf'),'font/ttf']],['/logo.svg',[join(repo,'public','icon.svg'),'image/svg+xml']]]);
+poll('machine',machine,1500);poll('gpu',gpu,5000);poll('disk',disk,15000);poll('work',work,12000);poll('board',board,60000);poll('media',media,5000);poll('archive',archive,30000);poll('preview',preview,2000);poll('series',series,30000);
+const files=new Map([['/ambient-viz.js',[join(here,'ambient-viz.js'),'text/javascript; charset=utf-8']],['/particle.vert',[join(here,'particle.vert'),'text/plain; charset=utf-8']],['/particle.frag',[join(here,'particle.frag'),'text/plain; charset=utf-8']],['/font-sans.woff2',[join(repo,'public','vendor','dm-sans.woff2'),'font/woff2']],['/font-mono.ttf',[join(repo,'public','vendor','noto-sans-mono.ttf'),'font/ttf']],['/logo.svg',[join(repo,'public','icon.svg'),'image/svg+xml']]]);
 const threeRoot=resolve(here,'node_modules','three');
 const server=http.createServer(async(req,res)=>{
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end();return}

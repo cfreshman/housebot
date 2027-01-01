@@ -1,0 +1,229 @@
+// Extracted existing Station procedural Sun renderer. No personalized services.
+const stationSuspended=()=>document.documentElement.dataset.crtSuspended==='true';
+const SOLAR_HUE_TIME_SCALE=1; // Temporary visual review can use 100; texture clock is separate.
+
+function createSolarHueWander(seed=(Math.random()*4294967296)>>>0,{meanWait=240,transitionScale=1,onJump=null}={}){
+
+ let rng=seed>>>0;
+
+ const random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return (rng+.5)/4294967296};
+
+ const wait=()=>-Math.log1p(-random())*meanWait;
+
+ const speed=()=>(random()*2-1)*.045,duration=()=>26+18*random();
+
+ const quickEase=x=>x*x*x*(x*(x*6-15)+10);
+
+ const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
+
+ let azimuth=0,driftStart=0,v0=0,v1=speed(),span=duration(),nextEvent=wait(),jump=null;
+
+ function driftAt(t){
+
+  while(t>=driftStart+span){azimuth=wrap(azimuth+span*(v0+v1)*.5);driftStart+=span;v0=v1;v1=speed();span=duration()}
+
+  const x=Math.max(0,Math.min(1,(t-driftStart)/span));
+
+  // Exact integral of smoothstep-interpolated signed velocity, no tether.
+
+  return azimuth+span*(v0*x+(v1-v0)*(x*x*x-.5*x*x*x*x));
+
+ }
+
+ return seconds=>{
+
+  const t=Math.max(0,seconds);
+
+  for(;;){
+
+   if(jump){
+
+    if(t<jump.end)return jump.from+(jump.to-jump.from)*quickEase(Math.max(0,(t-jump.start)/(jump.end-jump.start)));
+
+    azimuth=wrap(jump.to);driftStart=jump.end;v0=0;v1=speed();span=duration();
+
+    nextEvent=jump.end+wait();jump=null;
+
+   }else if(t<nextEvent)return driftAt(t);
+
+   else{
+
+    const from=driftAt(nextEvent),direction=random()<.5?-1:1;
+
+    const delta=direction*(Math.PI/2+random()*Math.PI/2);
+
+    jump={start:nextEvent,end:nextEvent+(2+random())*transitionScale,from,to:from+delta};
+
+    if(onJump)onJump({...jump});
+
+   }
+
+  }
+
+ };
+
+}
+
+const solarBasePalette=[[.12,.011,.002],[.85,.095,.008],[1.,.43,.026],[1.,.88,.42]];
+
+function solarRgbToLab(rgb){
+
+ const [r,g,b]=rgb.map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+
+ const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),
+
+       m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),
+
+       n=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+
+ return [.2104542553*l+.793617785*m-.0040720468*n,1.9779984951*l-2.428592205*m+.4505937099*n,.0259040371*l+.7827717662*m-.808675766*n];
+
+}
+
+function solarLabToLinear(L,a,b){
+
+ const l=(L+.3963377774*a+.2158037573*b)**3,
+
+       m=(L-.1055613458*a-.0638541728*b)**3,
+
+       n=(L-.0894841775*a-1.291485548*b)**3;
+
+ return [4.0767416621*l-3.3077115913*m+.2309699292*n,-1.2684380046*l+2.6097574011*m-.3413193965*n,-.0041960863*l-.7034186147*m+1.707614701*n];
+
+}
+
+function solarMaxChroma(L,x,y){
+
+ let low=0,high=.5;
+
+ for(let i=0;i<15;i++){
+
+  const c=(low+high)*.5;
+
+  if(solarLabToLinear(L,x*c,y*c).every(v=>v>=0&&v<=1))low=c;else high=c;
+
+ }
+
+ return low;
+
+}
+
+function createSolarPalette(){
+
+ const info=solarBasePalette.map(rgb=>{
+
+  const [L,a,b]=solarRgbToLab(rgb),C=Math.hypot(a,b),x=a/C,y=b/C;
+
+  return {L,x,y,relative:Math.min(1,C/solarMaxChroma(L,x,y))};
+
+ });
+
+ const result=new Float32Array(12);
+
+ const encode=v=>{const x=Math.min(1,Math.max(0,v));return x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055};
+
+ return angle=>{
+
+  if(Math.abs(angle)<1e-10){result.set(solarBasePalette.flat());return result}
+
+  const cs=Math.cos(angle),sn=Math.sin(angle);
+
+  for(let i=0;i<4;i++){
+
+   const p=info[i],x=p.x*cs-p.y*sn,y=p.x*sn+p.y*cs;
+
+   // Fixed perceptual lightness and same proportion of available sRGB chroma
+
+   // preserve punch without clipping hues that have a narrower gamut.
+
+   const C=p.relative*solarMaxChroma(p.L,x,y),rgb=solarLabToLinear(p.L,x*C,y*C).map(encode);
+
+   result.set(rgb,i*3);
+
+  }
+
+  return result;
+
+ };
+
+}
+
+(function installSolarSim(){
+
+ if(document.body.dataset.stationSolarSim!=='true')return;
+
+ const c=document.createElement('canvas');c.id='solar-sim';c.setAttribute('aria-hidden','true');document.body.prepend(c);
+
+ const gl=c.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'});if(!gl){document.body.dataset.stationSolarSim='false';document.body.dataset.stationSun='true';return}
+
+ const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error('Solar shader failed');return s};
+
+ const vs='attribute vec2 position;void main(){gl_Position=vec4(position,0.,1.);}';
+
+ const fs=`precision highp float;
+
+ uniform vec2 res;uniform float time;uniform vec3 palette[4];
+
+ float hash(vec2 q){vec3 p=fract(vec3(q.xyx)*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+
+ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}
+
+ float fbm(vec2 p){float v=0.,a=.52;mat2 rot=mat2(.86,.51,-.51,.86);for(int k=0;k<5;k++){v+=a*noise(p);p=rot*p*2.03+vec2(11.7,9.2);a*=.51;}return v;}
+
+ void main(){
+
+ vec2 xy=(gl_FragCoord.xy-.5*res)/res.x;vec2 disk=xy*.66;
+
+ float t=time*.0168;vec2 p=xy*13.0+vec2(t*.14,-t*.08);
+
+ vec2 flow=vec2(fbm(p*.72+vec2(t*.12,4.)),fbm(p*.77+vec2(7.,-t*.14)));
+
+ vec2 q=p+3.2*(flow-.5);
+
+ vec2 whorl=vec2(fbm(q*1.47+vec2(t*.08,8.)),fbm(q*1.55+vec2(16.,-t*.10)));
+
+ vec2 f=q+3.2*(whorl-.5);
+
+ float broad=fbm(f*.62+vec2(t*.035,0.));
+
+ float fil=1.-abs(2.*noise(f*3.2+t*.03)-1.);
+
+ float fine=fbm(f*6.0+vec2(t*.06,t*.04));
+
+ float strands=pow(clamp(fil,0.,1.),5.)*.15;
+
+ float density=clamp(.21+broad*.62+strands+(fine-.5)*.27,0.,1.);
+
+ vec3 dark=palette[0],red=palette[1],orange=palette[2],hot=palette[3];
+
+ vec3 color=mix(dark,red,smoothstep(.18,.55,density));color=mix(color,orange,smoothstep(.47,.74,density));color=mix(color,hot,smoothstep(.76,.92,density));
+
+ color*=1.-.10*dot(disk,disk);gl_FragColor=vec4(color,1.);
+
+ }`;
+
+ try{
+
+ const pr=gl.createProgram();gl.attachShader(pr,compile(gl.VERTEX_SHADER,vs));gl.attachShader(pr,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error();
+
+ gl.useProgram(pr);const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+
+ const ur=gl.getUniformLocation(pr,'res'),ut=gl.getUniformLocation(pr,'time'),up=gl.getUniformLocation(pr,'palette[0]');let last=-1000,solarStart=null;
+
+ const wander=createSolarHueWander(undefined,{transitionScale:Math.max(1,SOLAR_HUE_TIME_SCALE*.15)}),palette=createSolarPalette();
+
+ function resize(){const w=Math.min(960,innerWidth);c.width=w;c.height=Math.round(w*innerHeight/innerWidth);gl.viewport(0,0,c.width,c.height);gl.uniform2f(ur,c.width,c.height)}
+
+ resize();addEventListener('resize',resize,{passive:true});
+
+ let solarFrame=0;
+
+ function frame(ms){solarFrame=0;if(stationSuspended())return;solarFrame=requestAnimationFrame(frame);if(document.hidden||ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE)));gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+
+ if(!stationSuspended())solarFrame=requestAnimationFrame(frame);
+
+ document.addEventListener("station-display-power",()=>{if(stationSuspended()){cancelAnimationFrame(solarFrame);solarFrame=0}else if(!solarFrame)solarFrame=requestAnimationFrame(frame)});
+
+ }catch{document.body.dataset.stationSolarSim='false';document.body.dataset.stationSun='true'}
+
+})();

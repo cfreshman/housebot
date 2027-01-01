@@ -28,15 +28,13 @@ import {boardAttention} from './board-attention.mjs';
 import {readAgentRoster} from './agent-roster-read.mjs';
 import {readCloudActivity} from './station-housebot-cloud-read.mjs';
 import {recordingArchiveSummary} from './recording-summary.mjs';
-import {iiiRSS} from './iii-rss.mjs';
-const iiiFeed=iiiRSS();
 import {readStationMessage} from './station-message-read.mjs';
 import {readStationReports,readStationSignals} from '../../control/station-report-store.mjs';
 import {stationProjectionPath,selectStationProjection} from '../../control/station-local-stream.mjs';
 import {readStationTalk} from '../../control/station-talk-projection.mjs';
 import {rainTimers} from '../../control/rain-timers.mjs';
-import {readProviderUsage} from '../../control/provider-usage.mjs';
-import {readStationMain} from './station-main-read.mjs';
+import {readCodex} from '../../control/provider-usage.mjs';
+import {localStorageVolumes,summaryProjection,existingRoomScanStatus} from './generic/station-summary-read.mjs';
 import {makeStationKiosk3d} from './station-kiosk3d-read.mjs';
 import {makeStationObjects} from './station-object-read.mjs';
 import {failureGenerationVersion} from './station-object-version.mjs';
@@ -58,10 +56,11 @@ async function poll(){
 poll();
 let rainStorage={value:null,at:0,error:true};async function rainStoragePoll(){try{rainStorage={value:await readRainStorage(),at:Date.now(),error:false}}catch{rainStorage={...rainStorage,error:true}}finally{setTimeout(rainStoragePoll,60000).unref()}}void rainStoragePoll();
 let agents={value:null,at:0,error:true};async function roster(){try{agents={value:await readAgentRoster(),at:Date.now(),error:false}}catch{agents={...agents,error:true}}finally{setTimeout(roster,10000).unref()}}roster();
-let providerUsage=null;async function providerPoll(){try{providerUsage=await readProviderUsage()}catch{}finally{setTimeout(providerPoll,120000).unref()}}void providerPoll();
+let providerUsage=null;async function providerPoll(){try{const value=await readCodex();if(value)providerUsage={codex:{at:Date.now(),value}}}catch{}finally{setTimeout(providerPoll,120000).unref()}}void providerPoll();
 let recordings={value:null,at:0,error:true};function recordingPoll(){try{recordings={value:recordingArchiveSummary(local),at:Date.now(),error:false}}catch{recordings={...recordings,error:true}}}recordingPoll();setInterval(recordingPoll,60000).unref();
-const sources=new Map([['/','index.html'],['/station.css','station.css'],['/station.js','station.js'],['/ambient-viz.js','ambient-viz.js'],['/station-main-view.mjs','station-main-view.mjs'],['/station-kiosk3d.mjs','station-kiosk3d.mjs']]);
-const mimes={'index.html':'text/html; charset=utf-8','station.css':'text/css; charset=utf-8','station.js':'text/javascript; charset=utf-8','ambient-viz.js':'text/javascript; charset=utf-8','station-main-view.mjs':'text/javascript; charset=utf-8','station-kiosk3d.mjs':'text/javascript; charset=utf-8'};
+const genericAssets=['station-generic.mjs','station-generic.css','station-generic-media.mjs','station-generic-pairing.mjs','station-generic-solar.mjs','station-generic-visualizer.mjs','station-generic-summary.mjs'];
+const sources=new Map([['/','generic/index.html'],['/station-generic/','generic/index.html'],...genericAssets.map(n=>['/station-generic/'+n,'generic/'+n]),['/station.css','station.css'],['/ambient-viz.js','ambient-viz.js'],['/station-kiosk3d.mjs','station-kiosk3d.mjs']]);
+const mimes={'generic/index.html':'text/html; charset=utf-8','station.css':'text/css; charset=utf-8','ambient-viz.js':'text/javascript; charset=utf-8','station-kiosk3d.mjs':'text/javascript; charset=utf-8',...Object.fromEntries(genericAssets.map(n=>['generic/'+n,n.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8']))};
 const companionFiles=new Map([['table-pane.css','text/css; charset=utf-8'],['table-pane.mjs','text/javascript; charset=utf-8'],['table-data.mjs','text/javascript; charset=utf-8'],['deployment-profile.mjs','text/javascript; charset=utf-8']]);
 let currentTalk=null,talkPollBusy=false,observedAcceptance=0;
 async function pollCurrentTalk(){
@@ -143,6 +142,11 @@ http.createServer(async(req,res)=>{
   const progress={workerCount,pendingComputers:computers?computers.filter(x=>!unknown(x)&&x.state!=='hibernated').length:null,unconfirmedComputers:computers?computers.filter(unknown).length:null,unconfirmed:!!hosts?.some(unknown),allHostsHibernated:!!hosts?.length&&hosts.every(x=>x?.state==='hibernated')};
   data=Buffer.from(JSON.stringify({hibernate:{enabled:h.enabled,version:h.version,...progress}}));type='application/json';
  }
+ else if(u.pathname==='/api/station-summary'){
+  if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)){res.writeHead(403);res.end();return}
+  const state=process.env.TH_HOUSEBOT_STATE||'__HB_root_home_slash_7ed55b71a2f211__/state',volumes=await localStorageVolumes([{label:'Housebot',path:state},{label:'Workspace',path:thMachineConfig.windowsRepository},{label:'Archive',path:thMachineConfig.stationArchiveRoot}]);
+  data=Buffer.from(JSON.stringify(summaryProjection({providerUsage,volumes,rainStorage,roomScanStatus:await existingRoomScanStatus(state)})));type='application/json; charset=utf-8'
+ }
  else if(u.pathname==='/api/reload-generation'){
   let generation='0';try{({generation}=JSON.parse(await readFile(join(here,'reload-generation.json'),'utf8')))}catch(error){if(error.code!=='ENOENT')throw error}
   if(typeof generation!=='string'||!(/^(?:0|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(generation)))throw Error('Invalid Station reload generation');
@@ -151,7 +155,6 @@ http.createServer(async(req,res)=>{
  else if(u.pathname==='/api/glimmer'){data=Buffer.from(JSON.stringify(await readStationEvents()));type='application/json'}
  else if(u.pathname==='/api/housebot/cloud-activity'){data=Buffer.from(JSON.stringify(await readCloudActivity(agents)));type='application/json'}
  else if(['/station-housebot-cloud.mjs','/station-housebot-cloud.css','/station-housebot-intercom.mjs','/station-housebot-intercom.css'].includes(u.pathname)){data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}
- else if(u.pathname==='/api/iii'){const entry=iiiFeed();data=Buffer.from(JSON.stringify(entry));type='application/json'}
  else if(u.pathname==='/api/kiosk3d/current'){data=Buffer.from(JSON.stringify(await kiosk3d.current()));type='application/json'}
  else if(u.pathname==='/api/kiosk3d/model'){data=await kiosk3d.model(u.searchParams.get('id'),u.searchParams.get('sha'));if(!data){res.writeHead(404);res.end();return}type='model/gltf-binary'}
  else if(u.pathname==='/api/kiosk2'){data=Buffer.from(JSON.stringify({items:await kiosk2.catalogue()}));type='application/json'}
@@ -227,7 +230,6 @@ http.createServer(async(req,res)=>{
  else if(['/station-housebot-pairing.mjs','/station-housebot-pairing.css'].includes(u.pathname)){data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}
  else if(u.pathname==='/housebot-pairing-qrcode.mjs'){data=await readFile(join(here,'../../KioskArchive/LoadingSite/qrcode-generator.mjs'));type='text/javascript; charset=utf-8'}
  else if(u.pathname==='/station-housebot.mjs'||u.pathname==='/station-housebot-avatar.mjs'||u.pathname==='/station-housebot-dense.mjs'||u.pathname==='/station-housebot-rig.mjs'||u.pathname==='/station-housebot.css'){data=await readFile(join(here,u.pathname.slice(1)));type=u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}
- else if(u.pathname==='/api/main-table'){data=Buffer.from(JSON.stringify(await readStationMain(local)));type='application/json'}
  else if(u.pathname.startsWith('/companion/')&&companionFiles.has(u.pathname.slice(11))){const file=u.pathname.slice(11);data=await readFile(join(here,'../../messages/site/public',file));type=companionFiles.get(file)}
 
  else if(u.pathname==='/api/compute-puzzle/telemetry'){
