@@ -37,3 +37,6 @@ body.station-generic #hb-room-scene>.hb-cloud-console{inset:0}
 
 .hb-cloud-writehead{position:absolute;inset-inline:0;height:1px;background:#fff;pointer-events:none}
 .hb-cloud-writehead[hidden]{display:none!important}
+
+/* One terminal slot per public tool call; ordinary prose still wraps. */
+.hb-cloud-line[data-kind=tool]{white-space:nowrap;overflow-wrap:normal;word-break:normal;text-overflow:ellipsis}

@@ -6,7 +6,66 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 def read(p):return json.loads(p.read_bytes())
-def record(folder):
+def timing_evidence(events):
+    """Measure existing browser and transport timestamp observations, not exposure.
+
+    Preview callback captureTime, preview mediaTime, recorder event time and
+    encoded PTS are different paths. DeviceMotion is a high-level DOM event,
+    not a timestamped hardware IMU sample. Four-timestamp exchanges describe
+    the phone/owner transport clocks, not optical shutter synchronization.
+    """
+    def number(x):
+        return type(x) in (int,float) and math.isfinite(x)
+    def series(values):
+        usable=[x for x in values if number(x)]
+        # No crossing missing observations or reordering apparent duplicates.
+        d=[b-a for a,b in zip(values,values[1:]) if number(a) and number(b)]
+        positive=[x for x in d if x>0]
+        return dict(samples=len(values),finite=len(usable),neighborPairs=len(d),
+                    nonincreasing=sum(x<=0 for x in d),medianPositiveStepMs=statistics.median(positive) if positive else None,
+                    largestPositiveStepMs=max(positive) if positive else None)
+    def field(row,index):
+        return row[index] if isinstance(row,list) and len(row)>index else None
+    previews=[a for kind,_,a in events if kind=='preview']
+    motions=[a for kind,_,a in events if kind=='motion']
+    caps=[field(x,4) for x in previews]
+    callbacks=[field(x,0) for x in previews]
+    media=[field(x,1) for x in previews]
+    offsets=[cb-c for cb,c in zip(callbacks,caps) if number(cb) and number(c)]
+    delays=[x for x in offsets if x>=0]
+    exchanges=[a for kind,_,a in events if kind=='clock']
+    widths=[]; phone_wall_disagreements=[]; owner_wall_disagreements=[]
+    for row in exchanges:
+        if not isinstance(row,dict):continue
+        keys=('t0','t3','w0','w3','boxIn','boxOut')
+        if not all(number(row.get(k)) for k in keys):continue
+        t0,t3,w0,w3,b0,b1=(row[k] for k in keys)
+        # Four timestamps, RFC 5905 delay convention. No assumption about
+        # symmetric paths and no mapping to exposure. Negative widths invalid.
+        if t3<t0 or w3<w0 or b1<b0:continue
+        phone_wall_disagreements.append(abs((w3-w0)-(t3-t0)))
+        if number(row.get('boxElapsed')):
+            owner_wall_disagreements.append(abs((b1-b0)-row['boxElapsed']))
+        width=(w3-w0)-(b1-b0)
+        if width>=0:widths.append(width)
+    return dict(schema=1,previewCaptureTimestamp=series(caps),previewCallbackTimestamp=series(callbacks),
+                previewMediaTimestamp=series([v*1000 if number(v) else None for v in media]),
+                previewCaptureToCallback=dict(samples=len(offsets),negative=sum(x<0 for x in offsets),
+                    medianNonnegativeMs=statistics.median(delays) if delays else None,maxNonnegativeMs=max(delays) if delays else None),
+                motionEventTimestamp=series([field(x,0) for x in motions]),
+                transportClock=dict(exchanges=len(exchanges),nonnegativeRoundTripBounds=len(widths),
+                    minimumRoundTripBoundMs=min(widths) if widths else None,
+                    medianRoundTripBoundMs=statistics.median(widths) if widths else None,
+                    maxPhoneWallMonotonicDifferenceMs=max(phone_wall_disagreements) if phone_wall_disagreements else None,
+                    maxOwnerWallMonotonicDifferenceMs=max(owner_wall_disagreements) if owner_wall_disagreements else None),
+                clockBasis={'previewCaptureTimestamp':'browser-reported requestVideoFrameCallback captureTime',
+                    'previewMediaTimestamp':'local HTMLVideoElement presentation time',
+                    'motionEventTimestamp':'DeviceMotionEvent creation time; hardware acquisition not established',
+                    'transportClock':'phone/owner four-timestamp exchange; no shutter timing'},
+                exactRecordedFrameAssociation=False,hardwareImuSampleTimeVerified=False,
+                exposureTimeVerified=False,commonCameraExposureClockVerified=False)
+
+def record(folder,include_timing=False):
     rows=[json.loads(line)['record'] for line in (folder/'timeline.jsonl').read_bytes().splitlines()]
     events=[e for row in rows for e in row['events']]
     start=next(e[2]['eventTime'] for e in events if e[0]=='recorder-start')
@@ -19,11 +78,12 @@ def record(folder):
         if kind=='motion' and len(data)>4 and valid(data[4],3):
             motion.append((data[0],data[4],data[3] if valid(data[3],3) else None))
     orientation.sort();motion.sort()
-    return start,stop,orientation,motion
+    result=(start,stop,orientation,motion)
+    return (*result,timing_evidence(events)) if include_timing else result
 def align(folder):
     selection=read(folder/'reconstruction/selection.json')
-    start,stop,orient,motion=record(folder)
-    if not orient or not motion or stop<=start:return dict(status='no-inertial-samples',orientationSamples=len(orient),motionSamples=len(motion),views=[])
+    start,stop,orient,motion,timing=record(folder,include_timing=True)
+    if not orient or not motion or stop<=start:return dict(status='no-inertial-samples',orientationSamples=len(orient),motionSamples=len(motion),views=[],timingEvidence=timing)
     assert selection['summary']['complete']
     video_min=selection['summary']['firstPtsSeconds'];video_max=selection['summary']['lastPtsSeconds']
     # Clock assignment from recorder start plus media PTS; not verified optical
@@ -46,7 +106,7 @@ def align(folder):
         grav=None if not len(g) else np.median(g,axis=0).tolist()
         result.append(dict(frame=v['index'],pts=v['pts'],videoSeconds=t,phoneClockMs=clock,orientationSampleAgeMs=abs(ot[nearest]-clock),rotationXYZW=rot.as_quat().tolist(),angularRateDegPerSecond=angle,gravityIncludingAcceleration=grav,detail=v['detail']))
 
-    return dict(status='aligned-inertial',orientationSamples=len(orient),motionSamples=len(motion),mediaTimingResidualSeconds=span_residual,associationWindowMilliseconds=margin_ms,exposureTimeVerified=False,views=result)
+    return dict(status='aligned-inertial',orientationSamples=len(orient),motionSamples=len(motion),mediaTimingResidualSeconds=span_residual,associationWindowMilliseconds=margin_ms,exposureTimeVerified=False,views=result,timingEvidence=timing)
 def compare(folder,imu):
     f=folder/'reconstruction/camera-track.json'
     if not f.is_file():return {'status':'awaiting-visual-poses'}

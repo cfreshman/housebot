@@ -35,5 +35,6 @@
   "T/control/owner-grant-reader.mjs": "modules/harness/control/owner-grant-reader.mjs",
   "T/control/paired-device-ingress.mjs": "modules/harness/control/paired-device-ingress.mjs",
   "T/control/receiver-transaction.mjs": "modules/harness/control/receiver-transaction.mjs",
-  "T/messages/site/drizzle/0022_owner_device_approval_targets.sql": "modules/relay/migrations/0022_owner_device_approval_targets.sql"
+  "T/messages/site/drizzle/0022_owner_device_approval_targets.sql": "modules/relay/migrations/0022_owner_device_approval_targets.sql",
+  "H/research/room-capture-index-20261231/scan_semantic_evidence.py": "modules/mapping/room-capture-index/scan_semantic_evidence.py"
 }

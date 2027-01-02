@@ -9,3 +9,8 @@ The builder verifies every snapshot hash, rewrites only direct/transitive refere
 The operator requires exact existing regular files, preserves ownership/mode on POSIX, stores rollback and reverses completed swaps on failure. If public route readback or existing service identity fails, use restore. Newly introduced assets or changed server/permission scopes require the existing additive/service release procedure, not this existing-file fast path.
 
 Do not globally change unrelated release markers or service workers unless they actually reference the affected asset. Do not restart services for ordinary static-only files. Update the exact baseline after verified deployment.
+### Existing scanner timing provenance
+
+Generate the reviewed leaf from the exact historical 289 scanner with `node tools/room-capture-timing-followup.mjs CURRENT_ROOM_CAPTURE_MJS FRESH_CANDIDATE_MJS`. Use the scoped static builder with both owner app import references to the scanner and both owner HTML references to those apps. The content hash closure updates only the existing scanner, the two owner apps, and their HTML cache references; no global stamp or Guest asset changes. Keep the prior historical generator intact. The optional Generic Sensor observations use the existing motion selection and only already-granted browser permissions. Unsupported or prompt/denied browsers retain the same MediaRecorder workflow. Browser capability flags and reading timestamps are not physical shutter timing, raw hardware IMU or exact encoded-frame identity.
+
+Optional native scan regressions (with existing NumPy/SciPy/OpenCV dependencies) are `python -B tests/scan-timing-evidence.py` and `python -B tests/scan-semantic-evidence.py`; they use generated data only.

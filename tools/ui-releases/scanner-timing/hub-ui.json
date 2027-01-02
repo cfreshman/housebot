@@ -1,0 +1,92 @@
+{
+  "site/public/housebot/room-capture-289.mjs": {
+    "before": "5ee5b0ca661a0c08b0e587f4670e1f5b0d0237703432334b86a68c92a211ddf7",
+    "after": "a3e18fe1e4e6eab660b48685f2674cf2e9d06c1180a8dcb7ed9abf84110b3a38",
+    "patches": [
+      [
+        0,
+        0,
+        "/** Observations only: never request a camera, permission, recorder, or extra media track. */\nexport function scanTimingCapabilities(realm=globalThis){\n  const have=name=>typeof realm[name]==='function'\n  return {schema:1,realm:'window',\n    genericSensor:{accelerometer:have('Accelerometer'),gyroscope:have('Gyroscope'),\n      permissionQuery:typeof realm.navigator?.permissions?.query==='function'},\n    video:{videoFrame:have('VideoFrame'),videoEncoder:have('VideoEncoder'),\n      trackProcessorInWindow:have('MediaStreamTrackProcessor'),trackProcessorInWorker:null,\n      previewFrameCallback:typeof realm.HTMLVideoElement?.prototype?.requestVideoFrameCallback==='function'},\n    exactRecordedFrameIdentity:false,physicalExposureVerified:false,hardwareImuSampleTimeVerified:false}\n}\n\n/** The existing user-selected motion setting governs this observation.\n * Query first; only start a Generic Sensor with an already-granted permission.\n * No requestPermission(), no new user prompt, no fallback substitution.\n * Each reading has its own browser sensor timestamp; no nearest-neighbor pairing.\n */\nexport function observeGrantedMotion({realm=globalThis,signal,active,log}){\n  let stopped=false\n  const cleanups=[],alive=()=>!stopped&&!signal?.aborted&&active()\n  const stop=()=>{\n    if(stopped)return\n    stopped=true\n    for(const cleanup of cleanups.splice(0))try{cleanup()}catch{}\n    signal?.removeEventListener('abort',stop)\n  }\n  signal?.addEventListener('abort',stop,{once:true})\n  if(!alive()){stop();return stop}\n  const kinds=[['Accelerometer','accelerometer','m/s^2'],['Gyroscope','gyroscope','rad/s']]\n  for(const [api,permission,units] of kinds)void (async()=>{\n    if(typeof realm[api]!=='function'||typeof realm.navigator?.permissions?.query!=='function')return\n    let grant\n    try{grant=await realm.navigator.permissions.query({name:permission})}catch{return}\n    if(!alive())return\n    log('sensor-timing-permission',{kind:permission,state:['granted','prompt','denied'].includes(grant?.state)?grant.state:'unknown'})\n    if(grant?.state!=='granted')return\n    let sensor,detached=false\n    const cleanup=()=>{\n      if(detached)return\n      detached=true;grant.removeEventListener?.('change',changed)\n      try{sensor?.removeEventListener('reading',reading);sensor?.removeEventListener('error',error);sensor?.stop()}catch{}\n    }\n    const changed=()=>{if(grant.state!=='granted')cleanup()}\n    const error=()=>{if(alive()&&!detached)log('sensor-timing-status',{kind:permission,state:'unavailable'});cleanup()}\n    const reading=()=>{\n      if(!alive()||grant.state!=='granted'){cleanup();return}\n      if(detached)return\n      const timestamp=sensor.timestamp,axes=[sensor.x,sensor.y,sensor.z]\n      if(Number.isFinite(timestamp)&&axes.every(Number.isFinite))\n        log('sensor-reading',{schema:1,kind:permission,sampleTimeMs:timestamp,units,axes,\n          clockBasis:'generic-sensor-reading-relative-to-page-time-origin',\n          hardwareAcquisitionVerified:false})\n    }\n    try{\n      sensor=new realm[api]({frequency:60})\n      cleanups.push(cleanup)\n      grant.addEventListener?.('change',changed)\n      sensor.addEventListener('reading',reading)\n      sensor.addEventListener('error',error)\n      if(!alive()||grant.state!=='granted'){cleanup();return}\n      sensor.start()\n    }catch{error()}\n  })()\n  return stop\n}\n\n"
+      ],
+      [
+        12867,
+        12867,
+        " let stopTimingMotion=()=>{}\n"
+      ],
+      [
+        13540,
+        13652,
+        "   recording=false;stopTimingMotion();$('speakerStatus').hidden=true;clearInterval(tick);abort?.abort();signal?.stop();signal=null\n"
+      ],
+      [
+        21999,
+        22184,
+        "   if(discarding||interrupting||saveRequested)return;interrupting=true;writing=false;recording=false;stopTimingMotion();interruptionWindow={basis:'performance-monotonic',startMono:started,lastVideoMono};\n"
+      ],
+      [
+        22485,
+        22595,
+        "   if(discarding)return;discarding=true;interrupting=false;saveRequested=false;writing=false;recording=false;stopTimingMotion();\n"
+      ],
+      [
+        23721,
+        23800,
+        "   saveRequested=true;log('stop-request',{interrupted:false});recording=false;stopTimingMotion();\n"
+      ],
+      [
+        27953,
+        28238,
+        "     log('open',{speakerCheck:selectedSpeakers,quality,utc:Date.now(),timeOrigin:performance.timeOrigin,mime,permissions:allowed,video:settings(stream.getVideoTracks()[0]),audio:settings(stream.getAudioTracks()[0]),screenAngle:screen.orientation?.angle??window.orientation,pose:null,timingCapabilities:scanTimingCapabilities()})\n"
+      ],
+      [
+        29743,
+        29743,
+        "     if(useMotion)stopTimingMotion=observeGrantedMotion({signal:abort.signal,active:()=>recording&&writing&&!closing&&!discarding&&!interrupting,log})\n"
+      ]
+    ]
+  },
+  "site/public/housebot/app.mjs": {
+    "before": "a0884374a2e6b897625751778b7ea631e1d7f9d6e19b05ed6b80445ff9d01249",
+    "after": "36e75b4db9411b06eeea62a7dca01783a96fc89f1c75a15972167be65768d2d6",
+    "patches": [
+      [
+        24221,
+        24221,
+        "?v=a3e18fe1e4e6eab6"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "9bef0c50f3faa25f20694cf704513642086202ef6fa4e6b3694672733a3b8387",
+    "after": "973df60ebefed1a25337ba187d04c95f84ff4447169ef49261bfa2a2993e4a53",
+    "patches": [
+      [
+        24231,
+        24231,
+        "?v=a3e18fe1e4e6eab6"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "a319c9fb9adbb40bcf6c0ad488c7f88a9557a5d27e90593b18e1d7bd263c15f8",
+    "after": "e06109830465cb49535f6a5f41e61c8e3bf311d90b5f8d1c6f93d8596732fab2",
+    "patches": [
+      [
+        1693,
+        1709,
+        "36e75b4db9411b06"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "4244648a597bdd6eaaa3579bc6d2d60ecf5fe83cb765fae473016345a57988d7",
+    "after": "876d8675eec506c16174e38af1cc8a0281b0bb07a0580946e2876ff50700c811",
+    "patches": [
+      [
+        1776,
+        1791,
+        "73df60ebefed1a2"
+      ]
+    ]
+  }
+}

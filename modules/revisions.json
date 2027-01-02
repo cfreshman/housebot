@@ -95,7 +95,7 @@
   "modules/mapping/room-capture-index/consume.py": "6d901345ce5e2fd47f593c4570aa3a64fcc7eb80b7b39c04a301973af4672edd",
   "modules/mapping/room-capture-index/current_mapping_pipeline.py": "8f84c3e4468419600361f9f1c6793c86cdbabf3b24a5a08e92b41233654f217f",
   "modules/mapping/room-capture-index/dense_candidate.py": "196cb7ede6c8ba22fc8f35ca2e67463d1cab89b5e35d9ebae48116aafeed7bce",
-  "modules/mapping/room-capture-index/sfm_watch.py": "dbf0620fdf7f8740847bf23915b7d59a539c747c530aa329671521cebdc8338e",
+  "modules/mapping/room-capture-index/sfm_watch.py": "37e74a71fba576ec587af83fcdbb1deeae7974c1c7e0fc3ec1d865a5bf908405",
   "modules/mapping/room-capture-index/stage_station_surface.py": "839b115cceed994a4e868829f0fea3c5bb1f5b0fd21a14691fc5594953aef807",
   "modules/mapping/room-capture-index/start-index.ps1": "b524861cdebcc83cfc6d66a5d97b5adca7cfe019b3df4fa5df24dd8e8889b996",
   "modules/media/archive-isolation/queue-overlay.ps1.in": "0ff74c25f774616354abc6bba99da878d5162d7ac602e689ad006f206d284f46",
@@ -142,7 +142,7 @@
   "modules/station/experimental/generic/station-summary-read.mjs": "f5342f277655517efeface8e3aa58736acc1fe95f2029b511836e3e8955fabb5",
   "modules/station/experimental/preview-server.mjs.in": "d3745343043a76e94540d0f4700e36f862c076af5d606e5a28ea4a5c1aac482f",
   "modules/station/experimental/station-housebot-cloud-read.mjs.in": "47752405f88f092962ca6ae98d23cdbda8680ef874554f395718d8dd3c865ed2",
-  "modules/station/experimental/station-housebot-cloud.css": "1951272f73c07850a054d01ca127799ab272c566042ad4e4d0313626704fa243",
+  "modules/station/experimental/station-housebot-cloud.css": "6da80b21b79e34e3398e4a748855f527dcedbaf34de14720ad116e5bbaa18c08",
   "modules/station/experimental/station-housebot-cloud.mjs": "23fe8cd71da82be486555006c61ba02daa60bfbdb266b0a4a8ad0b0fa1012d2d",
   "modules/station/experimental/station-housebot-pairing-route.mjs.in": "34da6777f65b6388453d892ebafad5542c349c3436d5f598bc4c02f556417151",
   "modules/station/experimental/station-housebot-pairing.mjs.in": "b88c33dd92a5c9f497dfd9f9c0ec036b7f3ddf90eb1304aa57c855709e96d14f",
@@ -158,5 +158,6 @@
   "src/housebot/runtime/observation.py": "dc89ae08aca84e6246e82e20c17481c0ec4962c7edd74930d00af29330eb94c6",
   "modules/guest/owner-release/server/public-caller-links.mjs": "f416781d2ad63b95b0082d60f9afe87827fa9cf46c87477f7e5c7c9dc5894f07",
   "modules/client-home/integration/guest-owner-settings.mjs": "b23a46dc8bea9ac3e97ad7108ab7b7ae7cb7b10749e4c7306e789b10b7d6c88c",
-  "modules/guest/owner-release/server/guest-feed.mjs": "493fe406c4bb8405c34ae37f375a6fa7e6ea7d3e61c6d0fae782c4a088efb0bd"
+  "modules/guest/owner-release/server/guest-feed.mjs": "493fe406c4bb8405c34ae37f375a6fa7e6ea7d3e61c6d0fae782c4a088efb0bd",
+  "modules/mapping/room-capture-index/inertial_scan.py": "4cdd56afac8e3488e3b72237374a1f551bc6db87fa28ee5ac4b1aa81bae8076c"
 }

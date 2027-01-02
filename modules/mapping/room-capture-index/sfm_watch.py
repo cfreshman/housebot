@@ -89,6 +89,12 @@ def watch(root,joint=None):
                             current_job=plan_current(candidate,jobs[0],root)
                             if current_job:
                                 dense_phase=read(current_job/'status.json')['phase']
+                                # Independent candidate plan on already calibrated input;
+                                # actual provider dispatch requires existing measured admission.
+                                if dense_phase=='calibrated-depth-ready':
+                                    from scan_semantic_evidence import plan as plan_semantics
+                                    try:plan_semantics(current_job)
+                                    except (OSError,ValueError,KeyError,AssertionError):pass
                                 products=valid_products(current_job)
                                 if products:dense_phase=products['phase']
                                 elif dense_phase=='calibrated-depth-ready' or (dense_phase.startswith('queued') and (H/'state/room-captures/native-dense-resource-profile.json').is_file()):

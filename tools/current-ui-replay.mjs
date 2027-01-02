@@ -7,7 +7,7 @@ import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const releases=new Map([[297,['hub']],[298,['hub']],[299,['hub']],[300,['hub','guest']],[302,['hub','guest']],[303,['hub','guest']],[304,['hub','guest']],[305,['guest']],[306,['guest']],[307,['guest']],[308,['hub','guest']],['invite-permissions',['hub']]]);
+const releases=new Map([[297,['hub']],[298,['hub']],[299,['hub']],[300,['hub','guest']],[302,['hub','guest']],[303,['hub','guest']],[304,['hub','guest']],[305,['guest']],[306,['guest']],[307,['guest']],[308,['hub','guest']],['invite-permissions',['hub']],['scanner-timing',['hub']]]);
 export function replayCurrentUI(base,dest,version,group){
  if(!releases.get(version)?.includes(group))throw Error('Unknown reviewed release');
  if(existsSync(dest))throw Error('Use a fresh output directory');
