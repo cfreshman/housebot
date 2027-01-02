@@ -266,13 +266,13 @@
       "target": "public/housebot/sensor/index.html",
       "before": "b577b0fe01f20178639d965bf40a13c1e4b88ec73a18266c0679b9072665a8fb",
       "after": "ce73a0a2bd2ed374d39457b780c81031d154651e91737eb48f063671b8456c11",
-      "source": "modules/client-home/sensor/index.html"
+      "source": "tools/ui-releases/289/sensor-v29/index.html"
     },
     {
       "target": "public/housebot/sensor/app.mjs",
       "before": "66dcb0e5475c0dde0085baf5f43a50237f7a734d4e3004a77cd33acfd6c9e460",
       "after": "3c7c02c1a50d6c1e04e76f1124969774097582101cbb19afce2152ecaedd449d",
-      "source": "modules/client-home/sensor/app.mjs"
+      "source": "tools/ui-releases/289/sensor-v29/app.mjs"
     },
     {
       "target": "public/housebot/sensor/sensors.mjs",
@@ -308,7 +308,7 @@
       "target": "public/housebot/sensor/worker.js",
       "before": "98b77be8b4a0a61ccba96614f719cf08dbcd0b110310285d20d32ae9f8e422a7",
       "after": "c0c04d9dc88aa91f70240df982b8dce0467ebefe7552f6552e227a54de45b9f5",
-      "source": "modules/client-home/sensor/worker.js"
+      "source": "tools/ui-releases/289/sensor-v29/worker.js"
     },
     {
       "target": "public/housebot/owner-sensor-app-settings.mjs",

@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101010"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Housebot Sensor"><meta name="robots" content="noindex,nofollow"><title>Housebot Sensor</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="/housebot/icon-180.png?v=2"><link rel="stylesheet" href="./style.css?v=10"><script type="module" src="./app.mjs?v=29"></script></head><body data-settings="off" data-kiosk="on" data-overlay="off"><button id="overlayTap" type="button" aria-label="Show sensor controls"> </button><main><header><strong>HOUSEBOT <span>SENSOR</span></strong><span id="connection" role="status">Connecting</span><button id="kioskToggle" type="button" aria-pressed="true">Kiosk on</button><button id="settingsToggle" aria-expanded="false" type="button">Settings</button></header><section id="gate" class="card" hidden>
+ <div id="pairStart">
+  <div class="pair-brand">HOUSEBOT <span>SENSOR</span></div>
+  <h1>Pair this sensor</h1>
+  <div class="display-pair">
+   <p>On your phone, open <strong>Housebot → Settings → Pair sensor</strong>. Scan this code, then tap <strong>Approve</strong>.</p>
+   <canvas id="sensorQR" hidden aria-label="Scan this QR with the paired phone"></canvas>
+   <div class="qr-label"><strong id="pairTag"></strong><span id="qrTime" role="status">Preparing device code…</span></div>
+   <button id="replaceQR" type="button" hidden>Show a new code</button>
+  </div>
+  <p id="pairStatus" role="status"></p>
+  <details><summary>Other pairing options</summary>
+   <button id="scan" type="button">Scan a Station code with this camera</button>
+   <label>Station pairing link<input id="pairLink" type="url" autocomplete="off" spellcheck="false"></label>
+   <button id="pairPaste" type="button">Pair with link</button>
+   <button id="retry" type="button">Retry connection</button>
+  </details>
+ </div>
+ <div id="reader" hidden>
+  <div class="scan-heading"><h2>Scan Station QR</h2><button id="cancel" type="button">Cancel</button></div>
+  <div class="scan-view"><video id="finder" playsinline muted autoplay aria-label="Pairing camera preview"></video><div class="scan-target" aria-hidden="true"></div></div>
+  <p id="scanStatus" role="status"></p>
+  <label id="scanDevices" hidden>Camera<select id="scanCamera"></select></label>
+  <button type="button" id="tryScan" hidden>Try camera again</button>
+  <p class="subtle">Scanned on this device. The camera stops when you pair or cancel.</p>
+ </div>
+</section><section id="sensor" hidden></section><footer>Camera sharing always retains sampled JPEGs; enrolled trial devices can additionally supply direct full-rate compressed video. Sensor feeds are live only after confirmed receiver receipts.</footer></main></body></html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
