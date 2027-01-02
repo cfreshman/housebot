@@ -36,5 +36,8 @@
   "T/control/paired-device-ingress.mjs": "modules/harness/control/paired-device-ingress.mjs",
   "T/control/receiver-transaction.mjs": "modules/harness/control/receiver-transaction.mjs",
   "T/messages/site/drizzle/0022_owner_device_approval_targets.sql": "modules/relay/migrations/0022_owner_device_approval_targets.sql",
-  "H/research/room-capture-index-20261231/scan_semantic_evidence.py": "modules/mapping/room-capture-index/scan_semantic_evidence.py"
+  "H/research/room-capture-index-20261231/scan_semantic_evidence.py": "modules/mapping/room-capture-index/scan_semantic_evidence.py",
+  "H/research/question-loop-stage/efficienttam_native_clip.py": "modules/world/question-loop/efficienttam_native_clip.py",
+  "H/research/question-loop-stage/object_mask_history.py": "modules/world/question-loop/object_mask_history.py",
+  "H/research/question-loop-stage/efficienttam_worker.py": "modules/world/question-loop/efficienttam_worker.py"
 }

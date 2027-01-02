@@ -503,6 +503,11 @@ def execute(state,db,args,allowed,*,store=None):
         from segment_inference_libre import semantic_features
         return semantic_features(state,db,store,args,selected)
     if 'semanticLabels' in args:raise ValueError('semantic labels require semantic-features')
+    if kind=='object-mask-propagation':
+        if not args.get('artifactId') or not args.get('exampleArtifactId') or args.get('senseRequestId') or args.get('timeRange'):raise ValueError('choose one retained video and one exact original mask seed')
+        selected=args.get('sources',allowed);sw._scope(selected,allowed)
+        from object_mask_history import run
+        return run(state,db,store,args,selected)
     if kind=='object-tracks':
         if not args.get('artifactId') or args.get('senseRequestId') or args.get('timeRange'):raise ValueError('choose one exact retained video artifact')
         selected=args.get('sources',allowed);sw._scope(selected,allowed)
