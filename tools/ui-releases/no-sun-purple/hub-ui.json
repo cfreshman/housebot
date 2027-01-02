@@ -1,0 +1,56 @@
+{
+  "site/public/housebot/housebot-sun-299.js": {
+    "before": "2dfa20b33c2aa0fa1b48f93c72e18fd37b42823ddacc257b465182bb6b328a86",
+    "after": "c2db4f012be58ef5ae33267469d31789dcbb852e0643247d0f4ca350d767e895",
+    "patches": [
+      [
+        9374,
+        9374,
+        "!enabled||"
+      ],
+      [
+        9914,
+        9920,
+        ""
+      ]
+    ]
+  },
+  "site/public/housebot/housebot-sun-304.js": {
+    "before": "462d7bf6db2d9d6b417511823e2d5c8335cd97681d5baa42a2f67a436bfbe572",
+    "after": "0166f13a01fd4a28a2128f55b85dce62d9bc309596d8d1c2ac25e128aabeb13a",
+    "patches": [
+      [
+        9374,
+        9374,
+        "!enabled||"
+      ],
+      [
+        9907,
+        9913,
+        ""
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "e791a2cfb2b0c9dfaaa62a9884ae7994d72006a240e816a5db1dde2dc69d0ca7",
+    "after": "1e4e94695635009209768f920cb42a601d93266b2cf6a8493e7b379dbd232252",
+    "patches": [
+      [
+        1564,
+        1564,
+        "?v=c2db4f012be58ef5"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "da2172b96ecc02a9422e54d42fb6a97a578a2d64e0649bb5bbb76d0b2e22b044",
+    "after": "2ff6c0811e460bc1947baf8061052c803ba8c59c5eb94fd3bdb19bf9c6eb0228",
+    "patches": [
+      [
+        1633,
+        1633,
+        "?v=c2db4f012be58ef5"
+      ]
+    ]
+  }
+}

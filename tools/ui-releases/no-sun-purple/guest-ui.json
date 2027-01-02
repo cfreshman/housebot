@@ -1,0 +1,24 @@
+{
+  "public/housebot/guest/index.html": {
+    "before": "152d66d8a0e102803f493273fe78d21e34b1994dd411fe5f708f9a8ffd0326c3",
+    "after": "546723eb5a6b188ba54aba83b31d368fe65a60299d02d668b13e749ad136df3b",
+    "patches": [
+      [
+        1970,
+        1970,
+        "?v=0166f13a01fd4a28"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "cf5d7283ebb44287a8d7b467092050ec8cf26630631d0e3ad48f096ebbcb1e5e",
+    "after": "e5c6ee0f9032731c72776d9bcf096b58dbfd1a1c2bfcbfc6e6ca7a3e4b671ce4",
+    "patches": [
+      [
+        1997,
+        1997,
+        "?v=0166f13a01fd4a28"
+      ]
+    ]
+  }
+}
