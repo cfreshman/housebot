@@ -109,10 +109,10 @@
   "modules/native/dot-box-kiosk-unified-stage/server.py": "8caad6dfa5267fd8f49d8438df236fc3a474246a667ce81f86cb5e8c1547b594",
   "modules/native/dot-box-tv-window/kiosk-presentation-receipt.mjs": "f7a46929e8e5cfeb910077e3f6bad94e530379b3dad505aa501339de107b5731",
   "modules/native/dot-kiosk-archive/server.lifecycle.staged.mjs.in": "43ab55e35b0fb42cd0238179e3d87de1b67878f70172d9ffb5b2d9fd98986dab",
-  "modules/owner/housebot-app/guest-owner-requester.mjs": "2735ed3204cf2032726cac5034de606d5c566a960f29e9fcaf1f65e299302510",
+  "modules/owner/housebot-app/guest-owner-requester.mjs": "c82857df943622ea3c7c5c3add67af7a9f4dfcfcbefd9fe74c5287209069fe20",
   "modules/owner/housebot-app/housebot-pairing.mjs": "c94b5421d6f65b4ce0954e0ffad536b1fa9f7163b9a75b67936d67b46689db6f",
   "modules/owner/housebot-app/housebot-publisher.intercom-integrated.candidate.mjs": "4cc98024b286c2d16530333c1ee02077f9b8dccd26eef8226e890f172177900a",
-  "modules/owner/housebot-app/publisher-entry.mjs.in": "f7c1a607bb89b9fa27de2893c8866e3a0bd5be96d9d7d4bb53a1f596f7679834",
+  "modules/owner/housebot-app/publisher-entry.mjs.in": "ee7976bcb6eda881a4ff256acdd126f07cf2739707c6f0222839317ae1e596a0",
   "modules/owner/housebot-app/room-capture-store.mjs": "117c2b860c32670fe38168c0b12025912062b5077fce23b505b523d0eae034a7",
   "modules/owner/housebot-app/sensor-names.mjs.in": "0980154224bc1b73def559dbaf562b86df16921d4c689d2526ddbb930fe5c89c",
   "modules/perception/joint-pose-model/joint_pose_pipeline.py": "032020642915c1e539ad7e53a86c57a8209215bb5afcffcc8683614bc6922902",
@@ -157,5 +157,6 @@
   "modules/world/question-loop/yamnet_sound.py": "b33b81e17c49ee126424cf183214ad306412fc4ec4d88ed609c482edceb9a605",
   "src/housebot/runtime/observation.py": "dc89ae08aca84e6246e82e20c17481c0ec4962c7edd74930d00af29330eb94c6",
   "modules/guest/owner-release/server/public-caller-links.mjs": "f416781d2ad63b95b0082d60f9afe87827fa9cf46c87477f7e5c7c9dc5894f07",
-  "modules/client-home/integration/guest-owner-settings.mjs": "b23a46dc8bea9ac3e97ad7108ab7b7ae7cb7b10749e4c7306e789b10b7d6c88c"
+  "modules/client-home/integration/guest-owner-settings.mjs": "b23a46dc8bea9ac3e97ad7108ab7b7ae7cb7b10749e4c7306e789b10b7d6c88c",
+  "modules/guest/owner-release/server/guest-feed.mjs": "493fe406c4bb8405c34ae37f375a6fa7e6ea7d3e61c6d0fae782c4a088efb0bd"
 }

@@ -45,12 +45,12 @@ throw 'unsupported fixture mode'
   if not ok and not q.returncode:raise Exception('expected scope refusal')
   return q.stdout
  run('preview',owner[0],owner[2],ok=False);run('preview',*owner,guest,ok=False)
- for scope,which in [(owner,'owner'),([owner[2]],'owner'),([guest],'guest')]:
+ for scope,which in [(owner,'owner'),([owner[2]],'owner'),([owner[1],owner[2]],'owner'),([guest],'guest')]:
   plan=json.loads(run('plan',*scope))['plan'];run('apply','--id',plan)
   assert all((h/'housebot'/k[2:]).read_bytes()==after[k]for k in scope)
   assert all((h/'housebot'/k[2:]).read_bytes()==before[k]for k in keys if k not in scope)
   run('rollback','--id',plan)
   assert all((h/'housebot'/k[2:]).read_bytes()==before[k]for k in keys)
- assert json.loads((h/'fixture-owner.json').read_bytes())['pid']==104 and json.loads((h/'fixture-guest.json').read_bytes())['pid']==202
+ assert json.loads((h/'fixture-owner.json').read_bytes())['pid']==106 and json.loads((h/'fixture-guest.json').read_bytes())['pid']==202
  assert (h/'housebot/research/housebot-app-stage/unchanged.txt').read_text()=='untouched'
- print('PASS normal component CLI exact owner3, owner requester1 and guest1 plan/apply/rollback, partial+combined refused, unrelated bytes unchanged, independent fixture lifecycles')
+ print('PASS normal component CLI exact owner3, owner requester1, owner announcements2 and guest1 plan/apply/rollback, partial+combined refused, unrelated bytes unchanged, independent fixture lifecycles')

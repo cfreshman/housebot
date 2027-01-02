@@ -26,6 +26,10 @@ The first-release neutral regression builds a real initial signed receiver, impo
 
 In the paired owner app, expand an existing individual invitation or public link and choose **Edit permissions**. Saving a new preset updates the guest linked to that individual invitation, or all existing and future guests of the public link. The original link, expiry, label, use count and recording preference are preserved. A guest still needs the normal accepted-call authority where required; editing a preset never accepts or starts a call.
 
+## Feed announcements
+
+An observer-authorized guest can send a virtual feeding. The paired owner publisher announces each newly accepted feed through the existing local TALK speaker path, using the host-assigned label and the durable feed UUID. The announcement uses the normal music ducking/restoration, not an agent conversation. It begins from the signed current feed cursor; existing historical items are not played, and exact request retries do not replay an announcement.
+
 ## Build public assets
 
 From the checkout, with Node 24, create a new directory outside the maintained source:

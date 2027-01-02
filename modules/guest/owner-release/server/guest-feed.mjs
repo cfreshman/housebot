@@ -26,9 +26,13 @@ export function createGuestFeed(store,canObserve){
    return {fed:true,id,at};
   });
  }
- function list(owner){
-  const at=store.now();
-  return {asOf:at,events:store.d.prepare('SELECT id,label,at FROM guest_feed WHERE owner=? AND at>=? AND at<=? ORDER BY at,seq').all(owner,at-HOUR24,at)};
+ function list(owner,{after}={}){
+  const at=store.now(),scope=createHash('sha256').update('guest-feed-owner-cursor-v1:'+owner).digest('hex');
+  return store.tx(()=>{const cursor=store.d.prepare('SELECT id FROM guest_feed WHERE owner=? ORDER BY seq DESC LIMIT 1').get(owner)?.id??null;
+   if(after===undefined)return {asOf:at,scope,cursor,events:store.d.prepare('SELECT id,label,at FROM guest_feed WHERE owner=? AND at>=? AND at<=? ORDER BY at,seq').all(owner,at-HOUR24,at)};
+   const prior=after===null?{seq:0}:typeof after==='string'&&store.d.prepare('SELECT seq FROM guest_feed WHERE owner=? AND id=?').get(owner,after);if(!prior)deny('Feed cursor unavailable');
+   return {asOf:at,scope,cursor,events:store.d.prepare('SELECT id,label,at FROM guest_feed WHERE owner=? AND seq>? AND at>=? AND at<=? ORDER BY seq').all(owner,prior.seq,at-HOUR24,at)};
+  });
  }
  return {challenge,execute,list};
 }
@@ -43,7 +47,7 @@ export function guestFeedHandler({store,canObserve,origin,originForRequest=()=>o
    const m=JSON.parse((await collect(req,16384)).toString());let result;
    if(route==='owner-feeds'){
     const owner=await resolveOwner(req,m);if(!owner)deny('Owner required');
-    result=feed.list(owner);
+    if(Object.keys(m).some(k=>!['device','after'].includes(k)))deny('Invalid owner feed query');result=feed.list(owner,{after:m.after});
    }else if(route==='feed-challenge')result=feed.challenge(m.grantId);
    else result=feed.execute(m.challengeId,m.signature);
    send(res,200,JSON.stringify({ok:true,result}),{'Content-Type':'application/json','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'});

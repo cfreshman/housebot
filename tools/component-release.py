@@ -26,6 +26,7 @@ SHARED_MAP={'H/research/guest-progressive-map-stage/real-reader.progressive-cand
 OWNER_PAIRING={'H/research/housebot-app-stage/housebot-pairing.mjs','H/research/housebot-app-stage/publisher-entry.mjs'}
 OWNER_GUEST_FEED=OWNER_PAIRING|{'H/research/housebot-app-stage/guest-owner-requester.mjs'}
 OWNER_GUEST_PERMISSIONS=OWNER_GUEST_FEED-OWNER_PAIRING
+OWNER_GUEST_ANNOUNCEMENTS=OWNER_GUEST_PERMISSIONS|{'H/research/housebot-app-stage/publisher-entry.mjs'}
 GUEST_PRESENTATION={'H/research/spectate/guest-full-stage/guest-read-worker.livekit-integration.candidate.mjs'}
 OWNER_HOME_MUSIC={'H/research/housebot-app-stage/publisher-entry.mjs','H/research/housebot-app-stage/home-music-provider.mjs'}
 OWNER_HOME_HELPER={'H/research/housebot-app-stage/home-music-provider.mjs'}
@@ -200,9 +201,9 @@ def plan():
     if chosen & GUEST_DIMENSIONS and (chosen!=GUEST_DIMENSIONS or args.owner):raise ValueError('Release exactly both guest dimensions modules together')
     if chosen & SHARED_MAP and (chosen!=SHARED_MAP or args.owner):raise ValueError('Release both mapped copies of the shared map reader together')
     if chosen & GUEST_PRESENTATION and (chosen!=GUEST_PRESENTATION or args.owner):raise ValueError("Release exactly the guest presentation worker separately")
-    if chosen & (OWNER_GUEST_FEED-OWNER_PAIRING) and (chosen not in (OWNER_GUEST_FEED,OWNER_GUEST_PERMISSIONS) or args.owner):raise ValueError("Release exactly the owner guest feed modules together")
-    if chosen & OWNER_HOME_MUSIC and chosen not in (OWNER_PAIRING,OWNER_GUEST_FEED) and (chosen not in (OWNER_HOME_MUSIC,OWNER_HOME_HELPER) or args.owner):raise ValueError('Release exactly the owner Home pair or its mapped helper separately')
-    if chosen & OWNER_PAIRING and not catalog and chosen not in (OWNER_HOME_MUSIC,OWNER_GUEST_FEED) and (chosen!=OWNER_PAIRING or args.owner):raise ValueError('Release exactly the two owner pairing modules together')
+    if chosen & (OWNER_GUEST_FEED-OWNER_PAIRING) and (chosen not in (OWNER_GUEST_FEED,OWNER_GUEST_PERMISSIONS,OWNER_GUEST_ANNOUNCEMENTS) or args.owner):raise ValueError("Release exactly the owner guest feed modules together")
+    if chosen & OWNER_HOME_MUSIC and chosen not in (OWNER_PAIRING,OWNER_GUEST_FEED,OWNER_GUEST_ANNOUNCEMENTS) and (chosen not in (OWNER_HOME_MUSIC,OWNER_HOME_HELPER) or args.owner):raise ValueError('Release exactly the owner Home pair or its mapped helper separately')
+    if chosen & OWNER_PAIRING and not catalog and chosen not in (OWNER_HOME_MUSIC,OWNER_GUEST_FEED,OWNER_GUEST_ANNOUNCEMENTS) and (chosen!=OWNER_PAIRING or args.owner):raise ValueError('Release exactly the two owner pairing modules together')
     if chosen & OWNER_CAPTURE and (chosen!=OWNER_CAPTURE or args.owner):raise ValueError('Release exactly the two owner capture modules together')
     if chosen & OWNER_SENSOR_SETTINGS and (chosen!=OWNER_SENSOR_SETTINGS or args.owner):raise ValueError('Release exactly the owner sensor settings module separately')
     if not chosen:raise ValueError('Choose one or more canonical Python modules')
@@ -260,7 +261,7 @@ def plan():
         result['sharedMap']=True
         result['ownerPairing']=owner_refresh('Inspect')
     if not catalog and data.keys() & (OWNER_GUEST_FEED|OWNER_HOME_MUSIC|OWNER_CAPTURE|OWNER_SENSOR_SETTINGS):
-        if set(data) not in (OWNER_PAIRING,OWNER_GUEST_FEED,OWNER_GUEST_PERMISSIONS,OWNER_HOME_MUSIC,OWNER_HOME_HELPER,OWNER_CAPTURE,OWNER_SENSOR_SETTINGS) or jobs:raise ValueError('Incorrect owner publisher scope')
+        if set(data) not in (OWNER_PAIRING,OWNER_GUEST_FEED,OWNER_GUEST_PERMISSIONS,OWNER_GUEST_ANNOUNCEMENTS,OWNER_HOME_MUSIC,OWNER_HOME_HELPER,OWNER_CAPTURE,OWNER_SENSOR_SETTINGS) or jobs:raise ValueError('Incorrect owner publisher scope')
         result['ownerPairing']=owner_refresh('Inspect')
     folder=private/result['id']
     for w in result['workers']:worker('inspect',w)
@@ -297,7 +298,7 @@ def apply(rollback):
     clock=catalog or GUEST_CLOCK in spec['files'] or shared_map or guest_dimensions or guest_presentation
     owner_pairing=not catalog and (bool(set(spec['files'])&(OWNER_GUEST_FEED|OWNER_HOME_HELPER|OWNER_CAPTURE|OWNER_SENSOR_SETTINGS)) or shared_map)
     if owner_pairing:
-        if set(spec['files']) not in ((SHARED_MAP,) if shared_map else (OWNER_PAIRING,OWNER_GUEST_FEED,OWNER_GUEST_PERMISSIONS,OWNER_HOME_MUSIC,OWNER_HOME_HELPER,OWNER_CAPTURE,OWNER_SENSOR_SETTINGS)) or spec['workers'] or not spec.get('ownerPairing'):raise ValueError('Incorrect owner publisher scope')
+        if set(spec['files']) not in ((SHARED_MAP,) if shared_map else (OWNER_PAIRING,OWNER_GUEST_FEED,OWNER_GUEST_PERMISSIONS,OWNER_GUEST_ANNOUNCEMENTS,OWNER_HOME_MUSIC,OWNER_HOME_HELPER,OWNER_CAPTURE,OWNER_SENSOR_SETTINGS)) or spec['workers'] or not spec.get('ownerPairing'):raise ValueError('Incorrect owner publisher scope')
         incumbent_owner=owner_refresh('Inspect')
         prior_owner=read(folder/'active.json')['ownerPairing'] if rollback else spec['ownerPairing']
         if any(incumbent_owner[k]!=prior_owner[k] for k in ('pid','started','programHash','pairingHash','registryHash','media')):raise ValueError('Owner changed since receipt')
