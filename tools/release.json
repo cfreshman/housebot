@@ -2410,7 +2410,7 @@
   "tests/station-activity-terminal-ui.mjs": "14edbe6a9ef016691759bb35b35cf324f07e7607d66957a787df0c2f2e1706ef",
   "tests/station-camera-pack-ui.mjs": "044ea032834ed588d3ad29a63f3386ce128c4e8747103473a41e9490452f023c",
   "tests/station-camera-packing.mjs": "56ffb13e9580ae2d9c5df983ba5f604d906e43063851ac4bdd499ecaed80be98",
-  "tests/station-cursor-weather.mjs": "4e6da05f21c15cde1f15f043daaf0f3b769c7220f6c5c6246f7154b4fb33ac81",
+  "tests/station-cursor-weather.mjs": "deb7bf4950808d3069290bcfde70498b721d387a7f45efc5716d4a178434addb",
   "tests/station-date-comma-ui.mjs": "8b7c8c24b032c9c7f5735665dfdd5c19119325c7925ec3df817691566f78502a",
   "tests/station-direct-pose-only.mjs": "ad870f1586db7ea035de3d716fb42dacb1c5edd7785ef5ad3ec3f3ba65639072",
   "tests/station-globe-radial-ui.mjs": "70840c2b98dac7a1585d82546f927cff91264be321f1e0a689b273d8dd298362",
