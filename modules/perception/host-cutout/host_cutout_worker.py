@@ -47,15 +47,15 @@ class MaskModel:
   if device.startswith('cuda') and torch.cuda.is_available():torch.cuda.set_per_process_memory_fraction(.15,0)
   self.model=LibreYOLO(model);self.device=device;self.imgsz=imgsz;self.previous={};self.last_stats={};self.reacquire={};self.faces=cv2.CascadeClassifier(str(Path(cv2.data.haarcascades)/'haarcascade_frontalface_default.xml'));self.yunet=cv2.FaceDetectorYN_create(face_model,"",(160,160),.68,.3,64) if face_model else None
  def warm(self):self.model(np.zeros((540,960,3),np.uint8),device=self.device,classes=[0],max_det=10,imgsz=self.imgsz,save=False)
- def infer(self,source,sample,mode):
+ def infer(self,source,sample,mode,refresh=None):
   epoch,seq,at,im=sample;h,w=im.shape[:2]
-  prior=self.previous.get(source);previous=prior[1] if prior and 0<=at-prior[0]<=1.5 else None
+  prior=self.previous.get(source);prior=prior if prior and prior[2]==epoch else None;previous=prior[1] if prior and 0<=at-prior[0]<=1.5 else None
   def predict(frame):
    r=self.model(frame,device=self.device,classes=[0],max_det=10,conf=.25,imgsz=self.imgsz,save=False)
    if isinstance(r,list):r=r[0]
    if not len(r.boxes) or r.masks is None:return None,None
    raw=r.masks.data;return r,raw.detach().cpu().numpy() if hasattr(raw,'detach') else raw
-  r,raw=predict(im);self.last_stats={'detections':0 if r is None else len(r.boxes),'result':'no-person','reacquire':False}
+  r,raw=predict(im);self.last_stats={'detections':0 if r is None else len(r.boxes),'result':'no-person','reacquire':False,'consumed':(epoch,seq)}
   index,box=select_person(raw,previous) if raw is not None else (None,None)
   if raw is not None and index is None:self.last_stats['result']='ambiguous-person';return None
   if raw is None:
@@ -63,6 +63,12 @@ class MaskModel:
    # model input. On a miss, alternate a magnified search region over subsequent
    # frames, preferring the last measured location. Still require a fresh,
    # real segmentation at the same confidence, not a propagated or invented mask.
+   # Follow the existing latest-only source policy between the two serialized
+   # model passes. Do not spend a second inference on an already aging raster.
+   newer=refresh() if refresh is not None else None
+   if newer is not None and newer[0]==epoch and newer[1]>seq and newer[2]>=at and newer[3].shape==im.shape:
+    epoch,seq,at,im=newer;self.last_stats['consumed']=(epoch,seq)
+    previous=prior[1] if prior and 0<=at-prior[0]<=1.5 else None
    n=self.reacquire.get(source,0);self.reacquire[source]=n+1
    if prior and at-prior[0]<=5 and n%3!=2:
     b=prior[1]*np.array([w,h,w,h]);cx=(b[0]+b[2])/2
@@ -85,7 +91,7 @@ class MaskModel:
    choice,box=select_person(np.asarray([full[i] for i in valid]),previous)
    if choice is None:self.last_stats['result']='ambiguous-person';return None
    index=valid[choice];raw=full;r=rr;self.last_stats['reacquire']=True
-  self.previous[source]=(at,box);self.last_stats['result']='selected';m=raw[index]
+  self.previous[source]=(at,box,epoch);self.last_stats['result']='selected';m=raw[index]
   if m.shape!=im.shape[:2]:m=cv2.resize(m,(w,h),interpolation=cv2.INTER_LINEAR)
   face,front=self.measure_face(im,m)
   if mode=='face' and face is None:self.last_stats['result']='no-face';return None
@@ -202,7 +208,8 @@ def run_session(det,sources,mode,ffmpeg,seconds=0,stop=None,key=None,snapshot_ro
    elif selected in options:src=selected
    elif selected is None or not current_good:src=min(options,key=lambda n:last_eval.get(n,0))
    else:stop.wait(.008);continue
-   sample=options[src];last_was_current=src==selected;last_eval[src]=now;seen[src]=(sample[0],sample[1]);cand=det.infer(src,sample,mode)
+   sample=options[src];last_was_current=src==selected;last_eval[src]=now;seen[src]=(sample[0],sample[1]);cand=det.infer(src,sample,mode,refresh=lambda:available(src,time.monotonic())) if isinstance(det,MaskModel) else det.infer(src,sample,mode)
+   if isinstance(det,MaskModel):seen[src]=det.last_stats.get('consumed',seen[src])
    m=metrics['sources'].setdefault(src,{'inferences':0,'selected':0,'noPerson':0,'ambiguous':0});m['inferences']+=1
    outcome=getattr(det,'last_stats',{}).get('result')
    if cand is not None:

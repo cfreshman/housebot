@@ -31,7 +31,22 @@ export function createKioskIntercom({tokenFile,assets,pageFile,sdkFile,destinati
  const recording=m=>{const r=m?.recording,ids=Array.isArray(r?.participantIds)?r.participantIds.filter(x=>typeof x==='string'&&x.length>0&&x.length<=160):[];return {mode:r?.mode==='group'?'group':'solo',participantIds:ids}};
  const presentation=m=>hostMeetingRoster(m.grant,m.presentation)?.participants.map(p=>({participantId:p.participantId}))||[];
  const validCall=m=>m?.type==='call'&&m.grant?.ok===true&&m.grant?.accepted===true&&m.grant?.role==='resident'&&id(m.grant.sessionId)&&Number.isSafeInteger(m.grant.epoch)&&m.grant.sessionId===m.admission?.sessionId&&m.grant.epoch===m.admission?.epoch&&id(m.admission.micId)&&Number.isSafeInteger(m.admission.micGeneration)&&['call-only','all-known'].includes(m.admission.policy);
- async function end(reason){const old=call;old?.hostWorker?.close();barrier.cancel(old);call=null;queue=[];wake();if(old){send({type:'receipt',sessionId:old.grant.sessionId,epoch:old.grant.epoch,receipt:{type:'kiosk-closed',reason}});if(old.responses?.size)await Promise.all([...old.responses]);await closeView(old.cookie).catch(()=>{})}}
+ // The accepted call owns one existing warm worker. Prime it as soon as the
+ // accepted video grant arrives, not when the browser finishes mounting. One
+ // in-flight source lookup is shared by all concurrent pull requests.
+ function stopCallCutout(c){if(!c)return;c.hostStarting=null;c.hostWorker?.close();c.hostWorker=null}
+ function callCutoutAllowed(c){return call===c&&connected&&!!c.grant.hostVideo&&!!hostConfig&&['full','face'].includes(c.hostViewMode)}
+ async function ensureCallCutout(c){
+  if(!callCutoutAllowed(c))return null;if(c.hostWorker)return c.hostWorker;if(c.hostStarting)return c.hostStarting.promise;
+  const job={mode:c.hostViewMode};c.hostStarting=job;
+  job.promise=(async()=>{try{
+   if(!warmWorker||warmWorker.stats().exit!==null){if(c.hostWarmRetried)return null;c.hostWarmRetried=true;warmWorker?.close();warmWorker=createWarmHostCutoutWorker(hostConfig)}
+   const sources=await registeredCutoutSources(hostConfig);
+   if(!callCutoutAllowed(c)||c.hostStarting!==job||c.hostViewMode!==job.mode)return null;
+   c.hostWorker=warmWorker.start({sources,mode:job.mode,session:c.grant,active:x=>callCutoutAllowed(c)&&x.sessionId===c.grant.sessionId&&x.epoch===c.grant.epoch&&c.hostViewMode===job.mode});return c.hostWorker
+  }finally{if(c.hostStarting===job)c.hostStarting=null}})();return job.promise
+ }
+ async function end(reason){const old=call;stopCallCutout(old);barrier.cancel(old);call=null;queue=[];wake();if(old){send({type:'receipt',sessionId:old.grant.sessionId,epoch:old.grant.epoch,receipt:{type:'kiosk-closed',reason}});if(old.responses?.size)await Promise.all([...old.responses]);await closeView(old.cookie).catch(()=>{})}}
  function dispatch(m){
   if(m.type==='ready'&&m.destinationId===destinationId&&m.referenceSourceId===referenceSourceId){connected=true;send({type:'state',ready:canPresent()||!!call});clearInterval(heartbeat);heartbeat=setInterval(()=>send({type:'state',ready:canPresent()||!!call,...(call?{sessionId:call.grant.sessionId,epoch:call.grant.epoch,phase:call.phase??'unavailable'}:{})}),1000);heartbeat.unref?.();return}
   if(!connected)return;
@@ -40,8 +55,8 @@ export function createKioskIntercom({tokenFile,assets,pageFile,sdkFile,destinati
    call.finishId=m.id;wake();return
   }
   if(m.type==='call'&&validCall(m)&&m.destinationId===destinationId&&m.referenceSourceId===referenceSourceId){
-   serial=serial.then(async()=>{if(closed||!connected)return;if(call&&key(call.grant)===key(m.grant)){call.grant=m.grant;call.admission=m.admission;const mode=['full','face','none'].includes(m.hostViewMode)?m.hostViewMode:'full';if(call.hostViewMode!==mode||!call.grant.hostVideo){call.hostWorker?.close();call.hostWorker=null}call.hostViewMode=mode;call.recording=recording(m);call.presentation=presentation(m);wake();return}closeDebug();await end('session-changed');if(!canPresent()){send({type:'state',ready:true,sessionId:m.grant.sessionId,epoch:m.grant.epoch,phase:'unavailable'});return}
-    const c={grant:m.grant,admission:m.admission,hostViewMode:['full','face','none'].includes(m.hostViewMode)?m.hostViewMode:'full',hostWorker:null,baseOutput:m.baseOutput==='rain-speaker'?'rain-speaker':null,recording:recording(m),presentation:presentation(m),cookie:randomBytes(32).toString('hex'),createdAt:clock()};call=c;try{await openView(c.cookie);send({type:'receipt',sessionId:c.grant.sessionId,epoch:c.grant.epoch,receipt:{type:'kiosk-page-open'}})}catch{await end('display-unavailable')}}).catch(()=>{});return
+   serial=serial.then(async()=>{if(closed||!connected)return;if(call&&key(call.grant)===key(m.grant)){call.grant=m.grant;call.admission=m.admission;const mode=['full','face','none'].includes(m.hostViewMode)?m.hostViewMode:'full';if(call.hostViewMode!==mode||!call.grant.hostVideo)stopCallCutout(call);call.hostViewMode=mode;call.recording=recording(m);call.presentation=presentation(m);void ensureCallCutout(call).catch(()=>{});wake();return}closeDebug();await end('session-changed');if(!canPresent()){send({type:'state',ready:true,sessionId:m.grant.sessionId,epoch:m.grant.epoch,phase:'unavailable'});return}
+    const c={grant:m.grant,admission:m.admission,hostViewMode:['full','face','none'].includes(m.hostViewMode)?m.hostViewMode:'full',hostWorker:null,baseOutput:m.baseOutput==='rain-speaker'?'rain-speaker':null,recording:recording(m),presentation:presentation(m),cookie:randomBytes(32).toString('hex'),createdAt:clock()};call=c;void ensureCallCutout(c).catch(()=>{});try{await openView(c.cookie);send({type:'receipt',sessionId:c.grant.sessionId,epoch:c.grant.epoch,receipt:{type:'kiosk-page-open'}})}catch{await end('display-unavailable')}}).catch(()=>{});return
   }
   if(m.type==='room-end'&&call&&key(m)===key(call.grant)&&id(m.id)){call.roomEnd=m.id;wake();return}
   if(m.type==='end'&&call&&m.sessionId===call.grant.sessionId&&m.epoch===call.grant.epoch){serial=serial.then(()=>end('call-ended'));return}
@@ -73,7 +88,7 @@ export function createKioskIntercom({tokenFile,assets,pageFile,sdkFile,destinati
   if(method==='GET'&&files.has(f)){try{const path=f==='kiosk-intercom-page.mjs'?pageFile:f==='livekit-client.umd.js'?sdkFile:join(assets,f);const bytes=readFileSync(path);res.writeHead(200,{'Content-Type':files.get(f),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(bytes)}catch{res.writeHead(404).end()}return true}
   if(req.headers.origin!==origin.origin||req.headers['x-housebot-intercom']!=='1'||method!=='POST'){res.writeHead(403).end();return true}
   try{
-   if(f==='cutout-pull'){const m=await body(req);if(call!==c||!connected||!c.grant.hostVideo||!hostConfig||c.hostViewMode==='none'){json(res,{active:false});return true}if(!c.hostWorker){if(!warmWorker||warmWorker.stats().exit!==null){if(c.hostWarmRetried){json(res,{active:false});return true}c.hostWarmRetried=true;warmWorker?.close();warmWorker=createWarmHostCutoutWorker(hostConfig)}const sources=await registeredCutoutSources(hostConfig);if(call!==c||!connected){json(res,{active:false});return true}c.hostWorker=warmWorker.start({sources,mode:c.hostViewMode,session:c.grant,active:x=>call===c&&connected&&x.sessionId===c.grant.sessionId&&x.epoch===c.grant.epoch&&!!c.grant.hostVideo&&c.hostViewMode!=='none'})}json(res,c.hostWorker.pull(Number.isSafeInteger(m.after)?m.after:-1));return true}
+   if(f==='cutout-pull'){const m=await body(req);if(!callCutoutAllowed(c)){json(res,{active:false});return true}const worker=await ensureCallCutout(c);if(!worker||!callCutoutAllowed(c)||worker!==c.hostWorker){json(res,{active:false});return true}json(res,worker.pull(Number.isSafeInteger(m.after)?m.after:-1));return true}
     if(f==='state'){json(res,{active:true,grant:c.grant,admission:c.admission,destinationId,referenceSourceId,baseOutput:c.baseOutput,recording:c.recording,presentation:c.presentation,hostViewMode:c.hostViewMode});return true}
    if(f==='clock'){json(res,{utcMs:clock()});return true}
    if(f==='pull'){
