@@ -1,0 +1,77 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "f3687bbab17f0ac8031a90216803bcf16cf8ac39956552cbd83abe00626b3bfb",
+    "after": "ede02634e5b9dc7c9429e296a873eca0ae9ff89d3dca7134e7e3bd60f14f9fa8",
+    "patches": [
+      [
+        335,
+        351,
+        "16105623d2b243f5"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "887e95cfbd2148a1b55b0ca622ca179c7fd6a5be409a01e6ff2192b73914c2f9",
+    "after": "95cce0f0cd575b05af043aaf020bea938435e0037dc70061cb42e951df77932d",
+    "patches": [
+      [
+        1731,
+        1747,
+        "ede02634e5b9dc7c"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "e0b7c0c59b28f203ce275cf484381e7ea65ce963da533b9126d6d09a1fc2cf07",
+    "after": "7c17f3b57f4eabc690c59e86bf89e407632e5e3b05421473d5f2a1c82cda8ef6",
+    "patches": [
+      [
+        335,
+        351,
+        "16105623d2b243f5"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "f0dd68e10691da2aaba033467b467a08bcad456ce9c95977f0b68da06856b825",
+    "after": "f177e2351e7b92718debee2f1893b4aacf0ac10d224ef83c4b757ca5888b049b",
+    "patches": [
+      [
+        1813,
+        1829,
+        "7c17f3b57f4eabc6"
+      ]
+    ]
+  },
+  "site/public/housebot/shared-room-camera.mjs": {
+    "before": "a19364ae05773f0054a69e3236a2000c745f3736ee3d5a16677ff822e5a4221d",
+    "after": "16105623d2b243f567df0dafa4634c75f6532f7767e77757e5b91d32427f4524",
+    "patches": [
+      [
+        32169,
+        32169,
+        ",programPresence:r.programPresence,presenceObservedAt:r.presenceObservedAt"
+      ],
+      [
+        48054,
+        49669,
+        "if(t.program){t.programPresence=['visible','absent','unknown'].includes(receipt.programPresence)&&Number.isFinite(receipt.presenceObservedAt)?receipt.programPresence:'unknown';t.programPresenceAt=receipt.presenceObservedAt;hostCircle?.update(true)}const beforeScroll=stripAnchor?.before();advertisedFilmstripDimensions(t,receipt.width,receipt.height);const wasSampled=t.sampledSupported===true;t.sampledSupported=receipt.sampled===true;t.sampleTargetHz=receipt.sampleTargetHz;if(t.handle?.transport==='sampled'&&wasSampled&&!t.sampledSupported)stopTile(t);t.intentionallyOff=receipt.off===true;if(typeof receipt.publishing==='boolean')t.publishing=receipt.publishing;cameraPresence(t);if(t.intentionallyOff){if(t.handle)stopTile(t,{discard:true});else clearSnapshot(t);markTile(t,'Camera source unavailable')}else if(t.publishing!==true){if(t.handle)stopTile(t);const holding=frameRetention.holding(t);markTile(t,holding?'Reconnecting secure camera':'Camera source unavailable')}else t.button.hidden=false;const count=panels.cameras?.querySelector('.section-head .status');if(count)count.textContent=String(tiles.filter(x=>!x.intentionallyOff&&x.publishing===true).length);updateCameraOverlay();updateVideoDiscovery();stripAnchor?.restore(beforeScroll)}\nfunction refreshOffState(t){if(t.offChecking||Date.now()<(t.offPollAt||0))return;t.offChecking=true;t.offPollAt=Date.now()+(t.program?2500:5000);const bound=device,at=epoch;void nativeSupport(t,bound).then(r=>{if(bound!==device||at!==epoch||!tiles.includes(t))return;t.nativeSupported=r.native;applyPublishing(t,r);if(!r.off&&r.publishing===true){t.retryAt=0;startTile(t)}}).catch(()=>{}).finally(()=>{t.offChecking=false})}\nfunction reconcileTiles(){if(document.hidden||closed||paused)return;for(const t of tiles){if(t.intentionallyOff||t.publishing===false){refreshOffState(t);continue}if(t.sampledSupported||t.program&&visible(t)&&inView(t)"
+      ],
+      [
+        72246,
+        72322,
+        "-family:inherit;font-weight:500;font-size:clamp(10px,9cqw,16px);line-height:1.22"
+      ],
+      [
+        75660,
+        75660,
+        ";canvas.style.opacity=''"
+      ],
+      [
+        80128,
+        80146,
+        "\n        const absent=selected.program&&selected.programPresence==='absent'&&Number.isFinite(selected.programPresenceAt)&&Date.now()-selected.programPresenceAt<=8000&&selected.programPresenceAt-Date.now()<=1000;\n        canvas.style.opacity=absent?'.23':'';noticeLabel.textContent=absent?'No one in view':'Connecting';noticeIcon.style.display=absent?'none':'block';notice.style.color='#fff';notice.hidden=!absent"
+      ]
+    ]
+  }
+}

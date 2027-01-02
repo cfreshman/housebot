@@ -1,4 +1,81 @@
-import {openVideoPublisher} from './portable-camera.mjs';
+// Bundled from selected-camera-roi.mjs
+// One temporary detail peer for the selected crop. Never owns camera capture.
+const same=(a,b)=>a&&b&&['sourceWidth','sourceHeight','left','top','size','outputSize'].every(k=>a[k]===b[k])
+function selectedCameraRoi({sourceId,epoch,outputs,signal,current,openPublisher=openVideoPublisher,
+ schedule=setTimeout,cancel=clearTimeout,clock=()=>performance.now(),uuid=()=>crypto.randomUUID(),maxBitrate,maxFramerate}){
+ let active=null,stopped=false,timer,expiry,opening=false,blockedUntil=0
+ const original=outputs.originalStream?.getVideoTracks()[0]
+ const available=()=>!stopped&&current()&&original?.readyState==='live'&&original.enabled!==false&&!original.muted
+ const send=async detail=>{
+  // A previous receiver cannot mistake a detail request for a wide-peer stop.
+  const r=await signal({type:'video-status',sourceId,epoch,selectedRoi:detail})
+  if(r?.ok!==true||r.type!=='selected-roi'||r.resource!==sourceId||r.epoch!==epoch)throw Error('Detail session unavailable')
+  return r
+ }
+ function release(){
+  const last=active;active=null;cancel(expiry)
+  if(!last)return
+  try{outputs.setRoi(null)}catch{}
+  if(last.peer)void last.peer.close().catch(()=>{})
+ }
+ function close(){
+  if(stopped)return
+  stopped=true;cancel(timer);release()
+  for(const type of ['mute','ended'])original?.removeEventListener?.(type,release)
+ }
+ async function open(request){
+  opening=true
+  const owner={revision:request.revision,generation:uuid()}
+  active=owner
+  const alive=()=>available()&&active===owner&&same(owner.geometry,outputs.geometry)
+  try{
+   const stream=outputs.setRoi(request)
+   owner.geometry={...outputs.geometry}
+   const track=stream?.getVideoTracks()[0]
+   if(!track||!alive())throw Error('Selection ended')
+   const detailSignal=async msg=>{
+    const ref={generation:owner.generation,revision:owner.revision}
+    if(msg.type==='video-stop'){
+     await send({op:'stop',...ref})
+     return {ok:true,type:'video-stopped',sourceId,epoch}
+    }
+    if(msg.type!=='video-offer'||!alive())throw Error('Selection ended')
+    const reply=await send({op:'offer',...ref,geometry:owner.geometry,sdp:msg.sdp})
+    if(!alive()||reply.generation!==owner.generation||reply.revision!==owner.revision||typeof reply.sdp!=='string')throw Error('Changed detail selection')
+    return {ok:true,type:'video-answer',sourceId,epoch,sdp:reply.sdp}
+   }
+   const peer=await openPublisher({track,sourceId,epoch,signal:detailSignal,encodedOnly:true,maxBitrate,maxFramerate})
+   if(!alive()){await peer.close();return}
+   owner.peer=peer
+  }catch{
+   if(active===owner){release();blockedUntil=clock()+1000}
+  }finally{opening=false}
+ }
+ async function watch(){
+  if(stopped)return
+  if(!available())release()
+  else try{
+   const sent=clock(),pollOwner=active,wasOpen=!!active?.peer
+   const result=await send({op:'poll',...(active?{generation:active.generation}:{})})
+   if(stopped)return
+   const roi=result.selection,ttl=result.ttlMs-(clock()-sent)
+   if(!available()||!roi||!(ttl>0)||!Number.isFinite(ttl)||typeof roi.revision!=='string'||!roi.revision||
+     ![roi.x,roi.y,roi.span].every(v=>Number.isFinite(v)&&v>=0&&v<=1)||roi.span===0)release()
+   else{
+    if(active&&(active.revision!==roi.revision||!same(active.geometry,outputs.geometry)||
+       ['closed','failed'].includes(active.peer?.peer?.connectionState)||wasOpen&&pollOwner===active&&result.generation!==active.generation))release()
+    if(!active&&!opening&&clock()>=blockedUntil)void open(roi)
+    if(active){cancel(expiry);expiry=schedule(release,Math.min(2500,ttl))}
+   }
+  }catch{release()}
+  if(!stopped)timer=schedule(watch,200)
+ }
+ for(const type of ['mute','ended'])original?.addEventListener?.(type,release)
+ timer=schedule(watch,0)
+ return {close}
+}
+
+import {openVideoPublisher} from './portable-camera.mjs?v=35';
 // Generic opt-in producers; network transport remains independent and explicit.
 export function cameraProducer({video,stream,sourceId,send,onReceipt,onError,now=Date.now,mono=()=>performance.now(),fps=2,sampleOptions={width:1280,quality:.7}}) {
  const epoch=crypto.randomUUID();let seq=0,stopped=false,busy=false,last=-Infinity,frameId=null;const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
@@ -11,20 +88,28 @@ export function cameraProducer({video,stream,sourceId,send,onReceipt,onError,now
  frameId=video.requestVideoFrameCallback(capture);return{close};
 }
 // Same consented track; sampled JPEG remains independent of bounded encoded rearm.
-export function browserCameraProducer({video,stream,sourceId,signal,send,onReceipt,onError,onDiagnostic,onEncodedState,makeSampled=cameraProducer,openPublisher=openVideoPublisher,now=Date.now,schedule=setTimeout,cancel=clearTimeout,retryDelays=[5000,12000,25000]}){
- let stopped=false,starting=false,pub=null,pollTimer=null,retryTimer=null,epoch=null,lastCount=0,lastControl=0,badSince=0,healthySince=0,retries=0,eligible=null,sampled=null,sampleTimer=null,sampleRetries=0;const sampleOptions={width:1280,quality:.7};
+export function browserCameraProducer({video,stream,outputs,sourceId,signal,send,onReceipt,onError,onDiagnostic,onEncodedState,makeSampled=cameraProducer,openPublisher=openVideoPublisher,now=Date.now,schedule=setTimeout,cancel=clearTimeout,retryDelays=[5000,12000,25000]}){
+ let detail=null,stopped=false,starting=false,pub=null,pollTimer=null,retryTimer=null,epoch=null,lastCount=0,lastControl=0,badSince=0,healthySince=0,retries=0,eligible=null,sampled=null,sampleTimer=null,sampleRetries=0;const sampleOptions={width:1280,quality:.7};
  function sampleFailure(e){if(stopped)return;const track=stream.getVideoTracks()[0];if(!track||track.readyState!=='live'){onError?.(e);return}sampled=null;cancel(sampleTimer);onDiagnostic?.({event:'transport-error',reason:'JPEG derivative transport unavailable; retrying same track',errorName:'Error'});sampleTimer=schedule(()=>{sampleTimer=null;startSampled()},Math.min(30000,1000*2**Math.min(sampleRetries++,5)))}
- function startSampled(){if(stopped||sampled)return;try{sampled=makeSampled({video,stream,sourceId,send,sampleOptions,onReceipt:r=>{sampleRetries=0;onReceipt?.({...r,cameraTransport:'sampled-jpeg'})},onError:sampleFailure})}catch(e){sampleFailure(e)}}
+ function startSampled(){if(stopped||sampled)return;try{sampled=makeSampled({video,stream:outputs?.originalStream??stream,sourceId,send,sampleOptions,onReceipt:r=>{sampleRetries=0;onReceipt?.({...r,cameraTransport:'sampled-jpeg'})},onError:sampleFailure})}catch(e){sampleFailure(e)}}
  startSampled();
  function phase(name){onEncodedState?.(name)}
- function consentedTrack(){const t=stream.getVideoTracks()[0];return t&&t.readyState==='live'&&t.enabled!==false?t:null}
- function activeTrack(){const t=consentedTrack();return t&&!t.muted?t:null}
+ // Wide canvas can be intentionally blank before first paint or during
+ // a mute. Consent still belongs to the original device track.
+ function consentedTrack(){const t=(outputs?.originalStream??stream).getVideoTracks()[0];return t&&t.readyState==='live'&&t.enabled!==false?t:null}
+ function activeTrack(){const raw=consentedTrack(),t=stream.getVideoTracks()[0];return raw&&!raw.muted&&t?.readyState==='live'&&t.enabled!==false&&!t.muted?t:null}
  function retry(name){if(stopped||eligible===false||!consentedTrack())return;cancel(retryTimer);phase(name);onDiagnostic?.({event:'transport-error',reason:'Encoded transport unavailable; sampled camera stays active',errorName:'Error'});const n=retryDelays.length,delay=n?retryDelays[Math.min(retries,n-1)]:25000;retries=Math.min(retries+1,Math.max(1,n));retryTimer=schedule(()=>{retryTimer=null;if(activeTrack())void start();else if(consentedTrack())retry('encoded-track-wait')},delay)}
- async function stopEncoded(){cancel(pollTimer);pollTimer=null;const p=pub,e=epoch;pub=null;epoch=null;if(p)await p.close();else if(e)try{await signal({type:'video-stop',sourceId,epoch:e})}catch{}}
+ async function stopEncoded(){detail?.close();detail=null;cancel(pollTimer);pollTimer=null;const p=pub,e=epoch;pub=null;epoch=null;if(p)await p.close();else if(e)try{await signal({type:'video-stop',sourceId,epoch:e})}catch{}}
  let startTask=null,closeTask=null; function closeAndWait(){if(closeTask)return closeTask;stopped=true;cancel(retryTimer);cancel(sampleTimer);sampled?.close();closeTask=(async()=>{await stopEncoded();if(startTask)await startTask;await stopEncoded();return stopped&&pub===null&&epoch===null&&!starting})();return closeTask} function close(){void closeAndWait()}
  function pollAgain(){if(!stopped&&pub)pollTimer=schedule(poll,2000)}
  async function poll(){if(stopped||!pub)return;try{const r=await pub.receipt();if(stopped||!pub)return;lastControl=now();if(r.live&&r.sourceId===sourceId&&r.epoch===epoch&&r.inboundVideo?.packetsReceived>lastCount){lastCount=r.inboundVideo.packetsReceived;badSince=0;if(!healthySince)healthySince=now();if(now()-healthySince>=60000)retries=0;phase('encoded-live');onReceipt?.({...r,cameraTransport:'encoded-webrtc'})}else{healthySince=0;badSince=badSince||now();if(now()-badSince>8000){await stopEncoded();retry('encoded-stall');return}}pollAgain()}catch(e){if(stopped)return;const state=pub?.peer?.connectionState;const missing=/no session/i.test(String(e?.message));if(missing||state==='failed'||state==='closed'||now()-lastControl>45000){await stopEncoded();retry(missing?'encoded-old-session':'encoded-control');return}pollAgain()}}
- async function startCore(){if(stopped||starting||pub||!consentedTrack())return;if(!activeTrack()){retry('encoded-track-wait');return}starting=true;lastCount=0;badSince=0;healthySince=0;try{phase('encoded-check');const cap=await signal({type:'video-capabilities',sourceId});if(stopped||!consentedTrack())return;if(!activeTrack()){retry('encoded-track-wait');return}if(cap?.sourceId!==sourceId)throw Error('Mismatched camera capability receipt');const ready=cap.mode==='encoded-plus-jpeg'&&cap.webRtcVideo===true;eligible=typeof cap.encodedEnrolled==='boolean'?cap.encodedEnrolled:(ready||eligible===true);if(!eligible){phase('sampled-only');return}if(!ready){retry('encoded-service-wait');return}sampleOptions.width=Math.min(1280,Math.max(480,Number(cap.sampleWidth)||640));sampleOptions.quality=Math.min(.8,Math.max(.3,Number(cap.sampleQuality)||.55));const track=activeTrack();if(!track)return;epoch=crypto.randomUUID();phase('encoded-negotiating');const p=await openPublisher({track,sourceId,epoch,signal,encodedOnly:true,maxBitrate:cap.maxBitrate,maxFramerate:cap.maxFramerate});if(stopped||!activeTrack()){await p.close();if(!stopped&&consentedTrack())retry('encoded-track-wait');return}pub=p;lastControl=now();void poll()}catch(e){const overlap=/already has a live session|session already exists/i.test(String(e?.message));await stopEncoded();if(!stopped)retry(overlap?'encoded-old-session':'encoded-negotiation')}finally{starting=false}}
+ async function startCore(){if(stopped||starting||pub||!consentedTrack())return;if(!activeTrack()){retry('encoded-track-wait');return}starting=true;lastCount=0;badSince=0;healthySince=0;try{phase('encoded-check');const cap=await signal({type:'video-capabilities',sourceId});if(stopped||!consentedTrack())return;if(!activeTrack()){retry('encoded-track-wait');return}if(cap?.sourceId!==sourceId)throw Error('Mismatched camera capability receipt');const ready=cap.mode==='encoded-plus-jpeg'&&cap.webRtcVideo===true;eligible=typeof cap.encodedEnrolled==='boolean'?cap.encodedEnrolled:(ready||eligible===true);if(!eligible){phase('sampled-only');return}if(!ready){retry('encoded-service-wait');return}sampleOptions.width=Math.min(1280,Math.max(480,Number(cap.sampleWidth)||640));sampleOptions.quality=Math.min(.8,Math.max(.3,Number(cap.sampleQuality)||.55));const track=activeTrack();if(!track)return;epoch=crypto.randomUUID();phase('encoded-negotiating');const signalWide=m=>signal(m.type==='video-status'&&outputs?.sourceSize?{...m,sourceSize:outputs.sourceSize}:m);
+ const p=await openPublisher({track,sourceId,epoch,signal:signalWide,encodedOnly:true,maxBitrate:cap.maxBitrate,maxFramerate:cap.maxFramerate});if(stopped||!activeTrack()){await p.close();if(!stopped&&consentedTrack())retry('encoded-track-wait');return}pub=p;lastControl=now();void poll()
+ if(outputs&&cap.selectedRoi===true){
+   const e=epoch
+   detail=selectedCameraRoi({sourceId,epoch:e,outputs,signal,openPublisher,schedule,cancel,
+    current:()=>!stopped&&pub===p&&epoch===e&&!!activeTrack(),maxBitrate:cap.maxBitrate,maxFramerate:cap.maxFramerate})
+ }}catch(e){const overlap=/already has a live session|session already exists/i.test(String(e?.message));await stopEncoded();if(!stopped)retry(overlap?'encoded-old-session':'encoded-negotiation')}finally{starting=false}}
  function start(){if(startTask)return startTask;startTask=startCore().finally(()=>{startTask=null});return startTask} void start();return{close,closeAndWait};
 }
 // Keep AudioWorklet capture immediate. Batch only contiguous native PCM and

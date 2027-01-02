@@ -278,7 +278,7 @@
       "target": "public/housebot/sensor/sensors.mjs",
       "before": "1ccd75d865837f74c83c8a145528d2f32ad40f44cbb7b2be62b37ea0b987c216",
       "after": "18078f3b4a0c6491961e3eef63f7a8248481e2e6f4395e4bf58a2996a1f9f6bb",
-      "source": "modules/client-home/sensor/sensors.mjs"
+      "source": "tools/ui-releases/289/sensor-v29/sensors.mjs"
     },
     {
       "target": "public/housebot/sensor/hybrid-kiosk-mirror.mjs",

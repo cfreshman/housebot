@@ -1,0 +1,107 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "2b2bdd18f001c678aa3e60cadb9196a98187982ec3b2b20ee68dca82052afe06",
+    "after": "f3687bbab17f0ac8031a90216803bcf16cf8ac39956552cbd83abe00626b3bfb",
+    "patches": [
+      [
+        335,
+        351,
+        "a19364ae05773f00"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "54b74877bf527e7ca2ccf67dbade18bb47ab31071b1647ac1d0c49b8d3e2d97d",
+    "after": "887e95cfbd2148a1b55b0ca622ca179c7fd6a5be409a01e6ff2192b73914c2f9",
+    "patches": [
+      [
+        1731,
+        1746,
+        "f3687bbab17f0ac"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "2a9d7efd736320e8a5e3fa4cb7172f71445fdc3850e0cf73cf4c12c1c89cec84",
+    "after": "e0b7c0c59b28f203ce275cf484381e7ea65ce963da533b9126d6d09a1fc2cf07",
+    "patches": [
+      [
+        335,
+        351,
+        "a19364ae05773f00"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "f0d4e6dcb05a81756be9edfd63105339e565f2741a8a9d564325d8ab5dd5c67f",
+    "after": "f0dd68e10691da2aaba033467b467a08bcad456ce9c95977f0b68da06856b825",
+    "patches": [
+      [
+        1813,
+        1829,
+        "e0b7c0c59b28f203"
+      ]
+    ]
+  },
+  "site/public/housebot/shared-room-camera.mjs": {
+    "before": "736bdb78edfdcf3972f967e163108f7729c6842dba1f78491355417cb68bb3fb",
+    "after": "a19364ae05773f0054a69e3236a2000c745f3736ee3d5a16677ff822e5a4221d",
+    "patches": [
+      [
+        647,
+        647,
+        "const still=pending&&t.hasFrame&&!t.freeze.hidden;t.wrap.toggleAttribute('data-has-still',still);t.empty.parentElement?.toggleAttribute('data-has-still',still);"
+      ],
+      [
+        14608,
+        14608,
+        " .camera-media[data-video-pending]>.media-empty:not([hidden]){color:#aaa!important;visibility:visible!important}\n .camera-media[data-video-pending][data-has-still]>.media-empty:not([hidden]){color:#fff!important}\n"
+      ],
+      [
+        23424,
+        24307,
+        "Loading live room','room-loading-stage');loading.setAttribute('role','status');box.append(loading);let roomComplete=false,normalLoading='Loading live room',roomStatusOverride=null;const paintRoomStatus=()=>{const value=roomStatusOverride??normalLoading;loading.hidden=roomStatusOverride===null&&roomComplete;if(loading.textContent!==value)loading.textContent=value};box.addEventListener('housebot-room-status-override',event=>{if(event.detail!==null&&typeof event.detail!=='string')return;roomStatusOverride=event.detail;paintRoomStatus()});const showStage=text=>{const t=String(text);if(t==='Room ready'||t==='Original room ready'||t.startsWith('Measured 3D room unavailable:')||baseRoomReady&&roomViewer?.stats()?.bestLodLevel==='full'){roomComplete=true;paintRoomStatus()}};const showProgress=({percent}={})=>{if(roomComplete||!Number.isInteger(percent)||percent<0||percent>99)return;normalLoading='Loading live room '+"
+      ],
+      [
+        31760,
+        31760,
+        "function seedSnapshot(t){\n if(!visible(t)||!inView(t)||t.hasFrame||t.cap.op!=='camera.live.read'||t.snapshotInFlight||Date.now()<(t.snapshotRetryAt||0))return;\n const bound=device,at=epoch,scope=grant,started=Date.now();\n const current=()=>!closed&&!paused&&device===bound&&epoch===at&&grant===scope&&scope?.state==='accepted'&&!scope.fixture&&!document.hidden&&tiles.includes(t)&&visible(t)&&inView(t);\n t.snapshotInFlight=true;t.snapshotRetryAt=started+5000;\n void(async()=>{let url=null;try{\n  const r=await realRead(t.cap,'snapshot',null,bound);\n  if(!current()||t.hasFrame||r?.kind!=='camera'||r.resource!==t.cap.resource||typeof r.frameVersion!=='string'||r.frameVersion.length>200||typeof r.jpeg!=='string')return;\n  const observed=typeof r.observedAt==='number'?r.observedAt:Date.parse(r.observedAt);\n  if(!Number.isFinite(observed)||Date.now()-observed>12000||observed-Date.now()>1000)return;\n  const bytes=unbase(r.jpeg,1500000);if(bytes.length<4||bytes[0]!==255||bytes[1]!==216||bytes.at(-2)!==255||bytes.at(-1)!==217)return;\n  url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));const im=new Image();im.src=url;await im.decode();\n  if(!current()||t.hasFrame||Date.now()-observed>12000||!im.naturalWidth||!im.naturalHeight||im.naturalWidth>4096||im.naturalHeight>4096)return;\n  nativeFilmstripAspect(t,im.naturalWidth,im.naturalHeight);const scale=Math.min(1,256/Math.max(im.naturalWidth,im.naturalHeight));\n  t.freeze.width=Math.max(1,Math.round(im.naturalWidth*scale));t.freeze.height=Math.max(1,Math.round(im.naturalHeight*scale));t.freeze.getContext('2d',{alpha:false}).drawImage(im,0,0,t.freeze.width,t.freeze.height);\n  t.hasFrame=true;t.bootstrapSnapshot=true;frameRetention.keep(t);markTile(t,'Connecting',false);syncExpandedThumbnail(t);hostCircle?.update(true);\n }catch(e){if(current()&&denied(e)){clearSnapshot(t);readDenied()}}finally{t.snapshotInFlight=false;if(url)URL.revokeObjectURL(url)}})()\n}\n\n"
+      ],
+      [
+        34711,
+        36240,
+        ""
+      ],
+      [
+        45749,
+        45889,
+        "''\n "
+      ],
+      [
+        46598,
+        46623,
+        "transparent!important;color:#fff!important;text-shadow:0 1px 4px #000"
+      ],
+      [
+        48989,
+        49002,
+        "{seedSnapshot(t);startTile(t)}"
+      ],
+      [
+        56850,
+        56850,
+        "wrap.toggleAttribute('data-has-still',t.button.dataset.state!=='live'&&t.hasFrame&&!t.freeze.hidden);"
+      ],
+      [
+        75220,
+        75220,
+        ";notice.style.color=retain?'#fff':'#aaa'"
+      ],
+      [
+        75977,
+        75977,
+        "notice.style.color='#fff';"
+      ]
+    ]
+  }
+}

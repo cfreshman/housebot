@@ -1,0 +1,177 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "e9857c3b43db7626224440cc8a4e11cfc29d17e46afa6930ee42493659fc3511",
+    "after": "fdec50d4e1989fed79d092c638acb658c8943e6778211c96a1e29b99f9b80a4d",
+    "patches": [
+      [
+        335,
+        351,
+        "2b29ee6eb18766e3"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "431c3ee46294d4a63a03c00399c27d2e65f81ea646e16a2959106fdc967b4cb9",
+    "after": "249179cdb5e07cb49bdb72758a716cc442efbbe8816e085369cb3c937022d011",
+    "patches": [
+      [
+        1731,
+        1747,
+        "fdec50d4e1989fed"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "da9401b0e1c6bd5ae7591735eb1648bd86b525f0f0432128348c3782e0395e91",
+    "after": "928825be372647111f0b6232962849e35c4f92aed3438060f248be7e96b2c95f",
+    "patches": [
+      [
+        335,
+        351,
+        "2b29ee6eb18766e3"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "4afacfff6f669e012d9f0d6d066c884cb4c4486d8bbacea76d6ca0ca5d9a396d",
+    "after": "91f1394b9561d80458b791780a9f5d45105ed21e7f80e1ef33f5db7b002acd03",
+    "patches": [
+      [
+        1813,
+        1829,
+        "928825be37264711"
+      ]
+    ]
+  },
+  "site/public/housebot/shared-room-camera.mjs": {
+    "before": "11598c544d1b7e3ba2fe1c8829c2e4cc8703d579b6efc902b26df155f0be49fd",
+    "after": "2b29ee6eb18766e3d435e98b3a97fd6bfa7e756899761824241f48956e981785",
+    "patches": [
+      [
+        11719,
+        11844,
+        ""
+      ],
+      [
+        13586,
+        13589,
+        "111!important}\n #detail.full-video .expanded-video .media-empty{background:#111!important"
+      ],
+      [
+        22293,
+        22419,
+        "â€”','room-loading-stage');loading.setAttribute('role','status');box.append(loading);let roomComplete=false,normalLoading='â€”"
+      ],
+      [
+        30671,
+        30892,
+        ""
+      ],
+      [
+        33791,
+        33791,
+        " async function seedSnapshot(){if(t.hasFrame||t.cap.op!=='camera.live.read'||t.program||!current())return;let url=null;try{const r=await realRead(t.cap,'snapshot',null,bound);if(!current()||t.hasFrame||t.handle!==holder)return;if(r?.kind!=='camera'||r.resource!==t.cap.resource||typeof r.frameVersion!=='string'||r.frameVersion.length>200||typeof r.jpeg!=='string')return;const observed=typeof r.observedAt==='number'?r.observedAt:Date.parse(r.observedAt);if(!Number.isFinite(observed)||Date.now()-observed>2000||observed-Date.now()>1000)return;const bytes=unbase(r.jpeg,1500000);if(bytes.length<4||bytes[0]!==255||bytes[1]!==216||bytes.at(-2)!==255||bytes.at(-1)!==217)return;url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));const im=new Image();im.src=url;await im.decode();if(!current()||t.hasFrame||t.handle!==holder||Date.now()-observed>2000||!im.naturalWidth||!im.naturalHeight||im.naturalWidth>4096||im.naturalHeight>4096)return;nativeFilmstripAspect(t,im.naturalWidth,im.naturalHeight);const scale=Math.min(1,256/Math.max(im.naturalWidth,im.naturalHeight));t.freeze.width=Math.max(1,Math.round(im.naturalWidth*scale));t.freeze.height=Math.max(1,Math.round(im.naturalHeight*scale));t.freeze.getContext('2d',{alpha:false}).drawImage(im,0,0,t.freeze.width,t.freeze.height);t.hasFrame=true;frameRetention.keep(t);markTile(t,'Connecting',false);syncExpandedThumbnail(t)}catch(e){if(current()&&denied(e)){clearSnapshot(t);readDenied()}}finally{if(url)URL.revokeObjectURL(url)}}\n void seedSnapshot();\n"
+      ],
+      [
+        38206,
+        38206,
+        "?v=988411f2cd381d5d"
+      ],
+      [
+        68107,
+        68110,
+        "111"
+      ]
+    ]
+  },
+  "site/public/housebot/native-camera-playback-253.mjs": {
+    "before": "c667611ccd106dfa0fc0ba016829a645b22634c523f2a9dff4d30b4b4f5dd79e",
+    "after": "988411f2cd381d5da16557c823b9eb2e087fb0c1582e7d17c9b8316e3dee4ee0",
+    "patches": [
+      [
+        1476,
+        1476,
+        "export function startupVideoQuality(pub,sdk,low){\n if(pub?.simulcasted!==true||typeof pub.setVideoQuality!=='function'||!sdk?.VideoQuality)return false;\n const quality=low?sdk.VideoQuality.LOW:sdk.VideoQuality.HIGH;if(quality===undefined)return false;\n try{pub.setVideoQuality(quality);return true}catch{return false}\n}\n"
+      ],
+      [
+        2661,
+        2661,
+        " const startupAt=clock();let startupWaitMs=null;\n"
+      ],
+      [
+        4970,
+        5280,
+        "warmed=new WeakSet();const permitted=(pub,peer)=>active()&&encryptionReady&&room?.isE2EEEnabled===true&&peer?.identity===grant.publisherIdentity&&pub?.kind==='video'&&pub.source===sdk.Track.Source.Camera&&pub.isEncrypted===true;\n function offer(pub,peer){if(reconnecting)return;if(permitted(pub,peer)){if(!remote){if(!warmed.has(pub)){startupVideoQuality(pub,sdk,true);warmed.add(pub)}pub.setSubscribed(true)}"
+      ],
+      [
+        6587,
+        6587,
+        ",startupCeiling=null;const openAt=clock();\n  const high=()=>{clearTimeout(startupCeiling);startupCeiling=null;if(active()&&remote===track&&publication===pub)startupVideoQuality(pub,sdk,false)};if(startupVideoQuality(pub,sdk,true))startupCeiling=setTimeout(high,1500)"
+      ],
+      [
+        7641,
+        7873,
+        "{if(startupWaitMs===null)startupWaitMs=Math.max(0,lastFrameAt-startupAt);high();onStatus('Video connected')}viewerTiming={...viewerTiming,startupWaitMs};if(first||frames===1||frames%30===0)onFrame({sourceId:binding.sourceId,epoch:grant.epoch,framesPresented:frames,width:m.width,height:m.height,observedAt:lastFrameAt,viewerTiming,viewerStats,playoutOptions,firstFrameWaitMs:first||frames===1?Math.max(0,lastFrameAt-openAt):null"
+      ],
+      [
+        9804,
+        9804,
+        "clearTimeout(startupCeiling);"
+      ],
+      [
+        10787,
+        10791,
+        "tru"
+      ]
+    ]
+  },
+  "site/public/housebot/sensor/paired-browser-livekit-source.simulcast-candidate.mjs": {
+    "before": "04230cad277fdde0379b0aa034b27181be6788221cc42cbb9f41f765501f4884",
+    "after": "ea036733f5fd15ec46c0e75dc514050b649756668693b7b5d85995b32e6c5e74",
+    "patches": [
+      [
+        4475,
+        5058,
+        "256/Math.max(width,height),144/Math.min(width,height));const lowW=Math.max(2,Math.round(width*scale/2)*2),lowH=Math.max(2,Math.round(height*scale/2)*2);const twoLayers=scale<1&&typeof sdk.VideoPreset==='function';const maxFramerate=Math.min(30,Math.max(1,Number(dims.frameRate)||30));await r.room.localParticipant.publishTrack(track,{source:sdk.Track.Source.Camera,videoCodec:'h264',backupCodec:false,simulcast:twoLayers,videoEncoding:{maxBitrate:Math.max(500000,Math.min(2500000,Math.round(2500000*width*height/(1920*1080)))),maxFramerate},...(twoLayers?{videoSimulcastLayers:[new sdk.VideoPreset(lowW,lowH,16"
+      ],
+      [
+        6211,
+        6212,
+        ""
+      ]
+    ]
+  },
+  "site/public/housebot/sensor/app.mjs": {
+    "before": "0c4950d5732a613be12120aecf6ec3ca59bcbc43aa5ee793e7ca1c7d1b55a5f5",
+    "after": "7b8190f52b8930227e602f7cdbbc8e0af58b694bf1d7e26fd65bc42554d7fa63",
+    "patches": [
+      [
+        3049,
+        3050,
+        "7"
+      ]
+    ]
+  },
+  "site/public/housebot/sensor/index.html": {
+    "before": "de2be2d2f14ebf8067716ca848a4247e0207eeb56bacb3f0cabecaa462c5c85f",
+    "after": "a7f0091821c5ab3ccd2e7ccbbc6ab9b3c8b5bb2f27a2fa1272fc3225b9ea6839",
+    "patches": [
+      [
+        588,
+        589,
+        "7"
+      ]
+    ]
+  },
+  "site/public/housebot/sensor/worker.js": {
+    "before": "34e936aeeec6eeca835ba2ab6d819a7fc34c1d6d420319466a8b939afc887ef9",
+    "after": "bfe4005626cc9f7bf9fef5e42a476a629d49275a528a20be60a04c992ad484d7",
+    "patches": [
+      [
+        89,
+        1434,
+        "7',C='housebot-portable-sensor-v37';const P=['/housebot/sensor/device-names.mjs','/housebot/sensor/pair-code.mjs','/housebot/sensor/display-pair.mjs','/jsQR.js',\"/housebot/sensor/hybrid-kiosk-mirror.mjs?v=29\",\"/housebot/sensor/direct-kiosk-client.mjs\",\"/housebot/sensor/kiosk-data-contract.mjs\",\"/housebot/sensor/kiosk-direct-datachannel.mjs\",\"/housebot/sensor/kiosk/visualizer.js?v=21\",\"/housebot/sensor/kiosk/particle.frag\",\"/housebot/sensor/kiosk/particle.vert\",\"/housebot/sensor/kiosk/three/build/three.core.js\",\"/housebot/sensor/kiosk/three/build/three.module.js\",\"/housebot/sensor/kiosk/three/examples/jsm/postprocessing/EffectComposer.js\",\"/housebot/sensor/kiosk/three/examples/jsm/postprocessing/MaskPass.js\",\"/housebot/sensor/kiosk/three/examples/jsm/postprocessing/OutputPass.js\",\"/housebot/sensor/kiosk/three/examples/jsm/postprocessing/Pass.js\",\"/housebot/sensor/kiosk/three/examples/jsm/postprocessing/RenderPass.js\",\"/housebot/sensor/kiosk/three/examples/jsm/postprocessing/ShaderPass.js\",\"/housebot/sensor/kiosk/three/examples/jsm/postprocessing/UnrealBloomPass.js\",\"/housebot/sensor/kiosk/three/examples/jsm/shaders/CopyShader.js\",\"/housebot/sensor/kiosk/three/examples/jsm/shaders/LuminosityHighPassShader.js\",\"/housebot/sensor/kiosk/three/examples/jsm/shaders/OutputShader.js\",'/housebot/sensor/','/housebot/sensor/app.mjs?v=37"
+      ]
+    ]
+  }
+}

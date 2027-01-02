@@ -15,10 +15,26 @@ class PacketReader:
  def run(self):
   deadline=time.monotonic()+10
   while not self.stop.is_set() and time.monotonic()<deadline:
+   previous=self.receipt().get('packetsReceived',0)
    try:
-    with av.open(self.url,mode='r',options={'rtsp_transport':'tcp','rw_timeout':'2000000'},timeout=(2,2)) as container:self.consume(container);return
-   except (av.FFmpegError,OSError,ValueError) as e:self.report(ready=False,reason=type(e).__name__);self.stop.wait(.2)
+    with av.open(self.url,mode='r',options={'rtsp_transport':'tcp','rw_timeout':'2000000'},timeout=(2,2)) as container:self.consume(container)
+    reason='demux-eof'
+   except (av.FFmpegError,OSError,ValueError) as e:reason=type(e).__name__
+   if self.stop.is_set():break
+   # A once-healthy local demux can stop long after its startup deadline.
+   # Give that exact same local path its usual startup budget after real
+   # packet progress. Empty reconnects do not extend the deadline. No new
+   # WHIP source, status acknowledgement or change to session expiry.
+   if self.receipt().get('packetsReceived',0)>previous:deadline=time.monotonic()+10
+   self.report(ready=False,reason=reason)
+   self.stop.wait(.2)
  def consume(self,c):
+  # Packet indices remain per-demux. The control receipt counts the whole
+  # authorized session, including packets before a same-path reconnect.
+  previous=self.receipt()
+  initial_packets=previous.get('packetsReceived',0)
+  initial_bytes=previous.get('encodedPayloadBytes',0)
+  initial_gaps=previous.get('archiveGaps',0)
   v=c.streams.video[0];codec=v.codec_context.name;extra=base64.b64encode(v.codec_context.extradata or b'').decode();demux_epoch=uuid.uuid4().hex;batch=[];packet_seq=0;total_bytes=0;last_ns=0;batch_bytes=0;start=time.monotonic();gaps=[]
   def flush():
    nonlocal batch,batch_bytes
@@ -39,6 +55,6 @@ class PacketReader:
     if not raw:continue
     ns=time.time_ns();tb=p.time_base;pm={'packetSequence':packet_seq,'pts':p.pts,'dts':p.dts,'duration':p.duration,'timeBaseNumerator':tb.numerator if tb else None,'timeBaseDenominator':tb.denominator if tb else None,'isKeyframe':bool(p.is_keyframe),'receivedUtcNs':ns};batch.append((pm,raw));packet_seq+=1;total_bytes+=len(raw);batch_bytes+=len(raw);last_ns=ns
     if ns-batch[0][0]['receivedUtcNs']>=1_000_000_000 or batch_bytes>=1_000_000:flush()
-    self.report(ready=True,epoch=self.epoch,codec=codec,width=v.codec_context.width or None,height=v.codec_context.height or None,packetsReceived=packet_seq,encodedPayloadBytes=total_bytes,packetRate=packet_seq/max(.1,time.monotonic()-start),receivedAtMs=ns/1e6,observedAt=utc(ns),continuousDecodeCalls=0,spoolBytes=self.spool.bytes,archiveGaps=len(gaps))
+    self.report(ready=True,epoch=self.epoch,codec=codec,width=v.codec_context.width or None,height=v.codec_context.height or None,packetsReceived=initial_packets+packet_seq,encodedPayloadBytes=initial_bytes+total_bytes,reason=None,packetRate=packet_seq/max(.1,time.monotonic()-start),receivedAtMs=ns/1e6,observedAt=utc(ns),continuousDecodeCalls=0,spoolBytes=self.spool.bytes,archiveGaps=initial_gaps+len(gaps))
   finally:flush()
 

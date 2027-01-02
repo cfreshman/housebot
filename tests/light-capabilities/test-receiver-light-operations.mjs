@@ -1,0 +1,7 @@
+import {fixture} from './fixture-layout.mjs';
+import assert from 'node:assert/strict'
+const {createReceiverLightOperations}=await import(fixture('receiver-light-operations.mjs'));
+const sourceId='browser-'+('a'.repeat(24)),deviceId='sensor-'+('b'.repeat(24));let owner=true,active=true,mapped=deviceId,known=true;
+const route=createReceiverLightOperations({state:'fixture',python:null,readJson:async p=>p.endsWith('browser-sensors.json')?{sources:known?[{kind:'camera',id:sourceId}]:[]}:{cameras:{[sourceId]:{hostId:mapped}}}});
+const args={sourceId,epoch:'test',available:true,power:false,sensor:{sourceId,deviceId,label:'Phone'}};const ctx=()=>({owner,active:()=>active});
+assert.deepEqual(await route.request('housebot_light_sensor_exchange',args,ctx()),{accepted:true,command:null});assert.equal((await route.request('housebot_lights_list',{},ctx())).devices[0].label,'Phone torch');owner=false;await assert.rejects(route.request('housebot_light_sensor_exchange',args,ctx()),/Local paired/);owner=true;known=false;await assert.rejects(route.request('housebot_light_sensor_exchange',args,ctx()),/no longer registered/);known=true;mapped='sensor-'+('c'.repeat(24));await assert.rejects(route.request('housebot_light_sensor_exchange',args,ctx()),/profile mismatch/);mapped=deviceId;active=false;await assert.rejects(route.request('housebot_lights_list',{},ctx()),/Current Housebot/);route.close();console.log('receiver light operations passed');

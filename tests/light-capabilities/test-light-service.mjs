@@ -1,0 +1,22 @@
+import {fixture} from './fixture-layout.mjs';
+import assert from 'node:assert/strict'
+const {createLightService}=await import(fixture('light-service.mjs'));
+const sourceId='browser-'+'0123456789abcdef01234567',deviceId='sensor-89abcdef0123456789abcdef';
+let active=true,power=false,closeCount=0,discoverCount=0;
+const owner={active:()=>active};
+const fake={register:async c=>{discoverCount++;c.register({id:'tapo-bulb',deviceId:'tapo-bulb',provider:'python-kasa',kind:'light',label:'bulb',capability:{power:true},adapter:{read:async()=>({available:true,state:{power}}),write:async p=>{power=p.power;return{accepted:true}}}})},close(){closeCount++}};
+const svc=createLightService({tapo:{},createClient:()=>fake});
+await Promise.all([svc.request('lights.discover',{},owner),svc.request('lights.discover',{},owner)]);assert.equal(discoverCount,1);
+const sensor={active:()=>active,sensor:{sourceId,deviceId,label:'Portable sensor'}};
+await assert.rejects(svc.request('lights.sensor.exchange',{sourceId,epoch:'a',available:true,power:false},owner));
+await svc.request('lights.sensor.exchange',{sourceId,epoch:'a',available:true,power:false},sensor);
+const devices=(await svc.request('lights.list',{},owner)).devices;assert.equal(devices.length,2);
+assert.equal((await svc.request('lights.set',{id:'tapo-bulb',state:{power:true}},owner)).endpoint.state.power,true);
+const id=devices.find(d=>d.provider==='paired-browser-torch').id;
+const pending=svc.request('lights.set',{id,state:{power:true}},owner);await new Promise(r=>setImmediate(r));
+const reply=await svc.request('lights.sensor.exchange',{sourceId,epoch:'a',available:true,power:false},sensor);
+assert.equal(reply.command.power,true);
+await svc.request('lights.sensor.exchange',{sourceId,epoch:'a',available:true,power:true,receipt:{actionId:reply.command.actionId,epoch:'a',accepted:true}},sensor);
+assert.equal((await pending).endpoint.state.power,true);
+active=false;await assert.rejects(svc.request('lights.list',{},owner));svc.close();assert.equal(closeCount,1);
+console.log('PASS single Tapo/torch registry, shared control, exact sensor exchange and existing owner context');

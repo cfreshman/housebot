@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';import {preferEfficientVideoCodec as prefer} from '../modules/client-home/sensor/portable-camera.mjs';
+const vp={mimeType:'video/VP8',clockRate:90000};const h={mimeType:'video/H264',clockRate:90000,sdpFmtpLine:'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f'};const other={mimeType:'video/H264',clockRate:90000,sdpFmtpLine:'packetization-mode=1;profile-level-id=64001f'};const rtx={mimeType:'video/rtx',clockRate:90000};const track={getSettings:()=>({width:720,height:960,frameRate:30})};
+function cfg(info,send=[vp,h],recv=[vp,h,other,rtx]){return {maxBitrate:1200000,maxFramerate:30,encoders:{getCapabilities:()=>({codecs:send})},decoders:{getCapabilities:()=>({codecs:recv})},mediaCapabilities:{encodingInfo:info}}};
+let selected=null;const tx={setCodecPreferences(v){selected=v}};
+assert.equal(await prefer(tx,track,cfg(async a=>{assert.equal(a.type,'webrtc');assert.equal(a.video.width,720);assert.equal(a.video.height,960);assert.equal(a.video.framerate,30);assert.equal(a.video.bitrate,1200000);return {supported:true,smooth:true,powerEfficient:true}})),true);
+assert.deepEqual(selected,[h,vp,other,rtx]);selected=null;
+assert.equal(await prefer(tx,track,cfg(async()=>({supported:true,smooth:true,powerEfficient:false}))),false);assert.equal(selected,null);
+assert.equal(await prefer(tx,track,cfg(async()=>{throw Error('unsupported')})),false);
+assert.equal(await prefer(tx,track,cfg(async()=>({supported:true,smooth:true,powerEfficient:true}),[vp])),false);
+assert.equal(await prefer(tx,track,{...cfg(()=>new Promise(()=>{})),timeoutMs:5}),false);
+console.log('PASS exact capability selection, preserved fallback and dimensions, unsupported/timeout retains defaults');

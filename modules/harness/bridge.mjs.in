@@ -1,4 +1,6 @@
 import {machine as hbController} from './config/machines.mjs'
+import {createReceiverLightOperations} from './control/receiver-light-operations.mjs'
+import {readFile as readLightConfig} from 'node:fs/promises'
 import {conversationOrigin,conversationHome,conversationIsOwnerDevice,conversationReceipt,setConversationOrigin} from './control/conversation-principal.mjs'
 import {ownerDeviceStorage} from './control/owner-device-storage.mjs'
 import {ownerDeviceIngress} from './control/owner-device-ingress.mjs'
@@ -80,6 +82,8 @@ export function phoneContext(prior,current){
 export function createBridge({execute,models,root,notify=alertPhone,mobile,makeDesk,onWork=()=>{},inspect,conversationCompactionStatus=()=>null,hibernateBlocked=()=>false,hibernateAdmission=()=>hibernateBlocked()?"hibernating":"active",ownerDeviceAuthority=null}){
   // Host-local opt-in only; tool arguments cannot select or change this policy.
   const standingTalk=process.env.TH_STANDING_TALK==='1';
+  let lightOpsPromise;
+  const lightOps=()=>lightOpsPromise??=(async()=>{const c=JSON.parse((await readLightConfig(new URL('./work/housebot-sensing/config.json',import.meta.url),'utf8')).replace(/^\uFEFF/,''));return createReceiverLightOperations({state:c.state,python:process.env.HOUSEBOT_TAPO_PYTHON||c.tapoPython||c.python})})().catch(e=>{lightOpsPromise=null;throw e});
   const db=new DatabaseSync(join(root,'coordination.sqlite'));
   db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,modified INTEGER, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS updates(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT,kind TEXT,at INTEGER);');
   ensureJobQueryIndexes(db)
@@ -665,6 +669,7 @@ export function createBridge({execute,models,root,notify=alertPhone,mobile,makeD
     if(hibernateBlocked()&&['submit','trial','resume','retry_pending_worker','handoff_to_worker','ask_peer','peer_question','worker_chat','send_to_computer','dream_install','dream_benchmark','dream_explore','message_model'].includes(op))throw Error('System hibernating. Wake it in Settings before starting work.')
     const owner=ownerCliTools.ownerCliContext(ownerCli,args,mobile);
     const scheduled=resolveAutomationContext({args,read,mobile})
+    if(op==='housebot_light_sensor_exchange'){if(!owner?.active()||scheduled)throw Error('Local owner publisher required');return (await lightOps()).request(op,args,{owner:true,active:owner.active})}
     if(op==='housebot_owner_context'){
       if(!owner?.active()||scheduled||Object.keys(args).some(k=>!['kind','input'].includes(k))||args.kind!=='location'||!args.input||typeof args.input!=='object'||Array.isArray(args.input))throw Error('Active paired owner context required.');
       const {ownerContext}=await import('./HousebotConversation/owner-context.mjs');
@@ -909,6 +914,10 @@ export function createBridge({execute,models,root,notify=alertPhone,mobile,makeD
       return timerAction(op,args,{job:j.id,query:j.query,connected:active,standingTalk,signal,projectTalk,
         loadAudio:async ref=>(await mobile.run('phone_timer_audio',{request:conversationOrigin(j).message,...ref,active})).bytes,
           renderSpeech:spec=>mobile.run('phone_talk_render',{...spec,job:j.id,request:conversationOrigin(j).message,active})})
+    }
+    if(['housebot_lights_list','housebot_light_get','housebot_light_set','housebot_lights_discover'].includes(op)){
+      const active=owner?owner.active:()=>{const j=read(args.job);if(!args.caller||!desk?.pending(j)||!conversationHome(j)||!(conversationIsOwnerDevice(j)?ownerRoute?.ownsSync(conversationOrigin(j),j.routeParent||j.id):mobile.owns(conversationHome(j)))||j.desktopScope)return false;if(j.desktop.worker)desk.handoffs.workerWrite(j,args.caller);else if(j.desktop.threadId!==args.caller)return false;return true};
+      if(!active())throw Error('Use the current assigned Chat request.');return (await lightOps()).request(op,args,{owner:!!owner,active})
     }
     if(op==='lights_status'||op==='lights_set'||op==='lights_spectrum'){
       if(!owner){

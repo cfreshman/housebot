@@ -86,7 +86,8 @@ def viewerSyntax(data,key):
         subprocess.run(['node','--input-type='+('module' if 'module' in options else 'commonjs'),'--check'],
                        input=body.encode(),check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 def syntax(data,key):
-    if key in workspace_release.SCOPE|workspace_release.SCORE_RETIRE_SCOPE|workspace_release.JARVIS_OWNER_CONTEXT_SCOPE:
+    if key in workspace_release.LIGHT_SCOPE and key.endswith('.py'):compile(data,key,'exec');return
+    if key in workspace_release.SCOPE|workspace_release.SCORE_RETIRE_SCOPE|workspace_release.JARVIS_OWNER_CONTEXT_SCOPE|workspace_release.LIGHT_SCOPE:
         subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));return
     if key in AEC_RATE|REUSE_STREAM:compile(data,key,'exec');return
     if key in GUEST_CATALOG or key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING or key in OWNER_HOME_MUSIC or key in OWNER_CAPTURE or key in OWNER_SENSOR_SETTINGS or key in OWNER_GUEST_FEED or key in GUEST_PRESENTATION:
@@ -163,6 +164,7 @@ def owner_refresh(operation,folder=None,expected=None):
         out.seek(0);return json.loads(out.read().decode('utf-8-sig'))
 def workspace_syntax(change):
     key,data=change
+    if key in workspace_release.LIGHT_SCOPE and key.endswith('.py'):compile(data,key,'exec');return
     subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 def receiver_refresh(operation,folder=None,expected=None):
     cmd=['pwsh.exe','-NoProfile','-NonInteractive','-File',str(ROOT/'tools/harness-receiver-refresh.ps1'),'-Installation',str(stage),'-ExistingHome',str(args.home.resolve()),'-ExistingPlatform',str((args.platform or args.home.parent/'turtle-hares').resolve()),'-Backup',str(folder or stage.parent),'-Mode',operation]
@@ -194,7 +196,7 @@ def plan_workspace(chosen):
 def plan():
     global route_khronos
     chosen={select(s) for s in args.modules}
-    if chosen in (workspace_release.SCOPE,workspace_release.SCORE_RETIRE_SCOPE,workspace_release.JARVIS_OWNER_CONTEXT_SCOPE):return plan_workspace(chosen)
+    if chosen in (workspace_release.SCOPE,workspace_release.SCORE_RETIRE_SCOPE,workspace_release.JARVIS_OWNER_CONTEXT_SCOPE,workspace_release.LIGHT_SCOPE):return plan_workspace(chosen)
     if chosen & workspace_release.SCORE_RETIRE_SCOPE:raise ValueError('Release only the exact desktop score component separately')
     if chosen & workspace_release.JARVIS_OWNER_CONTEXT_SCOPE:raise ValueError('Release exactly the three Jarvis owner context modules together')
     catalog=chosen==GUEST_CATALOG
@@ -291,7 +293,7 @@ def apply(rollback):
     folder=private/args.id
     spec=read(folder/'plan.json')
     if spec['id']!=args.id:raise ValueError('Plan mismatch')
-    if set(spec['files']) in (workspace_release.SCOPE,workspace_release.SCORE_RETIRE_SCOPE,workspace_release.JARVIS_OWNER_CONTEXT_SCOPE):
+    if set(spec['files']) in (workspace_release.SCOPE,workspace_release.SCORE_RETIRE_SCOPE,workspace_release.JARVIS_OWNER_CONTEXT_SCOPE,workspace_release.LIGHT_SCOPE):
         return workspace_release.execute(stage,folder,WorkspaceOwners(folder),rollback=rollback,syntax=workspace_syntax,source_check=lambda rec:check(local(ROOT,rec['source']),rec['sourceSha']))
     done='restored' if rollback else 'active'
     if (folder/(done+'.json')).exists():raise ValueError('Already '+done)

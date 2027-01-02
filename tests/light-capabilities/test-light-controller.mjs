@@ -1,0 +1,38 @@
+import {fixture} from './fixture-layout.mjs';
+import assert from 'node:assert/strict';
+const {createLightController}=await import(fixture('light-controller.mjs'));
+
+const {createTorchAdapter,hasControllableTorch,torchDescriptor}=await import(fixture('browser-torch.mjs'));
+
+let power=false,calls=[],track={kind:'video',readyState:'live',getCapabilities:()=>({torch:true}),getSettings:()=>({torch:power,width:1280,frameRate:30}),getConstraints:()=>({width:1280,frameRate:30,advanced:[{zoom:1.2},{torch:false}]}),applyConstraints:async c=>{calls.push(c);power=c.advanced.at(-1).torch}};
+assert.equal(hasControllableTorch(track),true);
+assert.equal(hasControllableTorch({...track,getCapabilities:()=>({torch:[false]})}),false);
+assert.equal(hasControllableTorch({...track,getCapabilities:()=>({torch:[true,false]})}),true);
+assert.equal(hasControllableTorch({...track,readyState:'ended'}),false);
+const d=()=>torchDescriptor({deviceId:'paired-fixture',sourceId:'camera-demo',label:'Phone',track});
+const adapter=createTorchAdapter({getTrack:()=>track});
+const lights=createLightController();lights.register({...d(),adapter});
+const id=d().id;assert.equal(calls.length,0,'registration must not actuate');
+const on=await lights.set(id,{power:true});assert.equal(on.receipt.phase,'completed');
+assert.equal(on.receipt.physicalEffect.state,'unknown');assert.equal(on.endpoint.state.power,true);
+assert.deepEqual(calls[0],{width:1280,frameRate:30,advanced:[{zoom:1.2},{torch:true}]});
+await lights.set(id,{power:true});assert.equal(calls.length,1,'already matching state only read');
+assert.throws(()=>lights.set(id,{brightness:30}),/Unsupported/);
+const [off,on2]=await Promise.all([lights.set(id,{power:false}),lights.set(id,{power:true})]);
+assert.equal(off.receipt.phase,'completed');assert.equal(on2.receipt.phase,'completed');assert.equal(power,true);
+track.readyState='ended';const unavailable=await lights.read(id);assert.equal(unavailable.available,false);assert.equal(unavailable.state.power,null);
+assert.equal((await lights.set(id,{power:false})).receipt.phase,'failed');
+track={...track,readyState:'live',getSettings:()=>({}),applyConstraints:async()=>{}};
+assert.equal((await lights.set(id,{power:true})).receipt.phase,'unknown');
+let release;const old=track;old.getSettings=()=>({torch:false});old.applyConstraints=()=>new Promise(r=>{release=r});const pending=lights.set(id,{power:true});
+while(!release)await Promise.resolve();track={...old,getSettings:()=>({torch:true})};release();assert.equal((await pending).receipt.phase,'unknown');
+const bulb={power:false,brightness:30,color:{hue:0,saturation:0},temperatureK:3000};
+const fake={read:async()=>({available:true,state:{...bulb}}),write:async p=>{Object.assign(bulb,p);return {accepted:true}}};
+lights.register({id:'bulb-test',deviceId:'fixture-device',provider:'fixture',kind:'light',label:'Bulb',capability:{power:true,brightness:true,hueSaturation:true,colorTemperature:{minK:2500,maxK:6500}},adapter:fake});
+assert.equal((await lights.set('bulb-test',{power:true,brightness:72,color:{hue:180,saturation:100}})).receipt.phase,'completed');
+assert.throws(()=>lights.set('bulb-test',{temperatureK:7000}),/Unsupported/);assert.throws(()=>lights.set('bulb-test',{color:{hue:20,saturation:30},temperatureK:3000}),/Choose/);
+assert.equal((await lights.set('bulb-test',{temperatureK:5000})).endpoint.state.temperatureK,5000);
+lights.register({id:'switch-test',deviceId:'plug-fixture',provider:'fixture',kind:'switch',label:'Plug',capability:{power:true},adapter:fake});
+assert.equal(lights.list().find(x=>x.id==='switch-test').kind,'switch');
+assert.throws(()=>lights.set('switch-test',{brightness:20}),/Unsupported/);
+console.log('PASS discovery without actuation; binary torch, capture constraints, serialized commands, disconnect and stale track, unknown readback, independent effect distinction, dimmable RGB/temperature light, ordinary plug switch');

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 const fresh=(v,now)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&now-Date.parse(v)>=-500&&now-Date.parse(v)<=2500;
@@ -14,6 +15,13 @@ export function createSampledCameraSupport({state=process.env.TH_HOUSEBOT_STATE|
 const sampledCamera=createSampledCameraSupport();
 export async function publishingSupport(j,{livekit,resolveSource,cameraOff,sampledSupport=sampledCamera}){
  const base=await livekit?.support(j)??{type:'guest-livekit-video-support',resource:j.resource,op:j.op,available:false,layers:[]};
+ // This full-only derived stream has no independent JPEG, kiosk, native-clock
+ // or legacy fallback. Viewers can keep using their granted physical cameras.
+ if(j.op==='camera.live.read'&&j.resource==='framed-video'){
+  const {programPresence,presenceObservedAt,...rest}=base;
+  const presence=['visible','absent','unknown'].includes(programPresence)&&Number.isFinite(presenceObservedAt)?{programPresence,presenceObservedAt}:{};
+  return {...rest,...presence,intentionallyOff:false,publishing:base.available===true&&base.layers.includes('full'),sampled:false}
+ }
  const off=cameraOff(j)===true;
  const native=base.available===true&&base.layers.includes('full');
  const legacy=!off&&!native?await resolveSource(j.resource):null;
@@ -21,4 +29,30 @@ export async function publishingSupport(j,{livekit,resolveSource,cameraOff,sampl
  const sampled=!off&&!native&&!encoded?await sampledSupport(j):null;
  const publishing=!off&&(native||encoded||!!sampled);
  const {width:ignoredWidth,height:ignoredHeight,...support}=base;const dimensionSource=!publishing?null:native?base:encoded?legacy:sampled;const dimensions=integer(dimensionSource?.width,1,4096)&&integer(dimensionSource?.height,1,4096)?{width:dimensionSource.width,height:dimensionSource.height}:{};return {...support,intentionallyOff:off,publishing,sampled:!!sampled,...(sampled?{sampleTargetHz:sampled.sampleTargetHz}:{}),...dimensions};
+}
+
+// A read-only configuration check cannot start a MediaMTX on-demand path.
+// No viewer metadata, guest input or arbitrary path can choose a new source.
+export async function ordinaryNativeView(binding,{state,fetchImpl=fetch}){
+ if(!binding||binding.op!=='camera.live.read'||binding.layer!=='full'||binding.transport!=='registered-loopback-rtsp')return binding
+ let cfg
+ try{cfg=JSON.parse(await readFile(join(state,'ordinary-viewer-transport.json'),'utf8'))}
+ catch(e){return e.code==='ENOENT'?binding:null}
+ if(cfg?.kind!=='housebot-ordinary-viewer-v1'||!integer(cfg.apiPort,1024,65535)||!integer(cfg.rtspPort,1024,65535))return null
+ if(!Object.hasOwn(cfg.sources||{},binding.sourceId))return binding
+ const route=cfg.sources[binding.sourceId],path='ordinary-'+binding.sourceId
+ if(route?.input?.rtspPort!==binding.rtspPort||route.input.path!==binding.path||binding.codec!=='h264'||
+    !/^[a-z0-9][a-z0-9-]{0,79}$/.test(path)||binding.width*9!==binding.height*16||binding.width<=1280)return null
+ try{
+  const r=await fetchImpl('http://127.0.0.1:'+cfg.apiPort+'/v3/config/paths/get/'+path,
+        {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(700)})
+  if(!r.ok)return null
+  const info=await r.json()
+  if(info.source!=='publisher'||info.record!==false||info.overridePublisher!==false||
+     typeof info.runOnDemand!=='string'||info.runOnDemandCloseAfter!=='2s')return null
+  if(createHash('sha256').update(info.runOnDemand).digest('hex')!==route.commandSha256)return null
+  // Same camera identity, grant and epoch. Any endpoint/descriptor change
+  // is already rechecked by the lease supervisor before native use.
+  return Object.freeze({...binding,rtspPort:cfg.rtspPort,path,width:1280,height:720})
+ }catch{return null}
 }

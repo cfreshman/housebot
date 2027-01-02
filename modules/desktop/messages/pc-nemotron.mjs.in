@@ -32,6 +32,8 @@ export function pcNemotron({launch=()=>spawn(python,['-B',script,modelDir],{stdi
    const promise=new Promise((ok,no)=>{resolve=ok;reject=no})
    ready={promise,resolve,reject,settled:false,timer:setTimeout(()=>{if(proc===c)terminate(Error('Nemotron startup timed out.'))},30000)}
    const line=createInterface({input:c.stdout,crlfDelay:Infinity})
+   // readline forwards input transport errors; treat them as a decoder failure, not a receiver process error.
+   line.on('error',error=>{if(c===proc)terminate(error)})
    line.on('line',raw=>{
      if(c!==proc)return
      if(raw.length>100000){terminate(Error('Invalid decoder response.'));return}

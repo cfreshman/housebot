@@ -1,0 +1,46 @@
+{
+  "public/housebot/guest/guest.mjs": {
+    "before": "237936ec078864fa2fd6de092c530f4d3c8ea8bd6c7d5c81de9aa9ec8a9c3a53",
+    "after": "ec64a4ed94d98d8a6e00bbc23e31534db31b61ae014ac8aed96096c980c44dbc",
+    "patches": [
+      [
+        265,
+        281,
+        "2b29ee6eb18766e3"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "8f2c4bfb0d15aa3a65e15022ad0ecf0e8952ccdf0d426714c727311f7b484b0c",
+    "after": "61a7655819b52ba74399ee40fd1de0ada47910ff2d232568d59079c482de4707",
+    "patches": [
+      [
+        3894,
+        3909,
+        "ec64a4ed94d98d8"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-guest.mjs": {
+    "before": "69ac8b4d2cd5902bc7edb968fbd1da7d4fb17f3ab8f301bd43c21226880d9e84",
+    "after": "f43bf00329c25ddc2170b9ad9c46ef07de6a95310c57466299a2b933292ea46f",
+    "patches": [
+      [
+        265,
+        281,
+        "2b29ee6eb18766e3"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "9a1a5f45f4421ca4898c27a4e016cc512857d0c5125997c252b68124cc1d9405",
+    "after": "92669fcddcfffb1bcabcfbc43dc74dc8a74ea93a2e6a7d53fd150f591aef6ced",
+    "patches": [
+      [
+        3926,
+        3942,
+        "f43bf00329c25ddc"
+      ]
+    ]
+  }
+}

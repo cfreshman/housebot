@@ -4,8 +4,18 @@ from pathlib import Path
 HEADER=struct.Struct('>I')
 class CapacityError(ValueError):pass
 class PacketSpool:
- def __init__(self,root,max_bytes):
+ def __init__(self,root,max_bytes,*,deferred=None):
   self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True);self.limit=int(max_bytes);self.lock=threading.RLock();self.heap=[];self.inflight=False;self.bytes=0;self.committed=0
+  if deferred is not None:
+   # Windows directory entries already carry file sizes. Charge the complete
+   # incumbent backlog before permitting any write, without reopening each file
+   # under the WHIP controller lock. Only the rolling store defers indexing.
+   with os.scandir(self.root) as entries:
+    for item in entries:
+     if item.name.endswith('.ready'):
+      info=item.stat()
+      self.bytes+=info.st_size;deferred.append((info.st_mtime_ns,item.name))
+   return
   for p in self.root.glob('*.ready'):
    m=self.metadata(p);self.bytes+=p.stat().st_size;heapq.heappush(self.heap,(m.get('archiveIndexUtc',0),p.name))
  def add(self,meta,body):

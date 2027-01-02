@@ -4,6 +4,7 @@
 const {createHash}=require('node:crypto');
 const jobless=new Set([
  'talk','timer_create','alarm_create','timer_list','timer_cancel','timer_rename','timer_sound',
+ 'housebot_lights_list','housebot_light_get','housebot_light_set','housebot_lights_discover',
  'lights_status','lights_set','lights_spectrum','music_status','music_control',
  'spotify_now_playing','spotify_status','spotify_control','station_message','recall_chat',
  'kiosk_artwork_instructions','show_on_tv','web_search'

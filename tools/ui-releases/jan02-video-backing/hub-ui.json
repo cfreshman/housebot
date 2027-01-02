@@ -1,0 +1,102 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "fdec50d4e1989fed79d092c638acb658c8943e6778211c96a1e29b99f9b80a4d",
+    "after": "bfadad817018d1662af313aaa6322db446c192eaeeabecced0d13d2542c56f13",
+    "patches": [
+      [
+        335,
+        349,
+        "73641f935b617a"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "249179cdb5e07cb49bdb72758a716cc442efbbe8816e085369cb3c937022d011",
+    "after": "36e562092e61fe97bc98a4dd81e49a79f28571e118ff4bfdfebc429114b57a4d",
+    "patches": [
+      [
+        1731,
+        1747,
+        "bfadad817018d166"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "928825be372647111f0b6232962849e35c4f92aed3438060f248be7e96b2c95f",
+    "after": "cae87a91e5fcaa84d2b8e3347c5c831e566382a98f6c3edd6c58db8a2c8b1526",
+    "patches": [
+      [
+        335,
+        349,
+        "73641f935b617a"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "91f1394b9561d80458b791780a9f5d45105ed21e7f80e1ef33f5db7b002acd03",
+    "after": "0136ced851ae75020b75d58c5822b3c20e631360de7311a61eb39132ec638886",
+    "patches": [
+      [
+        1813,
+        1829,
+        "cae87a91e5fcaa84"
+      ]
+    ]
+  },
+  "site/public/housebot/shared-room-camera.mjs": {
+    "before": "2b29ee6eb18766e3d435e98b3a97fd6bfa7e756899761824241f48956e981785",
+    "after": "73641f935b617ae326a69eb4657308019eee2b79822c78453c501f1897adfeb6",
+    "patches": [
+      [
+        31,
+        31,
+        " as presentCameraBase"
+      ],
+      [
+        373,
+        373,
+        "function presentCamera(t,opts){\n presentCameraBase(t,opts);\n if(opts.live)t.bootstrapSnapshot=false;\n const pending=!opts.live;\n t.wrap.toggleAttribute('data-video-pending',pending);\n t.empty.parentElement?.toggleAttribute('data-video-pending',pending);\n if(pending){\n  t.empty.hidden=false;\n  if(t.bootstrapSnapshot&&!opts.unavailable){t.empty.lastChild.textContent='Connecting';t.state.textContent='Connecting';t.state.title='Connecting'}\n }\n}\n\n"
+      ],
+      [
+        9253,
+        9309,
+        "111!important}.camera-media .media-empty{background:transparent"
+      ],
+      [
+        13536,
+        13551,
+        "transparent!important}\n .camera-media[data-video-pending]::before{content:'';position:absolute;inset:0;background:#111;z-index:1;pointer-events:none}\n .camera-media[data-video-pending]>canvas:not([hidden]){z-index:2!important;background:#111!important}\n .camera-media[data-video-pending]>.media-empty:not([hidden]){position:absolute;inset:0;width:100%;height:100%;min-height:0;box-sizing:border-box;display:flex!important;flex-direction:column;justify-content:center;align-items:center;padding:0!important;background:transparent!important;z-index:3;pointer-events:none;text-shadow:0 1px 4px #000}\n .camera-media>.media-empty[hidden]{display:none!important}\n .camera-media[data-video-pending]>video{z-index:0}\n "
+      ],
+      [
+        34849,
+        34849,
+        "t.bootstrapSnapshot=true;"
+      ],
+      [
+        48820,
+        48820,
+        "wrap.setAttribute('data-video-pending','');"
+      ],
+      [
+        55548,
+        55548,
+        "wrap.toggleAttribute('data-video-pending',t.button.dataset.state!=='live');"
+      ],
+      [
+        69525,
+        69560,
+        "const noticeLabel=document.createElement('span'),noticeIcon=document.createElementNS('http://www.w3.org/2000/svg','svg'),noticeUse=document.createElementNS('http://www.w3.org/2000/svg','use')\n noticeIcon.setAttribute('class','icon');noticeIcon.setAttribute('aria-hidden','true');noticeIcon.style.cssText='display:block;width:23px;height:23px;margin:0 auto 6px';noticeUse.setAttribute('href','/icons.svg#desktop');noticeIcon.append(noticeUse);noticeLabel.textContent='No one in view';notice.append(noticeIcon,noticeLabel)"
+      ],
+      [
+        73302,
+        73419,
+        "Label.textContent=dedicated?(retain?'Reconnecting':'Connecting'):'No one in view';noticeIcon.style.display=dedicated?'block':'none'\n   card.setAttribute('aria-label',noticeLabel"
+      ],
+      [
+        73728,
+        73728,
+        "   if(!purge&&dedicated&&authorized(dedicated)&&dedicated.hasFrame&&dedicated.freeze.width>0&&dedicated.freeze.height>0&&renderer&&pixels){\n    const f=dedicated.freeze,w=f.width,h=f.height;try{if(canvas.width!==pixels||canvas.height!==pixels)canvas.width=canvas.height=pixels;removeFade();renderer.draw(f,w,h,[0,0,Math.min(w,h)],pixels,dedicated.frameAt,false);canvas.hidden=false;notice.hidden=false;expireAt(emptyUntil);return}catch{}\n   }\n"
+      ]
+    ]
+  }
+}

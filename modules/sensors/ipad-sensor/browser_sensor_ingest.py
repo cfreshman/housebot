@@ -433,22 +433,46 @@ def run_worker_protocol(engine,lines,reply):
         except Exception:
             if not media:raise
             result={'ok':False,'error':'Sensor media control unavailable'}
-        if media:media_busy.release()
-        send(req,result)
-    for line in lines:
-        req=None
+        try:send(req,result)
+        finally:
+            if media:media_busy.release()
+    # The pipe must keep reading a media renewal while the preceding
+    # ordered operation waits on durable storage. Existing v2 sends at
+    # most one request in each lane; keep that bound and the same thread
+    # for all ordered writes. Never dispatch an unauthenticated new lane.
+    import queue
+    ordered=queue.Queue(maxsize=1)
+    def pump():
         try:
-            if len(line)>1_400_000:raise ValueError('Request too large')
-            req=json.loads(line);body=base64.b64decode(req.get('body',''),validate=True)
-            if type(req.get('id')) is not int or req['id']<1 or req.get('lane') not in ('media','ingest') or not isinstance(req.get('meta'),dict):raise ValueError('Invalid worker request')
-            if (req['lane']=='media')!=(req['meta'].get('type') in MEDIA_CONTROL_OPERATIONS):raise ValueError('Invalid worker lane')
-            if req['lane']=='media':
-                if not media_busy.acquire(blocking=False):send(req,{'ok':False,'error':'Media control busy'});continue
-                threading.Thread(target=process,args=(req,body,True),daemon=True,name='browser-media-control').start()
-            else:process(req,body)
-        except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as e:
-            if isinstance(req,dict) and 'id' in req and 'lane' in req:send(req,{'ok':False,'error':str(e)[:160]})
-            else:raise
+            for line in lines:
+                req=None
+                try:
+                    if len(line)>1_400_000:raise ValueError('Request too large')
+                    req=json.loads(line);body=base64.b64decode(req.get('body',''),validate=True)
+                    if type(req.get('id')) is not int or req['id']<1 or req.get('lane') not in ('media','ingest') or not isinstance(req.get('meta'),dict):raise ValueError('Invalid worker request')
+                    if (req['lane']=='media')!=(req['meta'].get('type') in MEDIA_CONTROL_OPERATIONS):raise ValueError('Invalid worker lane')
+                    if req['lane']=='media':
+                        if not media_busy.acquire(blocking=False):send(req,{'ok':False,'error':'Media control busy'});continue
+                        threading.Thread(target=process,args=(req,body,True),daemon=True,name='browser-media-control').start()
+                    else:ordered.put((req,body))
+                except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as e:
+                    if isinstance(req,dict) and 'id' in req and 'lane' in req:send(req,{'ok':False,'error':str(e)[:160]})
+                    else:raise
+        except BaseException as exc:
+            ordered.put(exc)
+        finally:
+            ordered.put(None)
+    reader=threading.Thread(target=pump,name='browser-control-input',daemon=True)
+    reader.start()
+    while True:
+        item=ordered.get()
+        if item is None:break
+        if isinstance(item,BaseException):raise item
+        process(*item)
+    reader.join()
+    # At EOF there can be one in-flight media response.
+    with media_busy:pass
+
 def main():
     state=Path(sys.argv[1]);engine=Ingest(state);threading.Thread(target=engine.migrate,daemon=True).start()
     print(json.dumps({"type":"worker-ready","version":2},separators=(",",":")),flush=True)

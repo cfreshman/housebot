@@ -11,8 +11,9 @@ SCOPE=frozenset({
 'H/research/housebot-app-stage/publisher-entry.mjs','H/research/housebot-app-stage/housebot-publisher.intercom-integrated.candidate.mjs','H/research/housebot-app-stage/harness-owner-provider.mjs','H/research/housebot-app-stage/incumbent-workspace.mjs','H/research/housebot-app-stage/merge-workspace-history.mjs','H/research/housebot-app-stage/owner-device-approval-provider.mjs'})
 SCORE_RETIRE_SCOPE=frozenset({'T/messages/meters.mjs'})
 JARVIS_OWNER_CONTEXT_SCOPE=frozenset({'T/bridge.mjs','T/mcp.cjs','T/HousebotConversation/owner-context.mjs'})
+LIGHT_SCOPE=frozenset({'T/control/light-operations.mjs', 'T/control/tapo-provider.py', 'T/control/sensor-light-exchange.mjs', 'T/mcp.cjs', 'T/control/tapo-client.mjs', 'T/control/light-service.mjs', 'T/bridge.mjs', 'T/control/light-controller.mjs', 'T/control/tapo-worker.py', 'H/research/housebot-app-stage/light-controller-channel.mjs', 'H/research/housebot-app-stage/publisher-entry.mjs', 'T/control/owner-cli.cjs', 'H/research/housebot-app-stage/sensor-light-forwarder.mjs', 'T/control/receiver-light-operations.mjs'})
 def owner_names(scope):
- if set(scope)==SCOPE:return ('receiver','publisher')
+ if set(scope) in (SCOPE,LIGHT_SCOPE):return ('receiver','publisher')
  if set(scope) in (SCORE_RETIRE_SCOPE,JARVIS_OWNER_CONTEXT_SCOPE):return ('receiver',)
  raise ValueError('Exact reviewed workspace or score component scope required')
 ROOTS={'H':'housebot','T':'turtle-hares'}
@@ -30,7 +31,7 @@ def atomic(p,data):
   if Path(temp).exists():Path(temp).unlink()
 def encoded(x):return (json.dumps(x,sort_keys=True,indent=2)+'\n').encode()
 def target(stage,key):
- if key not in SCOPE|SCORE_RETIRE_SCOPE|JARVIS_OWNER_CONTEXT_SCOPE:raise ValueError('Unexpected workspace component')
+ if key not in SCOPE|SCORE_RETIRE_SCOPE|JARVIS_OWNER_CONTEXT_SCOPE|LIGHT_SCOPE:raise ValueError('Unexpected workspace component')
  root=stage/ROOTS[key[0]];p=root/key[2:]
  if not p.resolve().is_relative_to(root.resolve()) or not root.resolve().is_relative_to(stage.resolve()):raise ValueError('Workspace component escapes private assembly')
  for part in [p,*p.parents]:

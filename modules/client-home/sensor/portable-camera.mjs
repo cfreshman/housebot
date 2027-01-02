@@ -35,6 +35,32 @@ export async function videoSenderStats(peer,track,sender,{maxBitrate,maxFramerat
  if(selected){const pair=stats.get(selected);number(pair,'availableOutgoingBitrate',out.outbound);number(pair,'currentRoundTripTime',out.outbound)}
  }catch{}return out
 }
+// Prefer an already-advertised, smooth, power-efficient H.264 encoder
+// for the current media dimensions, preserving every offered fallback codec.
+// No browser-name or device-model special cases and no second capture.
+export async function preferEfficientVideoCodec(tx,track,{maxBitrate,maxFramerate,encoders=globalThis.RTCRtpSender,decoders=globalThis.RTCRtpReceiver,mediaCapabilities=globalThis.navigator?.mediaCapabilities,timeoutMs=350}={}){
+ if(typeof tx?.setCodecPreferences!=='function'||typeof mediaCapabilities?.encodingInfo!=='function')return false;
+ const settings=track?.getSettings?.()||{},width=settings.width,height=settings.height,framerate=Math.min(maxFramerate||30,settings.frameRate||30),bitrate=maxBitrate||800000;
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<1||height<1||!Number.isFinite(framerate)||framerate<=0)return false;
+ const send=encoders?.getCapabilities?.('video')?.codecs||[],receive=decoders?.getCapabilities?.('video')?.codecs||[];
+ const key=c=>[c.mimeType?.toLowerCase(),c.clockRate,c.sdpFmtpLine||''].join('|');
+ const allowed=new Set(send.map(key));
+ const supported=receive.filter(c=>c.mimeType?.toLowerCase()==='video/h264'&&allowed.has(key(c))&&(c.sdpFmtpLine||'').includes('packetization-mode=1'));
+ if(!supported.length)return false;
+ const candidates=supported.slice(0,4);
+ let timer;
+ try {
+  const evaluations=Promise.all(candidates.map(async c=>{try{
+   const info=await mediaCapabilities.encodingInfo({type:'webrtc',video:{contentType:c.mimeType+';'+c.sdpFmtpLine,width,height,bitrate,framerate}});
+   return info?.supported===true&&info.smooth===true&&info.powerEfficient===true?c:null;
+  }catch{return null}}));
+  const results=await Promise.race([evaluations,new Promise(resolve=>{timer=setTimeout(()=>resolve([]),timeoutMs)})]);
+  const preferred=results.filter(Boolean);if(!preferred.length)return false;
+  const first=new Set(preferred.map(key));tx.setCodecPreferences([...preferred,...receive.filter(c=>!first.has(key(c)))]);
+  return true;
+ }catch{return false}finally{if(timer)clearTimeout(timer)}
+}
+
 export async function openVideoPublisher({track,sourceId,epoch,signal,makePeer=cfg=>new RTCPeerConnection(cfg),iceTimeout=5000,encodedOnly=false,maxBitrate=800000,maxFramerate=30}){
  if(track?.kind!=='video'||track.readyState!=='live'||!sourceId||!epoch||typeof signal!=='function')throw Error('A live, consented camera and registered source are required');
  // No third-party STUN/TURN is inferred. Only receiver-provided ICE may be used after approval.
@@ -45,7 +71,7 @@ export async function openVideoPublisher({track,sourceId,epoch,signal,makePeer=c
   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{peer.removeEventListener('icegatheringstatechange',change);reject(Error('ICE gathering unfinished'))},iceTimeout);function change(){if(peer.iceGatheringState==='complete'){clearTimeout(timer);peer.removeEventListener('icegatheringstatechange',change);resolve()}}peer.addEventListener('icegatheringstatechange',change);change()});
  }
  try{
-  const tx=peer.addTransceiver(track,{direction:'sendonly'});await peer.setLocalDescription(await peer.createOffer());await gathered();if(encodedOnly){const p=tx.sender.getParameters();if(p.encodings?.length){p.encodings[0].maxBitrate=maxBitrate;p.encodings[0].maxFramerate=maxFramerate;await tx.sender.setParameters(p)}}
+  const tx=peer.addTransceiver(track,{direction:'sendonly'});if(encodedOnly)await preferEfficientVideoCodec(tx,track,{maxBitrate,maxFramerate});await peer.setLocalDescription(await peer.createOffer());await gathered();if(encodedOnly){const p=tx.sender.getParameters();if(p.encodings?.length){p.encodings[0].maxBitrate=maxBitrate;p.encodings[0].maxFramerate=maxFramerate;await tx.sender.setParameters(p)}}
   const offer=peer.localDescription;if(offer?.type!=='offer'||!offer.sdp)throw Error('Invalid local offer');
   // signal MUST be the existing owner-bound authenticated E2E sensor control channel.
   const answer=await signal({type:'video-offer',sourceId,epoch,sdp:offer.sdp});
