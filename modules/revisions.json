@@ -19,7 +19,7 @@
   "modules/client-home/integration/sensor/owner-sensor-app-settings.mjs": "8dad352a560e25da3f5f71da3d0ccbe6fb15d1832d9c88bff701fa053c809a47",
   "modules/client-home/integration/sensor/owner-sensor-devices.mjs": "242c009a06e5b2331c3127a5fc2ad165b4c53e192239ac2548012c5c14cdde50",
   "modules/client-home/integration/sensor/sensor-browser-livekit-producer.candidate.mjs": "86ec8766137023738d7fde5637f4110458ef167cfa040eea17a09ed286b50303",
-  "modules/client-home/integration/shared-room-camera.mjs.in": "b84476930982530e507302b53dd94018ba0f4462940d31af15ac5f677744fdd9",
+  "modules/client-home/integration/shared-room-camera.mjs.in": "a6629d369d3cdb7b04f8da07dc835a55c02061930ed54a6fd46a1cef076beed3",
   "modules/client-home/sensor/app.mjs": "bfa863e2d32ec878a440032c00a0b761e19f111f088bf7ba4416f089491650ba",
   "modules/client-home/sensor/index.html": "886560e3438ebe9181a7bb52bb5e0df718877cf2a336922a71592f2486e5afe7",
   "modules/client-home/sensor/portable-camera.mjs": "06ed66640bed72f0a3fa90c0ee347cfdc84bc255118915d93d65508cf97ee215",
