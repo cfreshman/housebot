@@ -19,6 +19,8 @@
   "H/research/native-camera-stage/native_registration_graph_job.py": "modules/sensors/native-camera/native_registration_graph_job.py",
   "H/research/native-camera-stage/native_room_compose_offload.py": "modules/sensors/native-camera/native_room_compose_offload.py",
   "H/research/native-camera-stage/native_room_compose_transport.py": "modules/sensors/native-camera/native_room_compose_transport.py",
+  "H/research/question-loop-stage/acoustic_history.py": "modules/world/question-loop/acoustic_history.py",
+  "H/research/question-loop-stage/acoustic_localization.py": "modules/world/question-loop/acoustic_localization.py",
   "H/research/room-capture-index-20261231/current_map_authority.py": "modules/mapping/room-capture-index/current_map_authority.py",
   "H/research/room-capture-index-20261231/weekly_map_archive.py": "modules/mapping/room-capture-index/weekly_map_archive.py",
   "H/research/spectate/guest-full-stage/registered-camera-snapshot.mjs": "modules/guest/spectate/guest-full-stage/registered-camera-snapshot.mjs",

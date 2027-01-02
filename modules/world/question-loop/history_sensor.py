@@ -482,8 +482,15 @@ def execute(state,db,args,allowed,*,store=None):
     import local_clip_broker as ring
     if store is None:store=state
     if set(args)-{'operation','sources','kind','artifactId','senseRequestId','timeRange','marginSeconds',
-                  'offset','limit','knownAt','allPeaks','allPatches','exampleArtifactId','sequenceSha256','region','frameSet','unionCursor','semanticLabels','soundLabels'}:raise ValueError('unexpected history fields')
+                  'offset','limit','knownAt','allPeaks','allPatches','exampleArtifactId','sequenceSha256','region','frameSet','unionCursor','semanticLabels','soundLabels','nativeArtifactIds'}:raise ValueError('unexpected history fields')
     kind=args.get('kind','coverage')
+    if kind=='acoustic-localization':
+        if any(args.get(k) for k in ('artifactId','senseRequestId','timeRange','exampleArtifactId')):
+            raise ValueError('choose existing native audio artifact IDs')
+        selected=args.get('sources',allowed);sw._scope(selected,allowed)
+        from acoustic_history import analyze_history
+        return analyze_history(state,store,args.get('nativeArtifactIds'),selected,known_at=args.get('knownAt'))
+    if 'nativeArtifactIds' in args:raise ValueError('native artifact IDs require acoustic-localization')
     if kind=='sound-events':
         if not args.get('artifactId') or args.get('senseRequestId') or args.get('timeRange'):raise ValueError('choose one exact retained audio artifact')
         selected=args.get('sources',allowed);sw._scope(selected,allowed)
