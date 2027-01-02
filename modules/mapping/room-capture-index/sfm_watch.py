@@ -21,7 +21,7 @@ def ready(root):
 def running_candidates():
     # Inspect process names and exact candidate module path; do not query or print
     # any unrelated command line details.
-    scripts={str(P/name).lower().replace(chr(92),'/') for name in ('sfm_candidate.py','joint_incremental.py','joint_reconstruct.py','dense_candidate.py','newest_mvs_candidate.py','current_mapping_pipeline.py','retry-newest-mvs-native.ps1')}
+    scripts={str(P/name).lower().replace(chr(92),'/') for name in ('sfm_candidate.py','joint_incremental.py','joint_reconstruct.py','dense_candidate.py','newest_mvs_candidate.py','current_mapping_pipeline.py','scan_semantic_evidence.py','retry-newest-mvs-native.ps1')}
     scripts.update(str(H/name).lower().replace(chr(92),'/') for name in ('research/vx-native/fuse-strict-newest-after-calibrated.ps1','research/vx-native/native_voxblox_candidate.py','research/octo-native/octomap-box-stage/occupancy_candidate.py','research/octo-native/query_historical_sparse.py','research/octo-native/resume-strict-current-occupancy.ps1'))
     for p in psutil.process_iter(['name','cmdline']):
         try:
@@ -92,11 +92,20 @@ def watch(root,joint=None):
                                 # Independent candidate plan on already calibrated input;
                                 # actual provider dispatch requires existing measured admission.
                                 if dense_phase=='calibrated-depth-ready':
-                                    from scan_semantic_evidence import plan as plan_semantics
-                                    try:plan_semantics(current_job)
+                                    from scan_semantic_evidence import prepare_semantic_job
+                                    try:prepare_semantic_job(current_job,H/'state')
                                     except (OSError,ValueError,KeyError,AssertionError):pass
                                 products=valid_products(current_job)
-                                if products:dense_phase=products['phase']
+                                if products:
+                                    dense_phase=products['phase']
+                                    if (H/'state/room-captures/native-semantic-resource-profile.json').is_file() and dense_phase=='candidate-products-ready':
+                                        from scan_semantic_evidence import prepare_semantic_job,next_qualified_view
+                                        sys.path.insert(0,str(H/'research/question-loop-stage')) if str(H/'research/question-loop-stage') not in sys.path else None
+                                        import segment_inference_libre as semantic_provider
+                                        report=prepare_semantic_job(current_job,H/'state')
+                                        if report.get('configuredPrivatePinnedRoute') and next_qualified_view(current_job,semantic_provider) is not None:
+                                            with (P/'semantic-auto.out').open('a') as out,(P/'semantic-auto.err').open('a') as err:
+                                                proc=subprocess.Popen([sys.executable,'-B','-u',str(P/'scan_semantic_evidence.py'),'--job',str(current_job),'--state',str(H/'state')],cwd=P,stdout=out,stderr=err,creationflags=getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)|getattr(subprocess,'CREATE_NO_WINDOW',0))
                                 elif dense_phase=='calibrated-depth-ready' or (dense_phase.startswith('queued') and (H/'state/room-captures/native-dense-resource-profile.json').is_file()):
                                     with (P/'current-map-auto.out').open('a') as out,(P/'current-map-auto.err').open('a') as err:
                                         proc=subprocess.Popen([sys.executable,'-B','-u',str(P/'current_mapping_pipeline.py'),'--candidate',str(candidate),'--source-job',str(jobs[0]),'--root',str(root),'--colmap',str(exe),'--transform',str(transform),'--run'],cwd=P,stdout=out,stderr=err,creationflags=getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)|getattr(subprocess,'CREATE_NO_WINDOW',0))

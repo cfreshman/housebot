@@ -95,7 +95,7 @@
   "modules/mapping/room-capture-index/consume.py": "6d901345ce5e2fd47f593c4570aa3a64fcc7eb80b7b39c04a301973af4672edd",
   "modules/mapping/room-capture-index/current_mapping_pipeline.py": "8f84c3e4468419600361f9f1c6793c86cdbabf3b24a5a08e92b41233654f217f",
   "modules/mapping/room-capture-index/dense_candidate.py": "196cb7ede6c8ba22fc8f35ca2e67463d1cab89b5e35d9ebae48116aafeed7bce",
-  "modules/mapping/room-capture-index/sfm_watch.py": "37e74a71fba576ec587af83fcdbb1deeae7974c1c7e0fc3ec1d865a5bf908405",
+  "modules/mapping/room-capture-index/sfm_watch.py": "0479c905ac761629f1409a2d82822c094599bed48d2c73a3c0bac532e6ab9b7e",
   "modules/mapping/room-capture-index/stage_station_surface.py": "839b115cceed994a4e868829f0fea3c5bb1f5b0fd21a14691fc5594953aef807",
   "modules/mapping/room-capture-index/start-index.ps1": "b524861cdebcc83cfc6d66a5d97b5adca7cfe019b3df4fa5df24dd8e8889b996",
   "modules/media/archive-isolation/queue-overlay.ps1.in": "0ff74c25f774616354abc6bba99da878d5162d7ac602e689ad006f206d284f46",
@@ -153,11 +153,12 @@
   "modules/station/service.ps1": "50330d45b0156dab3dc11460478e6097b358c83dad38d2b65a848e2631037d3b",
   "modules/world/question-loop/ask_decision_adapter.py": "9a099cf09c574946ac638fa83f75b4f3a1273274754668a377066f90bfbb31ff",
   "modules/world/question-loop/history_sensor.py": "e383f01206e3df4fe2cde0488b66a9ceedbb95991e33a0420fc505333e2225fc",
-  "modules/world/question-loop/segment_inference_libre.py": "ebff6d972642d4ffd9e26ac54e3d19f23c8941e41e23916a94e8263145602c48",
+  "modules/world/question-loop/segment_inference_libre.py": "fd7ae58edb87c36c2dbc3ddbb7eefed6cabf0c8907a065fb12da51d91dcbb4af",
   "modules/world/question-loop/yamnet_sound.py": "b33b81e17c49ee126424cf183214ad306412fc4ec4d88ed609c482edceb9a605",
   "src/housebot/runtime/observation.py": "dc89ae08aca84e6246e82e20c17481c0ec4962c7edd74930d00af29330eb94c6",
   "modules/guest/owner-release/server/public-caller-links.mjs": "f416781d2ad63b95b0082d60f9afe87827fa9cf46c87477f7e5c7c9dc5894f07",
   "modules/client-home/integration/guest-owner-settings.mjs": "b23a46dc8bea9ac3e97ad7108ab7b7ae7cb7b10749e4c7306e789b10b7d6c88c",
   "modules/guest/owner-release/server/guest-feed.mjs": "493fe406c4bb8405c34ae37f375a6fa7e6ea7d3e61c6d0fae782c4a088efb0bd",
-  "modules/mapping/room-capture-index/inertial_scan.py": "4cdd56afac8e3488e3b72237374a1f551bc6db87fa28ee5ac4b1aa81bae8076c"
+  "modules/mapping/room-capture-index/inertial_scan.py": "4cdd56afac8e3488e3b72237374a1f551bc6db87fa28ee5ac4b1aa81bae8076c",
+  "modules/mapping/room-capture-index/scan_semantic_evidence.py": "7357f343e9b6321f73a98a9797c31fbd01496a3f18350a95d97a690bdc0d676b"
 }

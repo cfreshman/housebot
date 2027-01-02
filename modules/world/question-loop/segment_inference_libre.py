@@ -28,6 +28,26 @@ def request(view,raw,*,state,model='LibreYOLO26n-seg',confidence=.25):
     if (model and data.get('model')!=model) or (model=='LibreYOLO26n-seg' and data.get('modelSha256')!=MODEL_SHA256):raise ValueError('segment model mismatch')
     data['roundtripMs']=round((time.perf_counter()-t)*1000,2);return data
 
+def worker_health(*,state):
+    """Existing private authenticated provider health; no raster or credentials returned."""
+    config=json.loads((Path(state)/'instance-segment-provider.json').read_text(encoding='utf-8-sig'))
+    if config.get('capability')!='instance-segmentation' or config.get('model')!='LibreYOLO26n-seg' or config.get('semanticModel')!=SEMANTIC_MODEL:raise ValueError('configured capability mismatch')
+    host,port,pin=config['host'],config['port'],config['serverPin'].upper()
+    if not ipaddress.ip_address(host).is_private or type(port)is not int or not 1<=port<=65535 or len(pin)!=64:raise ValueError('private pinned endpoint required')
+    key=(Path(state)/config['credentialFile']).read_text().strip()
+    c=http.client.HTTPSConnection(host,port,context=ssl._create_unverified_context(),timeout=5)
+    started=time.time()
+    try:
+        c.connect()
+        if hashlib.sha256(c.sock.getpeercert(binary_form=True)).hexdigest().upper()!=pin:raise RuntimeError('private vision certificate mismatch')
+        c.request('GET','/health',headers={'Authorization':'Bearer '+key});r=c.getresponse();data=json.loads(r.read())
+        if r.status!=200 or data.get('ready') is not True:raise RuntimeError('private provider not ready')
+    finally:c.close()
+    sample=data.get('workerResources',{});available=sample.get('ram',{}).get('availableMiB');at=sample.get('sampledUnixMs')
+    # The direct response is a new invocation; provider clock and local clock must agree to one request roundtrip plus usual clock tolerance.
+    if type(at)is not int or not (started-5<=at/1000<=time.time()+5) or type(available)is not int or available<0:raise ValueError('fresh measured worker memory unavailable')
+    return {'ram':{'availableMiB':available},'sampledUnixMs':at,'basis':sample.get('basis')}
+
 def instances(data):
     h,w=data['frameHeight'],data['frameWidth'];out=[]
     for row in data['instances']:

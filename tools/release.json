@@ -1351,9 +1351,9 @@
   "modules/mapping/room-capture-index/retry-newest-mvs-native.ps1.in": "dde335400290490e8337b05cb4f66ea92f4dba3a3afdc225c21365ace6d645e2",
   "modules/mapping/room-capture-index/room_mic_chirps.py": "1fbf257a0a0b3ba4cf28c08be840add1a92468ad1cbbfa880210e49daef75cef",
   "modules/mapping/room-capture-index/scan_index.py": "01af714e861056117a47fe4ea5446525bab59aed611b01faa484021b0cf02d45",
-  "modules/mapping/room-capture-index/scan_semantic_evidence.py": "6e6e1d05d4c1f2a9cf7f4e49a8b3c3c6a63226f2bce42d42c94b78e872fa3c7a",
+  "modules/mapping/room-capture-index/scan_semantic_evidence.py": "7357f343e9b6321f73a98a9797c31fbd01496a3f18350a95d97a690bdc0d676b",
   "modules/mapping/room-capture-index/sfm_candidate.py": "b1a9c8a7ba996e382245ad624f4c9f721c048d89d5e0926c27c531f24356bf38",
-  "modules/mapping/room-capture-index/sfm_watch.py": "37e74a71fba576ec587af83fcdbb1deeae7974c1c7e0fc3ec1d865a5bf908405",
+  "modules/mapping/room-capture-index/sfm_watch.py": "0479c905ac761629f1409a2d82822c094599bed48d2c73a3c0bac532e6ab9b7e",
   "modules/mapping/room-capture-index/stage_station_surface.py": "839b115cceed994a4e868829f0fea3c5bb1f5b0fd21a14691fc5594953aef807",
   "modules/mapping/room-capture-index/start-index.ps1": "b524861cdebcc83cfc6d66a5d97b5adca7cfe019b3df4fa5df24dd8e8889b996",
   "modules/mapping/room-capture-index/vio_global_ba_candidate.py": "f77e5207cc38ea3691237d8888ea58c4725cd4932c26be1c13e8017060011857",
@@ -1728,7 +1728,7 @@
   "modules/relay/server/socket-client.mjs": "2dff97cde238dc44a6978f4c03ff6c71f1afbc1f956d41d125e9c7745a983bee",
   "modules/relay/server/socket-server.mjs": "8a0db242aa94e14cc240e890fbf288783cb879ad773e8a7dbd1864194c7768e8",
   "modules/relay/server/station-mirror-lane.mjs": "cb1b3ff64ea1bf526d51f43e8d52eb28d406b1ebe8967295f849738d16c13a76",
-  "modules/revisions.json": "108584ed1b31828d55fc953fa58ea6934c8260388a15a0c124106dc477f1aa1c",
+  "modules/revisions.json": "eff5cf8fcf466d1c76ae96b8a06f8b56a78748d0ee5eb7ebc7f4a17278274b5b",
   "modules/runtime/standard-core-infrastructure/clock-witness/replay_actual_numeric.py": "a604ffeb2571877031c0eda14d5381bf252b6145c4e5d56d25ce802c1c0a3adb",
   "modules/runtime/standard-core-infrastructure/direct_udp_tap_baseline.py": "aeb32971fb48f778dfbcad72e6aa5abc7c75e8a619dfbb4ed62b51267738da59",
   "modules/runtime/standard-core-infrastructure/native_tee_fanout.py": "9c99c068664ea01e32d6b28788f1e31e6117b5f7862f4c62448b768ff72f13d0",
@@ -2086,7 +2086,7 @@
   "modules/world/question-loop/scene_references.py": "ef7953253aab5cb8b38d11ef9967dbc86288675147deaaa3bd3a6bc69048f09c",
   "modules/world/question-loop/scope_focus.py": "3d230b5258670b70495ca6e390c9c0bd2da4bb33eb566759af264fbf51831126",
   "modules/world/question-loop/segment_inference.py": "4cc476f4dcd34a0360c23193558586aeda33b1eba9b3ad26814d744a58a9fb63",
-  "modules/world/question-loop/segment_inference_libre.py": "ebff6d972642d4ffd9e26ac54e3d19f23c8941e41e23916a94e8263145602c48",
+  "modules/world/question-loop/segment_inference_libre.py": "fd7ae58edb87c36c2dbc3ddbb7eefed6cabf0c8907a065fb12da51d91dcbb4af",
   "modules/world/question-loop/sense_graph.py": "dd232fac7b640022e191c88013de334cd3157c9186558e993194d74a939f6afa",
   "modules/world/question-loop/sensor_archive.py": "ce2ff3e1cf52bda2bee623e6216394c22d2421d8fd2bf0d5385f3450b8dc33c7",
   "modules/world/question-loop/sensor_sources.py": "94e390bda590b1886b526659c4a9f5209cf0feef6f35ec1c85c8190a7635c0c4",
@@ -2609,5 +2609,7 @@
   "tools/video-recovery-followup.mjs": "a88427b4b856e46ad19da1c3577adf685c1f429cff9eb84ed623b6b5fefa135e",
   "tools/windows-adapters.py": "d02079f57a46e78012439fb6e1b0230bc56d6445340038ec61a15186b896048f",
   "tools/worker-route.py": "836932ec2767011c4a71a030120d42911d45832173cd4e617dffcacbe87acc4e",
-  "tools/workspace_release_transaction.py": "7399540784aa11c5366a1b97fb4c1f7fd7a6b4dcecb298d6d3f57a7dc70e5cea"
+  "tools/workspace_release_transaction.py": "7399540784aa11c5366a1b97fb4c1f7fd7a6b4dcecb298d6d3f57a7dc70e5cea",
+  "tests/scan-semantic-background.py": "8c1b76686df6913bcec8115ec7270e2c6c49acb5f3f1bf09d865a4c6879723da",
+  "docs/SCAN-SEMANTIC-EVIDENCE.md": "684faecd7e0ec58bc2b9fba57373ecee1120687c06e8163acf243ff1cacf7dfb"
 }
