@@ -2,7 +2,7 @@
 // starts a call or attaches room-camera feeds. Accepted roster and existing
 // authenticated media callbacks are its only participant/track authority.
 // Evaluate ordered row partitions, then size every row without distortion.
-export function packMeeting(aspects,width,height,gap=8,lockedRows=null,scales=aspects.map(()=>1)){
+export function packMeeting(aspects,width,height,gap=8,lockedRows=null,scales=aspects.map(()=>1),gravity="center"){
  const n=aspects.length;if(!n||width<=0||height<=0)return null;
  const fit=rows=>{
   let at=0;const widths=rows.map(k=>{const start=at,a=aspects.slice(at,at+=k),z=scales.slice(start,at);return {sum:a.reduce((s,v,i)=>s+v*z[i],0),a,z,k}});
@@ -19,7 +19,7 @@ export function packMeeting(aspects,width,height,gap=8,lockedRows=null,scales=as
 
  let best=null;const choose=rows=>{const p=fit(rows);if(!best||p.score>best.score)best=p};
  if(lockedRows)choose(lockedRows);else if(n<=10){for(let mask=0;mask<2**(n-1);mask++){const rows=[];let k=1;for(let i=0;i<n-1;i++){if(mask&2**i){rows.push(k);k=1}else k++}rows.push(k);choose(rows)}}else for(let columns=1;columns<=n;columns++){const rows=[];for(let k=n;k>0;k-=columns)rows.push(Math.min(k,columns));choose(rows)}
- const boxes=[];let at=0,y=(height-best.heights.reduce((a,b)=>a+b,0)-(best.rows.length-1)*gap)/2;for(let i=0;i<best.rows.length;i++){const k=best.rows[i],h=best.heights[i],a=aspects.slice(at,at+k),z=scales.slice(at,at+k),w=a.reduce((s,v,i)=>s+v*h*z[i],0)+(k-1)*gap;let x=(width-w)/2;for(let j=0;j<a.length;j++){const th=h*z[j],tw=a[j]*th;boxes.push({x,y:y+(h-th)/2,w:tw,h:th});x+=tw+gap}y+=h+gap;at+=k}return {rows:best.rows,boxes,area:best.area};
+ const boxes=[];let at=0,y=gravity==="top"?0:(height-best.heights.reduce((a,b)=>a+b,0)-(best.rows.length-1)*gap)/2;for(let i=0;i<best.rows.length;i++){const k=best.rows[i],h=best.heights[i],a=aspects.slice(at,at+k),z=scales.slice(at,at+k),w=a.reduce((s,v,i)=>s+v*h*z[i],0)+(k-1)*gap;let x=(width-w)/2;for(let j=0;j<a.length;j++){const th=h*z[j],tw=a[j]*th;boxes.push({x,y:y+(h-th)/2,w:tw,h:th});x+=tw+gap}y+=h+gap;at+=k}return {rows:best.rows,boxes,area:best.area};
 }
 
 export function createGroupMeetingView(root,{mode='guest',onMute,onFlip,onLeave,onEnd,onRemove,heading=true,hideResident=false}={}){
@@ -28,8 +28,8 @@ export function createGroupMeetingView(root,{mode='guest',onMute,onFlip,onLeave,
  header.append(title);if(mode!=='guest')header.append(count);if(heading)view.append(header);view.append(grid,controls);root.append(view);const tiles=new Map();let closed=false,localId=null,epoch=null,rows=null,classKey='',raf=0,settle=0,hostRow=null,hostVisible=false;
  const schedule=()=>{if(!closed&&!raf)raf=requestAnimationFrame(()=>{raf=0;layout()})};
  const ro=new ResizeObserver(schedule);ro.observe(grid);
- function layout(){const list=[...tiles.values()],w=grid.clientWidth,h=grid.clientHeight;if(!w||!h||!list.length)return;const nextClass=w/h>1?'landscape':'portrait';if(classKey!==nextClass){classKey=nextClass;rows=null}const ratios=list.map(t=>t.ratio??(t.row.video?4/3:1));const result=packMeeting(ratios,w,h,8,rows,list.map(t=>t.scale));if(!result)return;if(list.every(t=>t.ratio!==null||!t.row.video)||performance.now()>=settle){rows=result.rows;for(const t of list)if(t.ratio===null)t.ratio=t.row.video?4/3:1;}result.boxes.forEach((b,i)=>{const t=list[i].tile;for(const [k,v]of Object.entries({left:b.x,top:b.y,width:b.w,height:b.h}))t.style[k]=v+'px'})}
- function witness(t,v){const update=()=>{if(t.ratio===null&&v.videoWidth&&v.videoHeight){t.ratio=v.videoWidth/v.videoHeight;rows=null;schedule()}};v.addEventListener('loadedmetadata',update);update()}
+ function layout(){const list=[...tiles.values()],w=grid.clientWidth,h=grid.clientHeight;if(!w||!h||!list.length)return;const nextClass=w/h>1?'landscape':'portrait';if(classKey!==nextClass){classKey=nextClass;rows=null}const ratios=list.map(t=>t.ratio??(t.row.video?4/3:1));const result=packMeeting(ratios,w,h,8,rows,list.map(t=>t.scale),mode==="guest"?"top":"center");if(!result)return;if(list.every(t=>t.ratio!==null||!t.row.video)||performance.now()>=settle){rows=result.rows;for(const t of list)if(t.ratio===null)t.ratio=t.row.video?4/3:1;}result.boxes.forEach((b,i)=>{const t=list[i].tile;for(const [k,v]of Object.entries({left:b.x,top:b.y,width:b.w,height:b.h}))t.style[k]=v+'px'})}
+ function witness(t,v){const update=()=>{if(t.video!==v||!v.videoWidth||!v.videoHeight)return;const ratio=v.videoWidth/v.videoHeight;if(t.ratio!==ratio){t.ratio=ratio;rows=null;schedule()}};v.addEventListener('loadedmetadata',update);v.addEventListener('resize',update);update()}
  if(typeof onMute==='function'){const b=button('Mute','hb-meeting-control',()=>onMute());b.dataset.mute='';b.setAttribute('aria-pressed','false');controls.append(b)}
  if(typeof onFlip==='function')controls.append(button('Switch camera','hb-meeting-control',()=>onFlip()));
  if(typeof onLeave==='function')controls.append(button('Leave','hb-meeting-control hb-meeting-end',()=>onLeave()));

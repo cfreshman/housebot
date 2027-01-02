@@ -7,14 +7,14 @@ import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const releases=new Map([[297,['hub']],[298,['hub']],[299,['hub']],[300,['hub','guest']],[302,['hub','guest']],[303,['hub','guest']],[304,['hub','guest']],[305,['guest']],[306,['guest']],[307,['guest']],[308,['hub','guest']],['invite-permissions',['hub']],['scanner-timing',['hub']],['no-sun-purple',['hub','guest']],['owner-final-ui',['hub']]]);
+const releases=new Map([[297,['hub']],[298,['hub']],[299,['hub']],[300,['hub','guest']],[302,['hub','guest']],[303,['hub','guest']],[304,['hub','guest']],[305,['guest']],[306,['guest']],[307,['guest']],[308,['hub','guest']],['invite-permissions',['hub']],['scanner-timing',['hub']],['no-sun-purple',['hub','guest']],['owner-final-ui',['hub']],['guest-call-dock',['guest']],['guest-self-preview',['guest']],['guest-self-preview-cover',['guest']]]);
 export function replayCurrentUI(base,dest,version,group){
  if(!releases.get(version)?.includes(group))throw Error('Unknown reviewed release');
  if(existsSync(dest))throw Error('Use a fresh output directory');
  const rows=JSON.parse(readFileSync(join(root,'tools/ui-releases',String(version),group+'-ui.json'),'utf8'));
  const outputs=[];
  for(const [key,row] of Object.entries(rows)){
-  if(!/^(site|public)\/[a-zA-Z0-9_./-]+$/.test(key)||key.split('/').includes('..'))throw Error('Unexpected asset');
+  if((!(/^(site|public)\/[a-zA-Z0-9_./-]+$/.test(key)||version==='guest-call-dock'&&group==='guest'&&key==='intercom-static/intercom-guest-console.candidate.mjs'))||key.split('/').includes('..'))throw Error('Unexpected asset');
   const file=join(base,key);const prior=row.before===null?Buffer.alloc(0):readFileSync(file);
   if(row.before===null?existsSync(file):sha(prior)!==row.before)throw Error('Unexpected prior asset '+key);
   let output=prior,last=prior.length;

@@ -1,0 +1,55 @@
+{
+  "public/housebot/guest/guest.css": {
+    "before": "c738669ac8b3fbeaeef04ebe311ce24e08b8bb490da5813718ea907a5e145761",
+    "after": "1b144f966d87405c74784fd0a9ebc225608a7667e858808faf0d75edf02e2901",
+    "patches": [
+      [
+        14286,
+        14972,
+        "One floating frame and one full-bleed video surface; cover transient source-ratio changes. */\r\n.call-self-preview{padding:0!important;margin:0!important;display:block;box-sizing:border-box;line-height:0;aspect-ratio:var(--self-preview-aspect,3/4)!important;background:transparent!important;box-shadow:none}\r\n.call-self-preview>video{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;box-sizing:border-box!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;object-fit:cover"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "3f5a7bc82cbad72535fbbbc736d8e2ec72510f468cf980d0fe1e999279c008eb",
+    "after": "f81361dd6a15d17ee2348fbfdebc2018a24bddfb84dfb2a07b646db1cfb581dc",
+    "patches": [
+      [
+        1851,
+        1855,
+        "1b144f9"
+      ],
+      [
+        1857,
+        1859,
+        "d87405"
+      ],
+      [
+        1860,
+        1867,
+        ""
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "e781c0f448359ce3d817831dac8a99b5ff136fcbafde95a663dc1a293cebf078",
+    "after": "5667b1ffe7207f61da5944ae4b31d1e33dddb52f6505bd398514b48a1fe64ba8",
+    "patches": [
+      [
+        1877,
+        1881,
+        "1b144f9"
+      ],
+      [
+        1883,
+        1885,
+        "d87405"
+      ],
+      [
+        1886,
+        1893,
+        ""
+      ]
+    ]
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "public/housebot/guest/guest.css": {
+    "before": "275af44326d2cefe0473ab5ca1347c10086be543ae2c11aa3abccd573f87590b",
+    "after": "c738669ac8b3fbeaeef04ebe311ce24e08b8bb490da5813718ea907a5e145761",
+    "patches": [
+      [
+        14286,
+        14805,
+        "Let the native video determine the floating preview height; never add a backing around it. */\r\n.call-self-preview{padding:0!important;margin:0!important;display:block;box-sizing:border-box;line-height:0;aspect-ratio:auto!important;background:transparent!important;box-shadow:none}\r\n.call-self-preview>video{position:static!important;inset:auto!important;display:block!important;width:100%!important;height:auto!important;aspect-ratio:auto!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;box-sizing:border-box!important;margin:0!important;padding:0!important;border:0!important;background:transparent"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "b052a81f4a5c405de1a02cc50120ac56d419f717bcc8f2f4b63cbbb9c74ba108",
+    "after": "3f5a7bc82cbad72535fbbbc736d8e2ec72510f468cf980d0fe1e999279c008eb",
+    "patches": [
+      [
+        1851,
+        1852,
+        "c"
+      ],
+      [
+        1853,
+        1854,
+        "38669"
+      ],
+      [
+        1855,
+        1855,
+        "c8b3"
+      ],
+      [
+        1856,
+        1864,
+        "b"
+      ],
+      [
+        1865,
+        1867,
+        "a"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "fcef846793aca117debbe850cc7224daede34dfa8a30bce3f404abdfd7a91900",
+    "after": "e781c0f448359ce3d817831dac8a99b5ff136fcbafde95a663dc1a293cebf078",
+    "patches": [
+      [
+        15,
+        16,
+        ""
+      ],
+      [
+        1878,
+        1879,
+        "c"
+      ],
+      [
+        1880,
+        1881,
+        "38669"
+      ],
+      [
+        1882,
+        1882,
+        "c8b3"
+      ],
+      [
+        1883,
+        1891,
+        "b"
+      ],
+      [
+        1892,
+        1894,
+        "a"
+      ],
+      [
+        2221,
+        2222,
+        ""
+      ],
+      [
+        3167,
+        3168,
+        ""
+      ],
+      [
+        3310,
+        3311,
+        ""
+      ],
+      [
+        3971,
+        3972,
+        ""
+      ]
+    ]
+  }
+}
