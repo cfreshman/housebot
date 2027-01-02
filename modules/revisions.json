@@ -129,7 +129,7 @@
   "modules/station/experimental/generic/index.html": "eafde62fc2f9d7fcb229ca7721104e46a4fb354fc4852a9ab8a69e5fa45e5780",
   "modules/station/experimental/generic/station-generic-solar.mjs": "fb4c604f8ad6fdfa1f5a89fd5ec7b477bcc438e1541c83836ff9f2ec3c70c880",
   "modules/station/experimental/generic/station-generic-summary.mjs": "6c7d746c00a8ff49ff516683f28f46bb0fb0da129f3c3078bc7b549e3ac37aef",
-  "modules/station/experimental/generic/station-generic.css": "4d9e21077173972545a78b290010b53a4c815d0eb31ec5834d060aa097dd3d4d",
+  "modules/station/experimental/generic/station-generic.css": "35ef5d756d6a37e59fbfb5319c09a63d5ae12112717537ea4caab17e4033e252",
   "modules/station/experimental/generic/station-summary-read.mjs": "f5342f277655517efeface8e3aa58736acc1fe95f2029b511836e3e8955fabb5",
   "modules/station/experimental/preview-server.mjs.in": "39cbcd646927aae6429eefaca9bf2d2d07437deafa73423ba412448dedf6ba24",
   "modules/station/experimental/station-housebot-cloud-read.mjs.in": "47752405f88f092962ca6ae98d23cdbda8680ef874554f395718d8dd3c865ed2",
