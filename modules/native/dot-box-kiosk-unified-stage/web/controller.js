@@ -25,7 +25,7 @@ async function beat(){
  }catch{paintNowPlaying(null)}finally{busy=false}
 }
 document.addEventListener('visibilitychange',beat)
-setInterval(beat,2000);beat()
+setInterval(beat,2000);beat();
 
 /* The original kiosk hides its cursor during ambient presentation. Reveal
  * immediately on genuine mouse movement in the parent or its same-origin
