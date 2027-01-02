@@ -82,3 +82,14 @@ node --test modules/guest/owner-release/tests/test-owner-invite.mjs
 ```
 
 The first check builds all thirteen assets from source, verifies served bytes and owner gate using newly generated temporary credentials/database, confirms the configured read capabilities, rejects an unauthorized owner/origin and nonexistent grant, and verifies zero invitations or guest grants were created. The second uses only disposable in-memory fixture grants to test existing signed authorization, expiry and revocation. Neither connects to a real house, opens a call, or discloses media. An independent operator still must qualify their actual paired publisher, TLS, read availability and physical guest behavior before inviting another person.
+
+
+### Optional guest link social preview
+
+The portable guest build does not infer a public domain or generate a social card by default. An operator may prepare a logo/wordmark card for a configured HTTPS guest origin without changing pairing or media routes:
+
+```sh
+node tools/guest-share-preview.mjs ../guest-public/housebot/guest/index.html ../guest-share-review https://home.example.invalid
+```
+
+The optional review directory contains the replacement `index.html`, a 1200 × 630 PNG under `housebot/`, and `share-preview.json` with exact preimage/output hashes and the configured URL. Publish just the PNG under the public static hub at that URL and replace the guest HTML through the existing reviewed static release procedure. Do not replace unrelated static files or the neutral portable manifest. Repeat using each explicitly configured origin and its own guest HTML when a deployment has multiple routes. Existing titles/descriptions and unrelated HTML are preserved, and no credentials, private invitation links, or home-specific imagery are required. Run `node --test tests/guest-share-preview.test.mjs` for neutral source and overlay checks.

@@ -7,7 +7,7 @@ function run(command,args){
  if(result.status!==0)process.exit(result.status||1)
 }
 run(process.execPath,['--test','tests/enrollment.test.mjs','tests/contracts.test.mjs',
-  'tests/workspace.test.mjs','tests/brand.test.mjs','tests/legacy-authority.mjs','tests/wake-source-progress.test.mjs','tools/legacy/test.mjs',
+  'tests/workspace.test.mjs','tests/brand.test.mjs','tests/guest-share-preview.test.mjs','tests/legacy-authority.mjs','tests/wake-source-progress.test.mjs','tools/legacy/test.mjs',
   'packages/devices/browser/test-capture-pause.mjs'])
 run(process.execPath,['--experimental-vm-modules','tests/map-recovery.mjs'])
 run(process.execPath,['--experimental-vm-modules','tests/room-progress.mjs'])
