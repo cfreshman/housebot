@@ -1,0 +1,82 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "82af20becc72f6fc91b1bc7c4c359c3f426e0c5f65bbcce02e0adb4e36a5822a",
+    "after": "d43ff08657800e8fff9650917e8736f48db4a735414fa0614176e18aef6cd22c",
+    "patches": [
+      [
+        250,
+        250,
+        "?v=f19a667a4f2ff046"
+      ],
+      [
+        15093,
+        15109,
+        "pair.textContent='Scan pairing QR';const showPair=node('button','Show pairing QR','settings-row');showPair.type='button';showPair.onclick=()=>approvals.showQR();actions.append(pair,showP"
+      ],
+      [
+        23299,
+        23299,
+        ",inviteTarget:'legacy'"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "ac8d17b8b94bf726a66c6b1ffadc4b05b3e9ef0fd39fdeb3db6109e4dfba524e",
+    "after": "efc4ddfb3e061c4f70131d27b50aa25a71104bc04b39742ca2ce6c255afb59c1",
+    "patches": [
+      [
+        1731,
+        1747,
+        "d43ff08657800e8f"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "097c3991aa992bf403c39d1edcebe07b8070271d7abf43e4cfb35b9e1500c884",
+    "after": "cd907d1108f22da363cfd14ecd18dfb18e07e28da2621de84570a0a33224bc5d",
+    "patches": [
+      [
+        250,
+        250,
+        "?v=f19a667a4f2ff046"
+      ],
+      [
+        15103,
+        15119,
+        "pair.textContent='Scan pairing QR';const showPair=node('button','Show pairing QR','settings-row');showPair.type='button';showPair.onclick=()=>approvals.showQR();actions.append(pair,showP"
+      ],
+      [
+        23309,
+        23309,
+        ",inviteTarget:'public'"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "5172593cec4fd75b2e2f040d1715fe6e3bfee252449e5507a81e23c160168a17",
+    "after": "f796445d8534566b100632bf888c10fb481d0aba995b4835072c6e020e06bc8e",
+    "patches": [
+      [
+        1813,
+        1829,
+        "cd907d1108f22da3"
+      ]
+    ]
+  },
+  "site/public/housebot/sensor-approval.mjs": {
+    "before": "7450fe7986594ea7cc1c63124855a05645b59644d851e19c41e028b5a8fb2503",
+    "after": "f19a667a4f2ff046586e1000571dc65881206b8311e18439d7a2c7eaf846190b",
+    "patches": [
+      [
+        43,
+        5312,
+        "\r\n// Reuses the owner request queue. Never poll outside the active displayed invitation.\r\nexport function createPhoneInviteController({request,showState,ding,now=Date.now,schedule=setTimeout,unschedule=clearTimeout}){\r\n let generation=0,timer=null\r\n function stop(){generation++;unschedule(timer);timer=null}\r\n async function start(scope,target){\r\n  stop();const gen=generation;showState('preparing')\r\n  try{\r\n   const invite=await request('pair.invite.issue',{scope,target})\r\n   if(gen!==generation)return\r\n   if(!invite?.id||typeof invite.url!=='string'||invite.expiresAt<=now())throw Error('Pairing unavailable')\r\n   await showState('waiting',invite)\r\n   if(gen!==generation)return\r\n   const poll=async()=>{\r\n    if(gen!==generation)return\r\n    if(now()>=invite.expiresAt){stop();showState('expired');return}\r\n    try{\r\n     const ack=await request('pair.invite.status',{id:invite.id})\r\n     if(gen!==generation)return\r\n     if(ack?.id===invite.id&&ack.status==='scanned'&&now()<invite.expiresAt){stop();showState('scanned');ding();return}\r\n     if(ack?.status==='unavailable'){stop();showState('expired');return}\r\n    }catch{if(gen!==generation)return}\r\n    if(gen===generation)timer=schedule(poll,700)\r\n   }\r\n   timer=schedule(poll,0)\r\n  }catch{if(gen===generation){stop();showState('unavailable')}}\r\n }\r\n return {start,stop}\r"
+      ],
+      [
+        5316,
+        5316,
+        "export function installSensorApproval({request,decodeQR,inviteTarget='public'}){\r\n const dialog=document.createElement('dialog')\r\n dialog.id='approveSensor'\r\n dialog.style.cssText='width:min(390px,calc(100% - 28px));max-height:90dvh;overflow:auto;box-sizing:border-box;padding:20px;border:1px solid #3d4543;border-radius:20px;color:#f5f7f6;background:#121614;font:16px/1.4 system-ui,sans-serif;box-shadow:0 12px 60px #000b;margin:auto'\r\n dialog.innerHTML='<style>#approveSensor::backdrop{background:#000b}#approveSensor[open]{animation:pairEnter .2s ease-out}@keyframes pairEnter{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}#approveSensor button{min-height:46px;padding:0 16px;border:1px solid #4b5350;border-radius:12px;font:600 16px system-ui;color:#fff;background:#232825;flex:1}#approveSensor button[data-ok]{background:#a8e6cc;color:#081f16}#approveSensor [hidden]{display:none!important}#approveSensor video{display:block;width:100%;max-height:45dvh;object-fit:contain;border-radius:12px;background:black}</style><h2 style=\"font:600 23px system-ui;margin:0 0 12px\">Pair a sensor</h2><video playsinline muted hidden></video><canvas aria-label=\"Pairing QR\" hidden style=\"display:block;width:min(100%,300px);height:auto;margin:12px auto\"></canvas><div data-invite-options hidden style=\"display:flex;gap:10px;flex-direction:column\"><button type=\"button\" data-sensor>Sensor</button><button type=\"button\" data-app>Housebot or Harness app</button></div><p role=\"status\"></p><strong style=\"display:block;text-align:center;letter-spacing:.1em;font:600 26px monospace;margin:14px auto\"></strong><div style=\"display:flex;gap:10px\"><button type=\"button\" data-cancel>Cancel</button><button type=\"button\" data-ok hidden>Approve</button></div>'\r\n document.body.append(dialog)\r\n const q=s=>dialog.querySelector(s),v=q('video'),status=q('p'),ok=q('[data-ok]'),cancel=q('[data-cancel]'),tag=q('strong')\r\n const canvas=q('canvas'),options=q('[data-invite-options]'),title=q('h2')\r\n let generation=0,stream,expiry,audio=null,scanDings=new Set()\r\n function unlock(){try{audio??=new (window.AudioContext||window.webkitAudioContext)();void audio.resume().catch(()=>{})}catch{}}\r\n function ding(){if(audio?.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.07,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+.16);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.17)}catch{}}\r\n async function paintInvite(state,invite){\r\n  if(state==='preparing'){status.textContent='Preparing pairing QR.';return}\r\n  if(state==='waiting'){\r\n   const key=generation,{qrcode}=await import('/housebot/sensor/pair-code.mjs');if(key!==generation)return\r\n   const qr=qrcode(0,'M');qr.addData(invite.url,'Byte');qr.make();const n=qr.getModuleCount(),z=8;canvas.width=canvas.height=(n+8)*z\r\n   const g=canvas.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,canvas.width,canvas.height);g.fillStyle='#000';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))g.fillRect((x+4)*z,(y+4)*z,z,z)\r\n   canvas.hidden=false;status.textContent='Scan this QR on the other device.';return\r\n  }\r\n  canvas.hidden=true;canvas.width=canvas.height=0\r\n  status.textContent=state==='scanned'?'QR scanned. Continue on the other device.':state==='expired'?'QR expired. Show a new code to pair.':'Pairing unavailable. Try again.';cancel.textContent='Close'\r\n }\r\n const inviteController=createPhoneInviteController({request,showState:paintInvite,ding})\r\n function stop(){++generation;inviteController.stop();canvas.hidden=true;canvas.width=canvas.height=0;options.hidden=true;title.textContent='Pair a sensor';clearTimeout(expiry);stream?.getTracks().forEach(t=>t.stop());stream=null;v.pause();v.srcObject=null;v.hidden=true;ok.hidden=true;ok.disabled=false;cancel.textContent='Cancel';tag.textContent=''}\r\n function show(){stop();if(!dialog.open)dialog.showModal();return generation}\r\n function close(){stop();dialog.close()}\r\n cancel.onclick=close;dialog.oncancel=stop\r\n window.addEventListener('pagehide',close)\r\n document.addEventListener('visibilitychange',()=>{if(document.hidden&&dialog.open)close()})\r\n function showQR(){unlock();show();title.textContent='Show pairing QR';status.textContent='What are you pairing?';options.hidden=false}\r\n for(const [selector,scope] of [['[data-sensor]','housebot-sensor'],['[data-app]','housebot-app']])q(selector).onclick=()=>{unlock();options.hidden=true;void inviteController.start(scope,inviteTarget)}\r\n async function inspect(id){\r\n  const key=show();status.textContent='Checking this sensor…'\r\n  const fail=()=>{if(key!==generation)return;ok.hidden=true;status.textContent='This code is unavailable or expired. Show a new code on the sensor and scan again.';cancel.textContent='Close'}\r\n  try{\r\n   let r\r\n   for(let i=0;i<3;i++){\r\n    r=await request('sensor.enroll.inspect',{id})\r\n    if(key!==generation)return\r\n    if(r?.status==='waiting')break\r\n    if(i<2)await new Promise(r=>setTimeout(r,550))\r\n   }\r\n   if(r?.status!=='waiting'||r.expiresAt<=Date.now())return fail()\r\n   if(!scanDings.has(id)){scanDings.add(id);setTimeout(()=>scanDings.delete(id),Math.max(0,r.expiresAt-Date.now()));ding()}\r\n   const until=r.expiresAt;expiry=setTimeout(fail,Math.max(0,until-Date.now()))\r\n   status.textContent='Allow this device to join Housebot as a sensor? Approve only if this code matches the device in front of you.'\r\n   tag.textContent=id.slice(0,6);ok.hidden=false\r\n   ok.onclick=async()=>{\r\n    if(key!==generation||ok.disabled||Date.now()>=until)return fail()\r\n    ok.disabled=true;cancel.disabled=true;status.textContent='Approving sensor…'\r\n    try{\r\n     let result\r\n     for(let i=0;i<5;i++){\r\n      if(key!==generation||Date.now()>=until)return fail()\r\n      result=await request('sensor.enroll.approve',{id})\r\n      if(result?.status!=='connecting')break\r\n      await new Promise(r=>setTimeout(r,450))\r\n     }\r\n     if(key!==generation)return\r\n     if(result?.status!=='approved')return fail()\r\n     clearTimeout(expiry);ok.hidden=true;cancel.textContent='Done';status.textContent='Sensor approved. It can now connect.'\r\n    }catch{fail()}finally{cancel.disabled=false}\r\n   }\r\n  }catch{fail()}\r\n }\r\n async function scan(){\r\n  unlock();const key=show();status.textContent='Point your phone at the QR on the sensor.'\r\n  try{\r\n   const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280}}})\r\n   if(generation!==key||document.hidden){s.getTracks().forEach(t=>t.stop());return}\r\n   stream=s;v.srcObject=s;v.muted=true;v.hidden=false\r\n   await v.play();const decode=await decodeQR(),c=document.createElement('canvas'),context=c.getContext('2d',{willReadFrequently:true})\r\n   while(generation===key){\r\n    await new Promise(r=>setTimeout(r,120))\r\n    if(key!==generation||v.readyState<2||!v.videoWidth)continue\r\n    const scale=Math.min(1,960/Math.max(v.videoWidth,v.videoHeight)),w=c.width=Math.round(v.videoWidth*scale),h=c.height=Math.round(v.videoHeight*scale)\r\n    context.drawImage(v,0,0,w,h)\r\n    const raw=decode(context.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'attemptBoth'})?.data\r\n    if(!raw)continue\r\n    let u;try{u=new URL(raw)}catch{continue}\r\n    const id=u.origin===location.origin&&u.pathname==='/housebot/'&&!u.search&&!u.username&&!u.password&&valid.exec(u.hash)?.[1]\r\n    if(id)return inspect(id)\r\n    status.textContent='Scan the QR on the Housebot sensor screen.'\r\n   }\r\n  }catch{if(key===generation){stop();status.textContent='Allow camera access to scan, or use your phone’s Camera app to open the sensor code.'}}\r\n }\r\n function fromLink(){const id=valid.exec(location.hash)?.[1];if(!id)return;history.replaceState(null,'',location.pathname);void inspect(id)}\r\n window.addEventListener('hashchange',fromLink)\r\n return {scan,showQR,fromLink}\r\n}\r\n"
+      ]
+    ]
+  }
+}

@@ -8,7 +8,7 @@ const eq=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&t
 export function createPairAuthority({file,origin,publicOrigin=origin,publicPath='/housebot/',owner=()=>null,now=Date.now}){
  const target=new URL(publicOrigin);if(publicOrigin!==origin&&(target.protocol!=='https:'||target.port||target.origin!==publicOrigin)||!['/','/housebot/'].includes(publicPath))throw Error('Expected exact owner configured public pairing target');
  const publicTarget=target.origin+publicPath,legacyTarget=new URL(origin).origin+'/housebot/';
- let qr=null,serial=Promise.resolve()
+ let qr=null,serial=Promise.resolve();const phoneInvites=new Map()
  const locked=f=>{const p=serial.then(f);serial=p.catch(()=>{});return p}
  async function read(){try{return JSON.parse(await readFile(file,'utf8'))}catch(e){if(e.code==='ENOENT')return {password:null,grants:[]};throw e}}
  async function save(x){const tmp=file+'.'+randomUUID()+'.tmp';await writeFile(tmp,JSON.stringify(x),{flag:'wx',mode:0o600});await rename(tmp,file)}
@@ -23,6 +23,25 @@ export function createPairAuthority({file,origin,publicOrigin=origin,publicPath=
    else throw Object.assign(Error('Password state changed'),{status:409})
    const token=secret(),expiresAt=now()+120000;qr={hash:hash(token),expiresAt,owner:owner()};return {url:(destination==='legacy'?legacyTarget:publicTarget)+'#pair='+token,expiresAt}
  })}
+ // Inviting phone is authenticated by the existing owner RPC. Use the same
+ // one-use token format and grant path as Station, scoped to the chosen device role.
+ async function managePhoneInvite(op,input,ctx){return locked(async()=>{
+   const current=owner(),viewer=ctx?.viewerId??null
+   if(!current||!ctx?.active?.())throw Error('Owner required')
+   if(viewer!==null){const db=await read();if(!db.grants.some(g=>g.viewerId===viewer&&g.owner===current&&g.scope==='housebot-app'))throw Error('Owner required')}
+   if(owner()!==current||!ctx.active())throw Error('Owner changed')
+   if(op==='pair.invite.issue'){
+     const scope=input?.scope,target=input?.target??'public';if(!['housebot-app','housebot-sensor'].includes(scope)||!['public','legacy'].includes(target))throw Error('Invalid pairing role or destination')
+     const token=secret(),id=randomUUID(),expiresAt=now()+120000
+     const x={id,hash:hash(token),owner:current,viewer,scope,expiresAt,scanned:false,used:false}
+     phoneInvites.set(id,x);const timer=setTimeout(()=>{if(phoneInvites.get(id)===x)phoneInvites.delete(id)},120000);timer.unref?.()
+     const base=target==='legacy'?legacyTarget:publicTarget;const url=scope==='housebot-sensor'?new URL('/housebot/sensor/',base).href:base;return {id,expiresAt,url:url+'#pair='+token}
+   }
+   if(op!=='pair.invite.status')throw Error('Unknown pairing operation')
+   const x=phoneInvites.get(input?.id)
+   if(!x||x.owner!==current||x.viewer!==viewer||x.expiresAt<=now())return {status:'unavailable'}
+   return {id:x.id,status:x.scanned?'scanned':'waiting',expiresAt:x.expiresAt}
+ })}
  const enrollment=sensorEnrollment({owner,lookup,now,grantSensor:({pk,desk,current,valid})=>locked(async()=>{
   const db=await read()
   if(!valid()||!current||owner()!==current)return null
@@ -36,9 +55,15 @@ export function createPairAuthority({file,origin,publicOrigin=origin,publicPath=
    const db=await read(),current=owner();if(!current)return null
    if(input.type==='pair'){
     if(input.scope!==undefined&&input.scope!=='housebot-sensor')return null;
-    if(!qr||qr.owner!==current||qr.expiresAt<=now()||!valid.test(input.grant||'')||!eq(hash(input.grant),qr.hash)||typeof input.pk!=='string'||!/^B[\w-]{86}$/.test(input.pk))return null
-    // Consume once before issuing a scoped credential. Existing TH peer never changes.
-    qr=null;const viewerId=randomUUID(),credential=secret();db.grants.push({viewerId,hash:hash(credential),pk:input.pk,owner:current,scope:input.scope??"housebot-app"});await save(db)
+    if(!valid.test(input.grant||'')||typeof input.pk!=='string'||!/^B[\w-]{86}$/.test(input.pk))return null
+    const grantHash=hash(input.grant),scope=input.scope??'housebot-app'
+    const station=qr&&qr.owner===current&&qr.expiresAt>now()&&eq(grantHash,qr.hash)
+    const phone=station?null:[...phoneInvites.values()].find(x=>!x.used&&x.owner===current&&x.expiresAt>now()&&x.scope===scope&&(x.viewer===null||db.grants.some(g=>g.viewerId===x.viewer&&g.owner===current&&g.scope==='housebot-app'))&&eq(grantHash,x.hash))
+    if(!station&&!phone)return null
+    // Validated scan acknowledgement is independent of successful durable grant.
+    // Consume once before issuing the same scoped credential; legacy peer remains unchanged.
+    if(station)qr=null;else{phone.scanned=true;phone.used=true}
+    const viewerId=randomUUID(),credential=secret();db.grants.push({viewerId,hash:hash(credential),pk:input.pk,owner:current,scope});await save(db)
     return {viewerId,credential,desk:deskPk,pk:input.pk}
    }
    if(input.type==='resume'&&valid.test(input.credential||'')){
@@ -49,7 +74,7 @@ export function createPairAuthority({file,origin,publicOrigin=origin,publicPath=
  })}
  async function lookup(id){const db=await read();return db.grants.find(x=>x.viewerId===id&&x.owner===owner())||null}
  async function listSensorViewers(){const current=owner();if(!current)throw Error('Owner unavailable');const db=await read();if(owner()!==current)throw Error('Owner changed');return db.grants.filter(x=>x.owner===current&&x.scope==='housebot-sensor').map(x=>x.viewerId)}
- return {status,issue,admit,lookup,listSensorViewers,manageSensor:enrollment.manage}
+ return {status,issue,admit,lookup,listSensorViewers,manageSensor:enrollment.manage,managePhoneInvite}
 }
 export function startPairingLoopback(authority,{port=18784,stationIntercom=null,stationGuestFeeds=null}={}){
  const server=createServer(async(req,res)=>{
