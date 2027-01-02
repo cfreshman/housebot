@@ -35,6 +35,8 @@ class IntercomHostLane:
         self.aec_factory=aec_factory;self.clock=clock;self.last_call_quality={}
         self.q=Queue(maxsize=2);self.stop=Event();self.dropped=0;self.processed=0;self.pink_unavailable=0;self.pink_unavailable_reasons={};self.pink_unavailable_sources={}
         self.warm_gain=None
+        from intercom_ambient_denoise_candidate import AmbientDenoiseFactory
+        self.denoise_factory=AmbientDenoiseFactory()
         self.worker=Thread(target=self._run,daemon=True,name="accepted-intercom-mic")
         self.worker.start()
         Thread(target=self._warm_gain,daemon=True,name="intercom-speech-gain-warm").start()
@@ -88,7 +90,7 @@ class IntercomHostLane:
                 if bound!=a or last is not None and start!=last+FRAME:
                     if proc:proc.close()
                     if denoiser:denoiser.close();denoiser=None
-                    proc=self.aec_factory() if a.mode=="call-only" else None;bound=a
+                    proc=(self.aec_factory(denoiser_factory=self.denoise_factory) if self.aec_factory is SelectiveIntercomAEC else self.aec_factory()) if a.mode=="call-only" else None;bound=a
                     call_gain=self.warm_gain if a.mode=="call-only" else None
                     if call_gain is not None:call_gain.reset()
                 last=start
@@ -99,10 +101,10 @@ class IntercomHostLane:
                         if a.denoise:
                             try:
                                 if denoiser is None:
-                                    from intercom_ambient_denoise_candidate import AmbientDenoiser
-                                    denoiser=AmbientDenoiser()
+                                    denoiser=self.denoise_factory()
                                 y,applied=apply_shared_gain(denoiser(x),gain_value)
-                                quality.update(denoise=True,denoiseDelaySamples=denoiser.delay_samples,gain=round(applied,3))
+                                from intercom_ambient_denoise_candidate import denoise_quality
+                                quality.update(denoise_quality(denoiser),gain=round(applied,3))
                             except (ImportError,OSError,RuntimeError):quality["denoiseUnavailable"]=True
                     else:
                         destinations,refs=self.aligned_refs(a,start,end,adc,x)
@@ -137,4 +139,4 @@ class IntercomHostLane:
             if proc:proc.close()
             if denoiser:denoiser.close()
     def close(self):
-        self.stop.set();self.worker.join(timeout=.5)
+        self.stop.set();self.worker.join(timeout=.5);self.denoise_factory.close()

@@ -1,0 +1,273 @@
+{
+  "site/public/housebot/style.css": {
+    "before": "31afdf2941dc6786c82e18c76d34fabbd91f3310d6afdaf4375b25bcfd115fa9",
+    "after": "87709ab9ac9a54737b68cc044e25915d977253d8f5bcea9de20d7fa879c90e00",
+    "patches": [
+      [
+        28118,
+        28118,
+        "\n/* Keep iPhone settings text entry at native readable size (no focus auto-zoom). */\n@media(max-width:760px){#pane-settings input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),#pane-settings textarea,#pane-settings select{font-size:16px}}\n"
+      ]
+    ]
+  },
+  "site/public/housebot/owner-video-startup-276.js": {
+    "before": "ff10bf227005ba36f7be6bd1bef3a4015e88fa081ef6a52882c2137630b2efe7",
+    "after": "fb2b8e9343c7ea887ceeb3e9283c8e9f8e9f10fe602a10926f82396ff1c98a14",
+    "patches": [
+      [
+        517,
+        531,
+        ""
+      ],
+      [
+        774,
+        866,
+        "fullPhone=standalone&&phone&&normalScale"
+      ],
+      [
+        1534,
+        1542,
+        ""
+      ],
+      [
+        1741,
+        1750,
+        ""
+      ],
+      [
+        4150,
+        4663,
+        "stable=stableOwnerInputs(root,vv,phone);const g=ownerViewportGeometry({innerHeight:stable?.large??window.innerHeight,innerWidth:window.innerWidth,layoutHeight:stable?.large??root.clientHeight,visualHeight:stable?.small??vv?.height,visualTop:stable?.top??vv?.offsetTop,scale:vv?.scale??1,screenWidth:window.screen.width,screenHeight:window.screen.height,standalone:stable?.standalone??installed,phone"
+      ],
+      [
+        5228,
+        5249,
+        ""
+      ]
+    ]
+  },
+  "site/public/housebot/guest-owner-settings.mjs": {
+    "before": "9eef7d13a9989027faccfa2fb8cd5d20b0aef51a4b65f24b7dd96750240af6f8",
+    "after": "00d68396e45ede32e01f8141db77152dbdbc1898f11875cb8f990dce9a721673",
+    "patches": [
+      [
+        1771,
+        1928,
+        "step='any';redeem.value='0.25';redeem.inputMode='decimal';\n const duration=el('input');duration.type='number"
+      ],
+      [
+        2258,
+        2856,
+        "Invitation expiry (hours)',redeem),durationField=field('Access duration (hours)',duration);\n const noExpiry=el('input'),unlimited=el('input');noExpiry.type=unlimited.type='checkbox';const noExpiryLabel=el('label',undefined,'guest-owner-permanent'),unlimitedLabel=el('label',undefined,'guest-owner-permanent');noExpiryLabel.append(el('span','No invitation expiry'),noExpiry);unlimitedLabel.append(el('span','Unlimited uses'),unlimited);const inviteExpiry=el('div'),accessExpiry=el('div'),useLimit=el('div');inviteExpiry.append(redeemField,noExpiryLabel);accessExpiry.append(durationField,permanently);useLimit.append(usesField,unlimitedLabel);timeFields.append(inviteExpiry,accessExpiry,useLimit);usesField.hidden=false;useLimit"
+      ],
+      [
+        3554,
+        4238,
+        "listStatus=el('p','','muted guest-owner-status'),create=button('Create invitation','primary'),cancel=button('Cancel');\n create.type='submit';create.disabled=true;newInvite.disabled=true;status.setAttribute('aria-live','polite');listStatus.setAttribute('role','status');listStatus.hidden=true;\n const future=(t,now)=>typeof t==='number'&&Number.isFinite(t)&&t>now;const inviteOpen=(t,now=Date.now())=>t===null||future(t,now);const validAccess=(g,now)=>g.accessExpires==null||future(g.accessExpires,now);const activePrivate=(g,now)=>!!g&&g.publicCaller!==true&&!g.publicLinkId&&validAccess(g,now)&&(g.state==='available'&&inviteOpen(g.redeemExpires,now)||['pending','accepted'].includes(g.state)&&typeof g.grantId==='string'&&g.grantId.length>0);const activePublic=(g,now)=>!!g&&(g.state==='active'&&inviteOpen(g.expires,now)||['active','exhausted','expired'].includes(g.state)"
+      ],
+      [
+        4353,
+        4480,
+        "durationText=ms=>ms%3600000===0?(ms/3600000)+' hours':ms%60000===0?(ms/60000)+' minutes':ms%1000===0?(ms/1000)+' seconds':ms+' ms';const until=g=>g.accessExpiryBasis==='redemption'&&g.accessExpires===null&&Number.isSafeInteger(g.accessDurationMs)&&g.accessDurationMs>0?durationText(g.accessDurationMs)+' after redemption':g.permanent===true||g.accessExpires==null?'Permanent':when(g.accessExpires);const inviteUntil=t=>t===null?'No expiration':'Expires '+when(t);\n let closed=false,busy=false,loaded=false,lastSnapshot=false,retryTimer=null,retryCount=0"
+      ],
+      [
+        6942,
+        7212,
+        "useLimit.hidden=!pub;publicRecordingField.hidden=!pub"
+      ],
+      [
+        7534,
+        9059,
+        "hoursMs(value){const hours=Number(value);if(!String(value).trim()||!Number.isFinite(hours)||hours<=0)return NaN;return Math.round(hours*3600000)}\n function timingValues(){return {red:noExpiry.checked?null:hoursMs(redeem.value),access:permanent.checked?null:hoursMs(duration.value),maxUses:isPublic()&&unlimited.checked?null:Number(maxUses.value)}}\n const validDuration=(value,now)=>value===null||Number.isSafeInteger(value)&&value>0&&now+value<=8640000000000000;\n function validTiming({red,access,maxUses}){const now=Date.now();return validDuration(red,now)&&validDuration(access,now)&&(!isPublic()||maxUses===null||Number.isSafeInteger(maxUses)&&maxUses>0)}\n function updateTiming(){const t=timingValues(),pub=isPublic(),now=Date.now();redeem.disabled=busy||noExpiry.checked;duration.disabled=busy||permanent.checked;maxUses.disabled=busy||pub&&unlimited.checked;timing.textContent=validTiming(t)?'Invitation: '+(t.red===null?'No expiration':when(now+t.red))+'. Access: '+(t.access===null?'Permanent':durationText(t.access)+' after redemption')+'.'+(pub?(t.maxUses===null?' Unlimited uses.':' '+t.maxUses+' uses.'):''):'Enter positive valid durations and use counts.'}\n\n function setBusy(on){busy=on;create.disabled=on||!loaded||closed||!validPermission();create.textContent=on?'Working…':'Create invitation';newInvite.disabled=on||!loaded||closed;refresh.disabled=on||closed;preset.disabled=on||!loaded||closed;invitationType.disabled=on||!loaded||closed;noExpiry.disabled=permanent"
+      ],
+      [
+        10267,
+        10283,
+        "Invitation: '+inviteUntil"
+      ],
+      [
+        10613,
+        10639,
+        "!inviteOpen(g.redeemExpires"
+      ],
+      [
+        12672,
+        12740,
+        "inviteUntil(receipt.expires)+' | Access: '+until(receipt"
+      ],
+      [
+        14588,
+        17958,
+        "(['active','exhausted'].includes(g.state)||g.state==='expired'&&g.hasActiveAccess===true):['available','pending','accepted'].includes(g.state))||!Object.hasOwn(pub?publicNames:presetNames,g.preset))return;const edit=button('Edit permissions');actions.append(edit);edit.onclick=()=>{if(busy||closed||d.querySelector('.guest-permission-editor'))return;edit.hidden=true;const editor=el('div',undefined,'guest-permission-editor'),select=el('select'),save=button('Save permissions'),cancel=button('Cancel');select.setAttribute('aria-label','Invitation permissions');for(const x of (pub?publicPresets:presets)){if(x.available===false||!Object.hasOwn(pub?publicNames:presetNames,x.id))continue;const o=el('option',(pub?publicNames:presetNames)[x.id]);o.value=x.id;select.append(o)}if(![...select.options].some(o=>o.value===g.preset)){const o=el('option',(pub?publicNames:presetNames)[g.preset]);o.value=g.preset;select.append(o)}select.value=g.preset;save.disabled=true;select.onchange=()=>{save.disabled=select.value===g.preset};cancel.onclick=()=>{editor.remove();edit.hidden=false};save.onclick=async()=>{if(busy||closed||select.value===g.preset)return;const wanted=select.value,key=pub?'linkId':'inviteId';setBusy(true);try{const result=await request(pub?'guest.owner.public-link-permissions':'guest.owner.invite-permissions',{[key]:g[key],preset:wanted,expectedPreset:g.preset});if(result?.[key]!==g[key]||result.preset!==wanted)throw Error('Unconfirmed');show('Permissions updated.');await listInvites()}catch{show('Could not update invitation permissions.')}finally{setBusy(false)}};editor.append(el('p',pub?'Applies to everyone who has joined or will join using this link.':'Applies to the guest linked to this invitation.','muted'),select,save,cancel);d.append(editor);select.focus()}}\n function showPublicEntry(g){const d=el('details',undefined,'guest-owner-row guest-entry');d.dataset.publicLinkId=g.linkId;guestSummary(d,'public:'+g.linkId,g.label||'Invitation','Public · '+publicNames[g.preset],g.state);d.append(el('p',publicDescriptions[g.preset]||publicNames[g.preset],'guest-owner-subtitle'),el('p',(g.maxUses===null?g.uses+' uses · Unlimited':g.uses+' / '+g.maxUses+' uses')+' · '+inviteUntil(g.expires)+' | Access: '+until(g),'muted'));if((['active','exhausted'].includes(g.state)||g.state==='expired'&&g.hasActiveAccess===true)&&typeof g.recordingEnabled==='boolean'){const recording=el('label',undefined,'guest-field guest-recording'),toggle=el('input');toggle.type='checkbox';toggle.checked=g.recordingEnabled;recording.append(el('span','Record future call audio'),toggle);d.append(recording);toggle.onchange=async()=>{if(busy||closed){toggle.checked=g.recordingEnabled;return}const wanted=toggle.checked;toggle.disabled=true;setBusy(true);try{const result=await request('guest.owner.public-link-recording-preference',{linkId:g.linkId,recordingEnabled:wanted});if(result?.linkId!==g.linkId||result.recordingEnabled!==wanted)throw Error('Unconfirmed');show(wanted?'Future calls may be recorded. Guests will see a notice.':'Future call recording is off.');await listInvites()}catch{toggle.checked=g.recordingEnabled;show('Could not update call recording preference.')}finally{toggle.disabled=false;setBusy(false)}}}const actions=el('div',undefined,'guest-owner-actions');if(g.state==='active'&&g.copyAvailable===true){const b=button('Copy link');b.onclick=()=>void copyPublic(g);actions.append(b)}if(['active','exhausted'].includes(g.state)||g.state==='expired'&&g.hasActiveAccess===true"
+      ],
+      [
+        18705,
+        19124,
+        "?' · Permanent':g.accessExpires==null&&g.accessExpiryBasis!=='redemption'?'':' · Access '+until(g)),'guest-owner-subtitle');d.append(subtitle);const actual=el('details'),scope=el('ul');actual.append(el('summary','Permissions'));if(descriptions[g.preset])actual.append(el('p',descriptions[g.preset],'muted'));for(const c of g.capabilities||[])scope.append(el('li',c.label));actual.append(scope);d.append(actual);if(g.state==='available')d.append(el('p','Invitation: '+inviteUntil"
+      ],
+      [
+        20153,
+        20178,
+        "inviteOpen(g.redeemExpires"
+      ],
+      [
+        22043,
+        23789,
+        "function listNotice(text){listStatus.textContent=text;listStatus.hidden=!text}\n function clearRetry(){if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null}}\n function retryList(){if(closed||retryTimer!==null)return;const delay=[1000,2500,5000,15000,30000][Math.min(retryCount++,4)];retryTimer=setTimeout(()=>{retryTimer=null;if(closed)return;if(busy||document.hidden||!panel.isConnected||panel.closest('[hidden]')){retryList();return}void load()},delay)}\n function listUnavailable(){loaded=false;list.inert=true;list.setAttribute('aria-busy','true');listNotice(lastSnapshot?'':'Guest invitations unavailable. Retrying…');retryList()}\n async function listInvites(){try{const now=Date.now(),items=await request('guest.owner.invitations');if(!Array.isArray(items))throw Error('Unavailable');const rows=items.filter(g=>activePrivate(g,now)),r=await request('guest.owner.public-links');if(!Array.isArray(r)||r.some(g=>!g||typeof g.linkId!=='string'||!Object.hasOwn(publicNames,g.preset)||!Number.isSafeInteger(g.uses)||(g.maxUses!==null&&(!Number.isSafeInteger(g.maxUses)||g.maxUses<=0))||(g.expires!==null&&!Number.isFinite(g.expires))))throw Error('Unavailable');const links=r.filter(g=>activePublic(g,now));if(closed)return false;\n if(closed)return;publicAvailable=true;typeField.hidden=!publicAvailable;if(currentReceipt&&!(currentReceipt.publicLinkId?links.some(g=>g.linkId===currentReceipt.publicLinkId&&g.state==='active'):rows.some(g=>g.inviteId===currentReceipt.inviteId&&g.state==='available'&&inviteOpen(g.redeemExpires)))){currentReceipt=null;linkBox.replaceChildren()}const visibleRows=new Set([...rows.map(g=>'private:'+g.inviteId),...links.map(g=>'public:'+g.linkId)]);for(const id of openGuestRows)if(!visibleRows.has(id))openGuestRows.delete(id);const nodes=[...rows.map(showListEntry),...links.map(showPublicEntry)];list.replaceChildren(...(nodes.length?nodes:[el('p','No invitations yet.','muted')]));lastSnapshot=true;loaded=true;list.inert=false;list.removeAttribute('aria-busy');listNotice('');clearRetry();retryCount=0;return true}catch{if(!closed)listUnavailable();return false}}\n async function load(){if(busy||closed)return;clearRetry();setBusy(true);try{const items=await request('guest.owner.presets');if(closed)return;if(!Array.isArray(items)||!items.some(x=>x.id==='full-trust'))throw Error('Unavailable');const next=items.filter(x=>presetNames[x.id]&&Array.isArray(x.capabilities));if(await listInvites()){presets=next;refreshPresets();updateType()}}catch{if(!closed)listUnavailable("
+      ],
+      [
+        24212,
+        24673,
+        "red,accessDurationMs:t.access,accessExpiryBasis:'redemption',maxUses:t.maxUses,recordingEnabled:publicRecording.checked}:{name:label,preset:chosen.id,redeemWindowMs:t.red,permanent:t.access===null,accessDurationMs:t.access,accessExpiryBasis:'redemption'};const invited=await request(pub?'guest.owner.public-link-create':'guest.owner.invite',input);if(closed)return;\n   if(pub)showPublicReceipt(invited);else showReceipt(invited);name.value='';form.hidden=true;newInvite.textContent='New invitation'"
+      ],
+      [
+        24956,
+        25324,
+        "const resume=()=>{if(!closed&&!busy&&!document.hidden&&panel.isConnected&&!panel.closest('[hidden]'))void load()};window.addEventListener('pageshow',resume);document.addEventListener('visibilitychange',resume);\n const formActions=el('div',undefined,'guest-owner-actions');formActions.append(create);form.append(typeField,field('Name',name),field('Permission level',preset),timeFields,publicRecordingField,permission,timing,status,formActions);panel.append(header,form,linkBox,listStatus,list);root.append(panel);const ready=load();return {ready,close(){closed=true;clearRetry();window.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume)"
+      ]
+    ]
+  },
+  "site/public/housebot/root-guest-owner-settings.mjs": {
+    "before": "8bb1ffdef637556c8f0c924fba1e115995048b69b435915594d45f45775e0ec2",
+    "after": "a3c65a9b5a8ab530766e1db17d2fecaf7b9b329620e23b497ff1a4fd4fb12dda",
+    "patches": [
+      [
+        1782,
+        1940,
+        "step='any';redeem.value='0.25';redeem.inputMode='decimal';\r\n const duration=el('input');duration.type='number"
+      ],
+      [
+        2272,
+        2871,
+        "Invitation expiry (hours)',redeem),durationField=field('Access duration (hours)',duration);\r\n const noExpiry=el('input'),unlimited=el('input');noExpiry.type=unlimited.type='checkbox';const noExpiryLabel=el('label',undefined,'guest-owner-permanent'),unlimitedLabel=el('label',undefined,'guest-owner-permanent');noExpiryLabel.append(el('span','No invitation expiry'),noExpiry);unlimitedLabel.append(el('span','Unlimited uses'),unlimited);const inviteExpiry=el('div'),accessExpiry=el('div'),useLimit=el('div');inviteExpiry.append(redeemField,noExpiryLabel);accessExpiry.append(durationField,permanently);useLimit.append(usesField,unlimitedLabel);timeFields.append(inviteExpiry,accessExpiry,useLimit);usesField.hidden=false;useLimit"
+      ],
+      [
+        3571,
+        4257,
+        "listStatus=el('p','','muted guest-owner-status'),create=button('Create invitation','primary'),cancel=button('Cancel');\r\n create.type='submit';create.disabled=true;newInvite.disabled=true;status.setAttribute('aria-live','polite');listStatus.setAttribute('role','status');listStatus.hidden=true;\r\n const future=(t,now)=>typeof t==='number'&&Number.isFinite(t)&&t>now;const inviteOpen=(t,now=Date.now())=>t===null||future(t,now);const validAccess=(g,now)=>g.accessExpires==null||future(g.accessExpires,now);const activePrivate=(g,now)=>!!g&&g.publicCaller!==true&&!g.publicLinkId&&validAccess(g,now)&&(g.state==='available'&&inviteOpen(g.redeemExpires,now)||['pending','accepted'].includes(g.state)&&typeof g.grantId==='string'&&g.grantId.length>0);const activePublic=(g,now)=>!!g&&(g.state==='active'&&inviteOpen(g.expires,now)||['active','exhausted','expired'].includes(g.state)"
+      ],
+      [
+        4374,
+        4502,
+        "durationText=ms=>ms%3600000===0?(ms/3600000)+' hours':ms%60000===0?(ms/60000)+' minutes':ms%1000===0?(ms/1000)+' seconds':ms+' ms';const until=g=>g.accessExpiryBasis==='redemption'&&g.accessExpires===null&&Number.isSafeInteger(g.accessDurationMs)&&g.accessDurationMs>0?durationText(g.accessDurationMs)+' after redemption':g.permanent===true||g.accessExpires==null?'Permanent':when(g.accessExpires);const inviteUntil=t=>t===null?'No expiration':'Expires '+when(t);\r\n let closed=false,busy=false,loaded=false,lastSnapshot=false,retryTimer=null,retryCount=0"
+      ],
+      [
+        6968,
+        7238,
+        "useLimit.hidden=!pub;publicRecordingField.hidden=!pub"
+      ],
+      [
+        7563,
+        9091,
+        "hoursMs(value){const hours=Number(value);if(!String(value).trim()||!Number.isFinite(hours)||hours<=0)return NaN;return Math.round(hours*3600000)}\r\n function timingValues(){return {red:noExpiry.checked?null:hoursMs(redeem.value),access:permanent.checked?null:hoursMs(duration.value),maxUses:isPublic()&&unlimited.checked?null:Number(maxUses.value)}}\r\n const validDuration=(value,now)=>value===null||Number.isSafeInteger(value)&&value>0&&now+value<=8640000000000000;\r\n function validTiming({red,access,maxUses}){const now=Date.now();return validDuration(red,now)&&validDuration(access,now)&&(!isPublic()||maxUses===null||Number.isSafeInteger(maxUses)&&maxUses>0)}\r\n function updateTiming(){const t=timingValues(),pub=isPublic(),now=Date.now();redeem.disabled=busy||noExpiry.checked;duration.disabled=busy||permanent.checked;maxUses.disabled=busy||pub&&unlimited.checked;timing.textContent=validTiming(t)?'Invitation: '+(t.red===null?'No expiration':when(now+t.red))+'. Access: '+(t.access===null?'Permanent':durationText(t.access)+' after redemption')+'.'+(pub?(t.maxUses===null?' Unlimited uses.':' '+t.maxUses+' uses.'):''):'Enter positive valid durations and use counts.'}\r\n\r\n function setBusy(on){busy=on;create.disabled=on||!loaded||closed||!validPermission();create.textContent=on?'Working…':'Create invitation';newInvite.disabled=on||!loaded||closed;refresh.disabled=on||closed;preset.disabled=on||!loaded||closed;invitationType.disabled=on||!loaded||closed;noExpiry.disabled=permanent"
+      ],
+      [
+        10295,
+        10311,
+        "Invitation: '+inviteUntil"
+      ],
+      [
+        10644,
+        10670,
+        "!inviteOpen(g.redeemExpires"
+      ],
+      [
+        12703,
+        12771,
+        "inviteUntil(receipt.expires)+' | Access: '+until(receipt"
+      ],
+      [
+        14626,
+        17997,
+        "(['active','exhausted'].includes(g.state)||g.state==='expired'&&g.hasActiveAccess===true):['available','pending','accepted'].includes(g.state))||!Object.hasOwn(pub?publicNames:presetNames,g.preset))return;const edit=button('Edit permissions');actions.append(edit);edit.onclick=()=>{if(busy||closed||d.querySelector('.guest-permission-editor'))return;edit.hidden=true;const editor=el('div',undefined,'guest-permission-editor'),select=el('select'),save=button('Save permissions'),cancel=button('Cancel');select.setAttribute('aria-label','Invitation permissions');for(const x of (pub?publicPresets:presets)){if(x.available===false||!Object.hasOwn(pub?publicNames:presetNames,x.id))continue;const o=el('option',(pub?publicNames:presetNames)[x.id]);o.value=x.id;select.append(o)}if(![...select.options].some(o=>o.value===g.preset)){const o=el('option',(pub?publicNames:presetNames)[g.preset]);o.value=g.preset;select.append(o)}select.value=g.preset;save.disabled=true;select.onchange=()=>{save.disabled=select.value===g.preset};cancel.onclick=()=>{editor.remove();edit.hidden=false};save.onclick=async()=>{if(busy||closed||select.value===g.preset)return;const wanted=select.value,key=pub?'linkId':'inviteId';setBusy(true);try{const result=await request(pub?'guest.owner.public-link-permissions':'guest.owner.invite-permissions',{[key]:g[key],preset:wanted,expectedPreset:g.preset});if(result?.[key]!==g[key]||result.preset!==wanted)throw Error('Unconfirmed');show('Permissions updated.');await listInvites()}catch{show('Could not update invitation permissions.')}finally{setBusy(false)}};editor.append(el('p',pub?'Applies to everyone who has joined or will join using this link.':'Applies to the guest linked to this invitation.','muted'),select,save,cancel);d.append(editor);select.focus()}}\r\n function showPublicEntry(g){const d=el('details',undefined,'guest-owner-row guest-entry');d.dataset.publicLinkId=g.linkId;guestSummary(d,'public:'+g.linkId,g.label||'Invitation','Public · '+publicNames[g.preset],g.state);d.append(el('p',publicDescriptions[g.preset]||publicNames[g.preset],'guest-owner-subtitle'),el('p',(g.maxUses===null?g.uses+' uses · Unlimited':g.uses+' / '+g.maxUses+' uses')+' · '+inviteUntil(g.expires)+' | Access: '+until(g),'muted'));if((['active','exhausted'].includes(g.state)||g.state==='expired'&&g.hasActiveAccess===true)&&typeof g.recordingEnabled==='boolean'){const recording=el('label',undefined,'guest-field guest-recording'),toggle=el('input');toggle.type='checkbox';toggle.checked=g.recordingEnabled;recording.append(el('span','Record future call audio'),toggle);d.append(recording);toggle.onchange=async()=>{if(busy||closed){toggle.checked=g.recordingEnabled;return}const wanted=toggle.checked;toggle.disabled=true;setBusy(true);try{const result=await request('guest.owner.public-link-recording-preference',{linkId:g.linkId,recordingEnabled:wanted});if(result?.linkId!==g.linkId||result.recordingEnabled!==wanted)throw Error('Unconfirmed');show(wanted?'Future calls may be recorded. Guests will see a notice.':'Future call recording is off.');await listInvites()}catch{toggle.checked=g.recordingEnabled;show('Could not update call recording preference.')}finally{toggle.disabled=false;setBusy(false)}}}const actions=el('div',undefined,'guest-owner-actions');if(g.state==='active'&&g.copyAvailable===true){const b=button('Copy link');b.onclick=()=>void copyPublic(g);actions.append(b)}if(['active','exhausted'].includes(g.state)||g.state==='expired'&&g.hasActiveAccess===true"
+      ],
+      [
+        18747,
+        19166,
+        "?' · Permanent':g.accessExpires==null&&g.accessExpiryBasis!=='redemption'?'':' · Access '+until(g)),'guest-owner-subtitle');d.append(subtitle);const actual=el('details'),scope=el('ul');actual.append(el('summary','Permissions'));if(descriptions[g.preset])actual.append(el('p',descriptions[g.preset],'muted'));for(const c of g.capabilities||[])scope.append(el('li',c.label));actual.append(scope);d.append(actual);if(g.state==='available')d.append(el('p','Invitation: '+inviteUntil"
+      ],
+      [
+        20200,
+        20225,
+        "inviteOpen(g.redeemExpires"
+      ],
+      [
+        22095,
+        23842,
+        "function listNotice(text){listStatus.textContent=text;listStatus.hidden=!text}\r\n function clearRetry(){if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null}}\r\n function retryList(){if(closed||retryTimer!==null)return;const delay=[1000,2500,5000,15000,30000][Math.min(retryCount++,4)];retryTimer=setTimeout(()=>{retryTimer=null;if(closed)return;if(busy||document.hidden||!panel.isConnected||panel.closest('[hidden]')){retryList();return}void load()},delay)}\r\n function listUnavailable(){loaded=false;list.inert=true;list.setAttribute('aria-busy','true');listNotice(lastSnapshot?'':'Guest invitations unavailable. Retrying…');retryList()}\r\n async function listInvites(){try{const now=Date.now(),items=await request('guest.owner.invitations');if(!Array.isArray(items))throw Error('Unavailable');const rows=items.filter(g=>activePrivate(g,now)),r=await request('guest.owner.public-links');if(!Array.isArray(r)||r.some(g=>!g||typeof g.linkId!=='string'||!Object.hasOwn(publicNames,g.preset)||!Number.isSafeInteger(g.uses)||(g.maxUses!==null&&(!Number.isSafeInteger(g.maxUses)||g.maxUses<=0))||(g.expires!==null&&!Number.isFinite(g.expires))))throw Error('Unavailable');const links=r.filter(g=>activePublic(g,now));if(closed)return false;\r\n if(closed)return;publicAvailable=true;typeField.hidden=!publicAvailable;if(currentReceipt&&!(currentReceipt.publicLinkId?links.some(g=>g.linkId===currentReceipt.publicLinkId&&g.state==='active'):rows.some(g=>g.inviteId===currentReceipt.inviteId&&g.state==='available'&&inviteOpen(g.redeemExpires)))){currentReceipt=null;linkBox.replaceChildren()}const visibleRows=new Set([...rows.map(g=>'private:'+g.inviteId),...links.map(g=>'public:'+g.linkId)]);for(const id of openGuestRows)if(!visibleRows.has(id))openGuestRows.delete(id);const nodes=[...rows.map(showListEntry),...links.map(showPublicEntry)];list.replaceChildren(...(nodes.length?nodes:[el('p','No invitations yet.','muted')]));lastSnapshot=true;loaded=true;list.inert=false;list.removeAttribute('aria-busy');listNotice('');clearRetry();retryCount=0;return true}catch{if(!closed)listUnavailable();return false}}\r\n async function load(){if(busy||closed)return;clearRetry();setBusy(true);try{const items=await request('guest.owner.presets');if(closed)return;if(!Array.isArray(items)||!items.some(x=>x.id==='full-trust'))throw Error('Unavailable');const next=items.filter(x=>presetNames[x.id]&&Array.isArray(x.capabilities));if(await listInvites()){presets=next;refreshPresets();updateType()}}catch{if(!closed)listUnavailable("
+      ],
+      [
+        24267,
+        24729,
+        "red,accessDurationMs:t.access,accessExpiryBasis:'redemption',maxUses:t.maxUses,recordingEnabled:publicRecording.checked}:{name:label,preset:chosen.id,redeemWindowMs:t.red,permanent:t.access===null,accessDurationMs:t.access,accessExpiryBasis:'redemption'};const invited=await request(pub?'guest.owner.public-link-create':'guest.owner.invite',input);if(closed)return;\r\n   if(pub)showPublicReceipt(invited);else showReceipt(invited);name.value='';form.hidden=true;newInvite.textContent='New invitation'"
+      ],
+      [
+        25015,
+        25384,
+        "const resume=()=>{if(!closed&&!busy&&!document.hidden&&panel.isConnected&&!panel.closest('[hidden]'))void load()};window.addEventListener('pageshow',resume);document.addEventListener('visibilitychange',resume);\r\n const formActions=el('div',undefined,'guest-owner-actions');formActions.append(create);form.append(typeField,field('Name',name),field('Permission level',preset),timeFields,publicRecordingField,permission,timing,status,formActions);panel.append(header,form,linkBox,listStatus,list);root.append(panel);const ready=load();return {ready,close(){closed=true;clearRetry();window.removeEventListener('pageshow',resume);document.removeEventListener('visibilitychange',resume)"
+      ]
+    ]
+  },
+  "site/public/housebot/calls-view.mjs": {
+    "before": "6d20ff8972bc9c5bceeb7238cfdc5ffa31a9b835491598c9cf4286dba15902d5",
+    "after": "98ab15374a7e4f7de2e272f624d853bee32cbac7d3ada5e58b4c2590ea1b4707",
+    "patches": [
+      [
+        1051,
+        1051,
+        "pause:'M7 5h4v14H7z M13 5h4v14h-4z',"
+      ],
+      [
+        3101,
+        3554,
+        "false;audio.hidden=true;audio.preload='none';\n const seek=el('input');seek.type='range';seek.className='calls-seek';seek.min='0';seek.max='0';seek.step='1';seek.setAttribute('aria-label','Call playback position');\n const player=el('div',null,'calls-playback'),playButton=el('button',null,'calls-play'),scrub=el('div',null,'calls-scrub'),pos=el('div',null,'calls-times'),elapsed=el('span','0:00'),total=el('span','0:00'),gap=el('p','','muted'),loadingText=el('p','','muted'),modes=el('div',null,'controls calls-modes');playButton.type='button';pos.append(elapsed,total);scrub.append(seek,pos);player.append(playButton,scrub);loadingText.setAttribute('role','status');\n const title=el('h2'),meta=el('p','','muted'),back=el('button','Back to calls','calls-back');back.type='button';\n let side='mix',pageLength=0,rangeEnd=0,positionMs=0,loadingAudio=false,scrubbing=false"
+      ],
+      [
+        3681,
+        4024,
+        "reflectPlay=()=>{const playing=!audio.paused;playButton.setAttribute('aria-label',playing?'Pause recording':'Play recording');playButton.replaceChildren(callGlyph(playing?'pause':'recording'));playButton.disabled=loadingAudio||!selected?.recording};\n const stop=()=>{generation++;loadingAudio=false;scrubbing=false;revoke();mediaClient?.close?.();mediaClient=null;loadingText.textContent='';reflectPlay();};\n const renderPosition=t=>{const end=Math.max(0,selected?.durationMs??0);positionMs=Math.max(0,Math.min(end,Number.isFinite(t)?t:0));seek.value=String(Math.round(positionMs));seek.style.setProperty('--progress',(end?positionMs/end*100:0)+'%');elapsed.textContent=duration(positionMs);total.textContent=duration(end);seek.setAttribute('aria-valuetext',elapsed.textContent+' of '+total.textContent)};\n const updatePosition=()=>{if(url&&!loadingAudio&&!scrubbing)renderPosition(offset+(Number.isFinite(audio.currentTime)?audio.currentTime*1000:0))};\n const tryPlay=async()=>{try{await audio.play();loadingText.textContent=''}catch{loadingText.textContent='Tap play to continue.'}finally{reflectPlay()}};\n playButton.onclick=()=>{if(!selected?.recording||loadingAudio)return;if(!audio.paused){audio.pause();return}if(!url||positionMs>=selected.durationMs)void loadAudio(positionMs>=selected.durationMs?0:positionMs,{play:true});else void tryPlay()};reflectPlay()"
+      ],
+      [
+        4335,
+        4341,
+        "loadingAudio=true;renderPosition(at);revoke();reflectPlay"
+      ],
+      [
+        5363,
+        5617,
+        "Audio=false;loadingText.textContent='';renderPosition(offset);reflectPlay();\n   if(play)void tryPlay();\n  }catch{if(g===generation){loadingAudio=false;mediaClient?.close?.();mediaClient=null;loadingText.textContent='Recording unavailable. Try again.';reflectPlay()"
+      ],
+      [
+        6164,
+        6232,
+        "positionMs"
+      ],
+      [
+        6490,
+        7393,
+        "play',reflectPlay);audio.addEventListener('pause',reflectPlay);audio.addEventListener('ended',()=>{if(selected&&rangeEnd<selected.durationMs)void loadAudio(rangeEnd,{play:true});else if(selected){renderPosition(selected.durationMs);reflectPlay()}});\n seek.addEventListener('input',()=>{scrubbing=true;renderPosition(Number(seek.value))});\n const commitSeek=()=>{if(!selected?.recording)return;const at=Number(seek.value),play=!audio.paused;scrubbing=false;if(at>=selected.durationMs){stop();offset=selected.durationMs;renderPosition(offset);return}void loadAudio(at,{play})};\n seek.addEventListener('change',commitSeek);\n seek.addEventListener('keydown',e=>{const delta={ArrowLeft:-1000,ArrowDown:-1000,ArrowRight:1000,ArrowUp:1000}[e.key];if(delta===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();renderPosition(e.key==='Home'?0:e.key==='End'?selected?.durationMs??0:positionMs+delta);commitSeek()});\n function open(r){stop();selected=r;offset=0;side='mix';renderModes(r);title.textContent=callerLabel(r);meta.textContent=callDate(r.connected)+' · '+(r.kind==='video'?'Video call':'Audio call')+' · '+duration(r.connectionMs??r.durationMs)+' connected'+(r.group?' · '+(r.participants?.map(x=>x.name).join(', ')||'')+' · '+(r.recordingScope==='partial-participants'?'Partial recording':''):'');seek.max=String(Math.max(0,r.durationMs));list.hidden=more.hidden=true;detail.hidden=false;renderPosition(0);gap.textContent='';\n  const recorded=r.recording&&r.sides?.length>0;player.hidden=modes.hidden=!recorded;reflectPlay()"
+      ],
+      [
+        7632,
+        7640,
+        "player"
+      ],
+      [
+        8586,
+        8683,
+        "positionMs)},hide(){visible=false;updatePosition()"
+      ]
+    ]
+  },
+  "site/public/housebot/calls-view.css": {
+    "before": "50e34fffc81ec35f0cfe441a1b4ab217ff82a5d0e10da2121504881d5d4f9da3",
+    "after": "c4b4d258e111ce4040854c0216592e99124f9ab4f06faaf665f2b601f59ccc44",
+    "patches": [
+      [
+        920,
+        920,
+        "\n/* One accessible recording player; the audio element is transport only. */\n.calls-detail .calls-modes{display:flex;gap:6px;flex-wrap:wrap}\n.calls-detail .calls-modes button{flex:1 1 auto;min-height:40px;padding:6px 10px}\nhtml:root body #shell.hb-home .calls-detail .calls-modes button{background:var(--raised,#242424)!important;color:var(--text,#eee)!important}\nhtml:root body #shell.hb-home .calls-detail .calls-modes button[aria-pressed=true]{background:var(--accent,#098deb)!important;color:#000!important}\n.calls-detail .calls-back{justify-self:start;min-height:36px;padding:6px 12px}\n.calls-detail h2{font-size:18px}\n.calls-playback{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:center;min-width:0}\nhtml:root body #shell.hb-home .calls-playback .calls-play{width:48px;height:48px;min-height:48px;border-radius:50%!important;border:0;background:#eee!important;color:#000!important;padding:0}\n.calls-play .call-symbol{width:24px;height:24px;fill:currentColor;stroke:none}\n.calls-scrub{display:grid;min-width:0;gap:1px}\n.calls-times{display:flex;justify-content:space-between;font-size:12px;color:var(--dim,#aaa);font-variant-numeric:tabular-nums}\n.calls-detail .calls-seek{width:100%;height:32px;min-height:0;margin:0;padding:0;border:0;appearance:none;-webkit-appearance:none;background:transparent;cursor:pointer;--progress:0%;--range-thumb:12px;--range-half:6px;--range-fill:var(--text,#fff);--range-rest:var(--raised,#353535)}\n.calls-seek::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:linear-gradient(to right,var(--range-fill) var(--progress),var(--range-rest) var(--progress)) center/ calc(100% - var(--range-thumb)) 100% no-repeat,linear-gradient(to right,var(--range-fill) 0,var(--range-fill) var(--range-half),var(--range-rest) var(--range-half),var(--range-rest) 100%)}\n.calls-seek::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-4.5px;border:0;border-radius:50%;background:var(--range-fill)}\n.calls-seek::-moz-range-track{height:3px;border-radius:3px;background:var(--range-rest)}\n.calls-seek::-moz-range-progress{height:3px;border-radius:3px;background:var(--range-fill)}\n.calls-seek::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:var(--range-fill)}\n/* Existing owner music seek uses the same thumb-center track mapping (10px thumb). */\n#shell.hb-home #nowSeek::-webkit-slider-runnable-track{background:linear-gradient(to right,#fff var(--progress),#353535 var(--progress)) center/calc(100% - 10px) 100% no-repeat,linear-gradient(to right,#fff 0,#fff 5px,#353535 5px,#353535 100%)}\n.calls-detail p.muted:empty{display:none}\n"
+      ]
+    ]
+  }
+}

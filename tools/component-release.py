@@ -33,6 +33,7 @@ OWNER_HOME_HELPER={'H/research/housebot-app-stage/home-music-provider.mjs'}
 OWNER_CAPTURE={'H/research/housebot-app-stage/room-capture-store.mjs','H/research/housebot-app-stage/room-capture-partial.mjs'}
 OWNER_SENSOR_SETTINGS={'H/research/housebot-app-stage/sensor-names.mjs'}
 AEC_RATE={'T/messages/wake_word.py','T/work/aec_multireference_intercom_integrated_candidate.py','T/work/qualified_reference_rate.py'}
+REUSE_STREAM={'T/Housebot/intercom/intercom_ambient_denoise_candidate.py','T/Housebot/intercom/intercom_host_pcm_lane_integrated_candidate.py','T/Housebot/intercom/reuse_streaming_enhancer.py','T/Housebot/intercom/selective_intercom_aec_candidate.py'}
 VIEWER='H/src/housebot/interfaces/splat-viewer/'
 K='H/research/khronos-native-provider/'
 INDEX='H/research/room-capture-index-20261231/current_mapping_pipeline.py'
@@ -87,7 +88,7 @@ def viewerSyntax(data,key):
 def syntax(data,key):
     if key in workspace_release.SCOPE|workspace_release.SCORE_RETIRE_SCOPE|workspace_release.JARVIS_OWNER_CONTEXT_SCOPE:
         subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));return
-    if key in AEC_RATE:compile(data,key,'exec');return
+    if key in AEC_RATE|REUSE_STREAM:compile(data,key,'exec');return
     if key in GUEST_CATALOG or key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING or key in OWNER_HOME_MUSIC or key in OWNER_CAPTURE or key in OWNER_SENSOR_SETTINGS or key in OWNER_GUEST_FEED or key in GUEST_PRESENTATION:
         subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -209,9 +210,10 @@ def plan():
     if chosen & OWNER_CAPTURE and (chosen!=OWNER_CAPTURE or args.owner):raise ValueError('Release exactly the two owner capture modules together')
     if chosen & OWNER_SENSOR_SETTINGS and (chosen!=OWNER_SENSOR_SETTINGS or args.owner):raise ValueError('Release exactly the owner sensor settings module separately')
     if chosen & AEC_RATE and (chosen!=AEC_RATE or args.owner):raise ValueError('Release exactly the reviewed native reference-rate AEC Python scope')
+    if chosen & REUSE_STREAM and (chosen!=REUSE_STREAM or args.owner):raise ValueError('Release exactly all four reviewed RE-USE post-AEC modules')
     if not chosen:raise ValueError('Choose one or more canonical Python modules')
     for k in chosen:
-        if not (k in AEC_RATE or k in GUEST_CATALOG or k==GUEST_CLOCK or k in GUEST_DIMENSIONS or k in SHARED_MAP or k in OWNER_PAIRING or k in OWNER_HOME_MUSIC or k in OWNER_CAPTURE or k in OWNER_SENSOR_SETTINGS or k in OWNER_GUEST_FEED or k in GUEST_PRESENTATION or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
+        if not (k in AEC_RATE|REUSE_STREAM or k in GUEST_CATALOG or k==GUEST_CLOCK or k in GUEST_DIMENSIONS or k in SHARED_MAP or k in OWNER_PAIRING or k in OWNER_HOME_MUSIC or k in OWNER_CAPTURE or k in OWNER_SENSOR_SETTINGS or k in OWNER_GUEST_FEED or k in GUEST_PRESENTATION or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
             raise ValueError('Use mapped H/ Python, H/ viewer or T/ CommonJS modules')
     route_khronos=bool(current.get('componentPaths',{}).get(K+'run_job_change.py')) or any(k.startswith(K) and Path(k).name in MAPPING for k in chosen)
     if route_khronos and (any(k.startswith(K) and Path(k).name in MAPPING for k in chosen) or INDEX in chosen):
@@ -250,6 +252,9 @@ def plan():
     if set(data)&AEC_RATE:
         if set(data)!=AEC_RATE or jobs:raise ValueError('Incorrect reference-rate AEC scope')
         result['aecRate']=True
+    if set(data)&REUSE_STREAM:
+        if set(data)!=REUSE_STREAM or jobs:raise ValueError('Incorrect RE-USE post-AEC scope')
+        result['reuseStream']=True
     if INDEX in data:jobs.add(resolve_worker(READER))
     result['workers']=sorted(jobs)
     if catalog:
@@ -297,6 +302,8 @@ def apply(rollback):
     entry_after=spec['files'][GUEST_ENTRY]['before' if rollback else 'after'] if catalog else None
     if set(spec['files'])&AEC_RATE or spec.get('aecRate'):
         if set(spec['files'])!=AEC_RATE or not spec.get('aecRate') or spec['workers'] or spec.get('guest') or spec.get('ownerPairing'):raise ValueError('Incorrect reviewed reference-rate AEC scope')
+    if set(spec['files'])&REUSE_STREAM or spec.get('reuseStream'):
+        if set(spec['files'])!=REUSE_STREAM or not spec.get('reuseStream') or spec['workers'] or spec.get('guest') or spec.get('ownerPairing'):raise ValueError('Incorrect reviewed RE-USE post-AEC scope')
     shared_map=bool(set(spec['files'])&SHARED_MAP)
     if shared_map and (set(spec['files'])!=SHARED_MAP or spec['workers'] or not spec.get('sharedMap')):raise ValueError('Incorrect shared map scope')
     guest_dimensions=bool(set(spec['files'])&GUEST_DIMENSIONS)

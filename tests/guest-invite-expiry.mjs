@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {generateKeyPairSync,sign,randomBytes,createHash} from 'node:crypto';
+import {GuestStore as PriorStore} from './fixtures/invite-expiry-legacy/guest-store.mjs';
+import {GuestStore} from '../modules/guest/owner-release/server/guest-store.mjs';
+import {guestHandler} from '../modules/guest/owner-release/server/guest-handler.mjs';
+import {createGuestOwnerPolicy} from '../modules/guest/owner-release/server/guest-owner-policy.mjs';
+import {guestHouseholdAuthority} from '../modules/guest/owner-release/server/guest-household-authority.mjs';
+import {createGuestOwnerRequester} from '../modules/owner/housebot-app/guest-owner-requester.mjs';
+const dir=await mkdtemp(join(tmpdir(),'guest-expiry-generated-'));
+let now=Date.now(),base=now;const recovery=randomBytes(32),file=join(dir,'state.sqlite'),owner='owner-generated',origin='https://fixture.invalid',token=randomBytes(32).toString('base64url');
+const caps=[{op:'intercom.audio.request',resource:'home-intercom',label:'Audio'}];
+const key=()=>{const k=generateKeyPairSync('ec',{namedCurve:'prime256v1'});return {pub:k.publicKey.export({format:'jwk'}),sig:x=>sign('sha256',Buffer.from(x),{key:k.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')}};
+let store;
+try{
+const old=new PriorStore(file,{now:()=>now,inviteRecoveryKey:recovery});
+const priorPrivate=old.issue(owner,'owner-test-full-home',caps,{ttlMs:120000,name:'Legacy guest',accessDurationMs:600000,preset:'audio-caller'});
+const priorPublic=old.issuePublicLink(owner,'owner-test-full-home',caps,{preset:'audio-caller',ttlMs:600000,maxUses:5,label:'Legacy public'});
+const oldKey=key(),oldChallenge=old.claimChallenge(priorPrivate.secret,oldKey.pub),oldGrant=old.claim(oldChallenge.challengeId,oldKey.sig(oldChallenge.signingText));
+const oldPubKey=key(),oldPubChallenge=old.publicLinks.claimChallenge(priorPublic.secret,oldPubKey.pub,'Legacy caller'),oldPubGrant=old.publicLinks.claim(oldPubChallenge.challengeId,oldPubKey.sig(oldPubChallenge.signingText));
+old.close();
+store=new GuestStore(file,{now:()=>now,inviteRecoveryKey:recovery});
+assert.equal(store.getGrant(oldGrant.grantId).accessExpires,priorPrivate.accessExpires);
+assert.equal(store.getGrant(oldPubGrant.grantId).accessExpires,priorPublic.expires);
+assert.equal(store.publicLinks.list(owner).find(x=>x.linkId===priorPublic.linkId).accessExpires,priorPublic.expires);
+const auth=guestHouseholdAuthority({transportOwner:()=>owner,desktopHash:createHash('sha256').update(token).digest('base64url')});
+const read=[{op:'map.live.read',resource:'generated-room',label:'Room'}],call=['audio','video'].map(kind=>({op:'intercom.'+kind+'.request',resource:'home-intercom',label:kind}));
+const policy=createGuestOwnerPolicy({realReadCaps:read,readyIntercomCaps:()=>call});
+const handler=guestHandler({store,origin,resolveOwner:auth.resolve,collect:async req=>Buffer.from(JSON.stringify(req.payload)),send:(res,status,body)=>Object.assign(res,{status,body}),ownerPolicy:policy});
+const route=async(path,payload,headers={origin})=>{const out={};await handler({method:'POST',headers,payload},out,'/v1/housebot-guest/'+path);return out};
+const requester=createGuestOwnerRequester({origin,ownerCode:owner,desktopToken:token,authority:{lookup:async id=>id==='owner-app'?{owner,scope:'housebot-app'}:null},activeOwner:()=>owner,fetchImpl:async(url,opt)=>{const res=await route(url.split('/').at(-1),JSON.parse(opt.body),opt.headers);return new Response(res.body,{status:res.status})}});
+const ctx={viewerId:'owner-app',active:()=>true},ownerOp=(op,input)=>requester.request({op,input},ctx);
+const createPrivate=(options)=>ownerOp('guest.owner.invite',{name:'Generated',preset:'audio-caller',accessExpiryBasis:'redemption',...options});
+const createPublic=(options)=>ownerOp('guest.owner.public-link-create',{preset:'audio-caller',maxUses:null,label:'Generated link',accessExpiryBasis:'redemption',...options});
+async function guestOp(path,args){const r=await route(path,args);const j=JSON.parse(r.body);if(!j.ok)throw Error(j.error);return j.result}
+async function claim(i,pub=false,k=key()){const c=await guestOp(pub?'public-claim-challenge':'claim-challenge',{secret:i.secret,publicKey:k.pub,...(pub?{name:'Generated caller'}:{})});return {grant:await guestOp(pub?'public-claim':'claim',{challengeId:c.challengeId,signature:k.sig(c.signingText)}),k}}
+const p=await createPrivate({redeemWindowMs:null,accessDurationMs:2000,permanent:false});
+assert.equal(p.redeemExpires,null);assert.equal(p.accessDurationMs,2000);assert.equal(p.permanent,false);assert.equal(p.accessExpires,null);
+now+=5000;assert.equal((await guestOp('preview',{secret:p.secret})).redeemExpires,null);
+const pClaim=(await claim(p)).grant;assert.equal(pClaim.accessExpires,now+2000);
+await assert.rejects(()=>claim(p)); // private remains one-time.
+now+=2001;store.sweepExpired();assert.equal(store.getGrant(pClaim.grantId).state,'expired');
+const pPerm=await createPrivate({redeemWindowMs:1000,accessDurationMs:null,permanent:true});const pPermClaim=(await claim(pPerm)).grant;
+now+=2000;assert.equal(store.getGrant(pPermClaim.grantId).state,'accepted');assert.equal(pPermClaim.accessExpires,null);
+const pub=await createPublic({ttlMs:1000,accessDurationMs:null});
+const {grant:pubGrant,k:pubKey}=await claim(pub,true);now+=2000;store.sweepExpired();
+assert.equal(store.getGrant(pubGrant.grantId).state,'accepted');await assert.rejects(()=>claim(pub,true));
+const listed=store.publicLinks.list(owner).find(x=>x.linkId===pub.linkId);assert.equal(listed.state,'expired');assert.equal(listed.hasActiveAccess,true);assert.equal(listed.copyAvailable,false);
+const recover=await guestOp('public-recover-challenge',{secret:pub.secret,publicKey:pubKey.pub});
+assert.equal((await guestOp('public-recover',{challengeId:recover.challengeId,signature:pubKey.sig(recover.signingText)})).grantId,pubGrant.grantId);
+await ownerOp('guest.owner.public-link-revoke',{linkId:pub.linkId});assert.equal(store.getGrant(pubGrant.grantId),undefined);
+const unlimited=await createPublic({ttlMs:null,accessDurationMs:1000});now+=10000;
+const a=await claim(unlimited,true);now+=500;const b=await claim(unlimited,true);assert.equal(a.grant.accessExpires+500,b.grant.accessExpires);
+now+=501;store.sweepExpired();assert.equal(store.getGrant(a.grant.grantId).state,'expired');assert.equal(store.getGrant(b.grant.grantId).state,'accepted');await assert.rejects(()=>claim(unlimited,true,a.k));
+const recent=await createPrivate({redeemWindowMs:2000,accessDurationMs:1000});assert.equal(recent.redeemExpires,now+2000);assert.equal(recent.accessDurationMs,1000);
+for(const p of [await createPrivate({redeemWindowMs:360000000000,accessDurationMs:720000000000}),await createPublic({ttlMs:360000000000,accessDurationMs:720000000000})])assert.equal(p.accessDurationMs,720000000000);
+await assert.rejects(()=>createPrivate({redeemWindowMs:Number.MAX_SAFE_INTEGER,accessDurationMs:null}),/Invitation expiry.*representable/);
+await assert.rejects(()=>createPrivate({redeemWindowMs:null,accessDurationMs:Number.MAX_SAFE_INTEGER}),/Access duration.*representable/);
+await assert.rejects(()=>createPublic({ttlMs:Number.MAX_SAFE_INTEGER,accessDurationMs:null}),/Invitation expiry.*representable/);
+await assert.rejects(()=>createPublic({ttlMs:null,accessDurationMs:Number.MAX_SAFE_INTEGER}),/Access duration.*representable/);
+await assert.rejects(()=>createPublic({ttlMs:-1,accessDurationMs:null}),/Invitation expiry.*positive/);
+await assert.rejects(()=>requester.request({op:'guest.owner.invite',input:{name:'No owner',preset:'audio-caller',redeemWindowMs:null,accessDurationMs:null,accessExpiryBasis:'redemption'}},{viewerId:'not-owner',active:()=>true}));
+assert.equal(store.getGrant(oldGrant.grantId).accessExpires,priorPrivate.accessExpires);
+assert.equal(store.getGrant(oldPubGrant.grantId).accessExpires,priorPublic.expires);
+console.log('PASS legacy generated database reopen and unchanged grants, private/public independent nullable expiry with access from redemption, exact signed owner/claim/recovery/revoke, independent staggered public access expiry, one-time private, large duration and overflow clear error');
+}finally{store?.close();await rm(dir,{recursive:true,force:true})}

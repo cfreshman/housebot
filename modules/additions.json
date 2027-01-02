@@ -21,11 +21,16 @@
   "H/research/native-camera-stage/native_room_compose_transport.py": "modules/sensors/native-camera/native_room_compose_transport.py",
   "H/research/question-loop-stage/acoustic_history.py": "modules/world/question-loop/acoustic_history.py",
   "H/research/question-loop-stage/acoustic_localization.py": "modules/world/question-loop/acoustic_localization.py",
+  "H/research/question-loop-stage/efficienttam_native_clip.py": "modules/world/question-loop/efficienttam_native_clip.py",
+  "H/research/question-loop-stage/efficienttam_worker.py": "modules/world/question-loop/efficienttam_worker.py",
+  "H/research/question-loop-stage/object_mask_history.py": "modules/world/question-loop/object_mask_history.py",
   "H/research/room-capture-index-20261231/current_map_authority.py": "modules/mapping/room-capture-index/current_map_authority.py",
+  "H/research/room-capture-index-20261231/scan_semantic_evidence.py": "modules/mapping/room-capture-index/scan_semantic_evidence.py",
   "H/research/room-capture-index-20261231/weekly_map_archive.py": "modules/mapping/room-capture-index/weekly_map_archive.py",
   "H/research/spectate/guest-full-stage/registered-camera-snapshot.mjs": "modules/guest/spectate/guest-full-stage/registered-camera-snapshot.mjs",
   "H/research/standard-task-planner/graph_plan.py": "modules/intelligence/graph_plan.py",
   "H/src/housebot/interfaces/splat-viewer/current-preview.html": "modules/home/interfaces/splat-viewer/current-preview.html",
+  "T/Housebot/intercom/reuse_streaming_enhancer.py": "modules/intercom/reuse_streaming_enhancer.py",
   "T/HousebotConversation/owner-context.mjs": "modules/intelligence/owner-context.mjs",
   "T/HousebotConversation/registration-graph-evidence.cjs": "modules/adapters/gtsam-provider/registration-graph-evidence.cjs",
   "T/HousebotConversation/room-place-evidence.cjs": "modules/adapters/hydra-room-provider/room-place-evidence.cjs",
@@ -35,9 +40,5 @@
   "T/control/owner-grant-reader.mjs": "modules/harness/control/owner-grant-reader.mjs",
   "T/control/paired-device-ingress.mjs": "modules/harness/control/paired-device-ingress.mjs",
   "T/control/receiver-transaction.mjs": "modules/harness/control/receiver-transaction.mjs",
-  "T/messages/site/drizzle/0022_owner_device_approval_targets.sql": "modules/relay/migrations/0022_owner_device_approval_targets.sql",
-  "H/research/room-capture-index-20261231/scan_semantic_evidence.py": "modules/mapping/room-capture-index/scan_semantic_evidence.py",
-  "H/research/question-loop-stage/efficienttam_native_clip.py": "modules/world/question-loop/efficienttam_native_clip.py",
-  "H/research/question-loop-stage/object_mask_history.py": "modules/world/question-loop/object_mask_history.py",
-  "H/research/question-loop-stage/efficienttam_worker.py": "modules/world/question-loop/efficienttam_worker.py"
+  "T/messages/site/drizzle/0022_owner_device_approval_targets.sql": "modules/relay/migrations/0022_owner_device_approval_targets.sql"
 }

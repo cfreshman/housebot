@@ -72,8 +72,8 @@ def select_references(call,mode,destinations,refs,gen,start):
   chosen.extend(r for r in selected if not r.silent)
  return chosen,sorted(set(missing)),digital
 class SelectiveIntercomAEC:
- def __init__(self,filter_factory=None,denoiser=None):
-  self.factory=filter_factory;self.denoiser=denoiser;self.native_denoiser=None;self.bank=None;self.signature=None;self.trained=0
+ def __init__(self,filter_factory=None,denoiser=None,denoiser_factory=None):
+  self.factory=filter_factory;self.denoiser=denoiser;self.denoiser_factory=denoiser_factory;self.native_denoiser=None;self.bank=None;self.signature=None;self.trained=0
  def reset(self):
   if self.bank and hasattr(self.bank,"close"):self.bank.close()
   self.bank=None;self.signature=None;self.trained=0
@@ -111,11 +111,12 @@ class SelectiveIntercomAEC:
    try:
     if self.denoiser is None and self.native_denoiser is None:
      from intercom_ambient_denoise_candidate import AmbientDenoiser
-     self.native_denoiser=AmbientDenoiser()
+     self.native_denoiser=(self.denoiser_factory or AmbientDenoiser)()
     d=self.denoiser or self.native_denoiser
     z=np.asarray(d(y),dtype=np.int16)
     if z.shape!=y.shape:raise ValueError("denoiser changed sample lattice")
-    y=z;quality["denoise"]=True;quality["denoiseDelaySamples"]=getattr(d,"delay_samples",0)
+    from intercom_ambient_denoise_candidate import denoise_quality
+    y=z;quality.update(denoise_quality(d))
    except (ImportError,OSError,RuntimeError):quality["denoiseUnavailable"]=True
   else:self._close_denoise()
   return y,quality
