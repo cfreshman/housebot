@@ -10,6 +10,11 @@ from slide_client import SlideClient,actual_slide
 from wiki_qr import TitleCache
 ROOT=Path(__file__).resolve().parent
 WORK=ROOT.parent
+# Both existing layouts use the same shared Station artwork presenter. The
+# ordinary assembled path is preferred; legacy Kiosk runs beside the current
+# experimental Station directory. This is a fixed read-only local module.
+MEDIA_PRESENTER=WORK.parent/'Station'/'experimental'/'generic'/'station-generic-media.mjs'
+if not MEDIA_PRESENTER.is_file():MEDIA_PRESENTER=WORK/'station-experimental'/'generic'/'station-generic-media.mjs'
 THREED=Path('D:/turtle-hares/kiosk3d-archive');MUSIC=WORK.parent/'Kiosk'/'MusicVisualizer'
 THREE=WORK/'dot-pinball-lab-20261226'/'main-current'/'node_modules'/'three';TLS=WORK/'dot-kiosk-archive'/'archive-tls';K2='http://127.0.0.1:18771'
 ID=re.compile(r'run-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z')
@@ -55,6 +60,44 @@ def features():
     try:
         with urllib.request.urlopen('http://127.0.0.1:18772/api/features',timeout=1) as r:return clean_packet(json.load(r)) or silence()
     except Exception:return silence()
+class NowPlaying:
+    """One cached projection from the existing Station feature-stream media event.
+    No playback/provider calls, artwork, IDs or other media metadata exposed.
+    """
+    def __init__(self,clock=NOW):self.clock=clock;self.lock=threading.Lock();self.receipt=None
+    def accept(self,sample):
+        if not isinstance(sample,dict) or type(sample.get('at')) is not int:return
+        with self.lock:
+            if self.receipt is not None and sample['at']<=self.receipt['at']:return
+            v=sample.get('value');v=v if isinstance(v,dict) else {};self.receipt={'at':sample['at'],'error':bool(sample.get('error')),'value':{'state':v.get('state'),'title':v.get('title'),'artist':v.get('artist'),'stationTitle':v.get('stationTitle'),'source':v.get('source'),'metadataState':v.get('metadataState'),'stationId':v.get('stationId'),'art':v.get('art')}}
+    def current(self):
+        with self.lock:r=self.receipt
+        if not r or r.get('error') or not -1000<=self.clock()-r['at']<35000:return None
+        v=r.get('value');title=v.get('title') if isinstance(v,dict) else None
+        if not isinstance(title,str) or not title.strip() or v.get('state')!='playing':return None
+        artist=v.get('artist') or v.get('stationTitle') or ''
+        return {'title':title.strip(),'artist':artist.strip() if isinstance(artist,str) else '', 'cover':{k:v.get(k) for k in ('source','metadataState','stationId','art')}}
+    def listen(self):
+        while True:
+            try:
+                req=urllib.request.Request('http://127.0.0.1:18772/api/features',headers={'Accept':'text/event-stream'})
+                with urllib.request.urlopen(req,timeout=5) as stream:
+                    if not stream.headers.get('Content-Type','').startswith('text/event-stream'):raise ValueError('Expected existing feature stream')
+                    event='';data=[]
+                    while True:
+                        line=stream.readline(65537)
+                        if not line or len(line)>65536:break
+                        line=line.decode('utf-8').rstrip('\r\n')
+                        if not line:
+                            if event=='media' and data:
+                                try:self.accept(json.loads('\n'.join(data)))
+                                except (ValueError,TypeError):pass
+                            event='';data=[]
+                        elif line.startswith('event:'):event=line[6:].lstrip()
+                        elif event=='media' and line.startswith('data:'):data.append(line[5:].lstrip())
+            except (OSError,ValueError,UnicodeError):pass
+            time.sleep(2)
+
 def record_actual_display(item):
     # An actual visible child's WebGL frame was acknowledged. Never mutate latest.json.
     old=THREED/'displayed.json';record={'id':item['id'],'modelSha256':item['sha256'],'displayedAt':NOW()}
@@ -62,7 +105,7 @@ def record_actual_display(item):
     tmp.write_text(json.dumps(record)+'\n');os.replace(tmp,old)
 class App:
     def __init__(self,state,port,sim=None,slide=None):
-        self.q=QueueState(state,NOW);self.lock=threading.RLock();self.port=port;self.sim=sim or SimClient(tls=TLS);self.slide=slide or SlideClient(tls=TLS);self.wiki=TitleCache(ROOT/'wiki-qr-cache');self.foreground=Foreground(state.with_name(state.stem+'-foreground.json'),NOW)
+        self.q=QueueState(state,NOW);self.lock=threading.RLock();self.port=port;self.now_playing=NowPlaying();self.sim=sim or SimClient(tls=TLS);self.slide=slide or SlideClient(tls=TLS);self.wiki=TitleCache(ROOT/'wiki-qr-cache');self.foreground=Foreground(state.with_name(state.stem+'-foreground.json'),NOW)
     def scan(self):
         while True:
             try:
@@ -94,7 +137,7 @@ class App:
             if self.foreground.selected():
                 self.q.heartbeat(NOW(),False)
                 self.foreground.heartbeat(d['visible'],d['token'],d['ready'],d['failed'])
-                return self.snapshot()
+                return {**self.snapshot(),'nowPlaying':self.now_playing.current()}
             snapshot,shown=self.q.heartbeat(NOW(),d['visible'],d['token'],d['ready'],d['failed'])
             c=snapshot['current']
             if c and d['visible'] and d['ready'] and d['token']==c['token'] and c['item']['kind']=='3d':
@@ -109,7 +152,7 @@ class App:
                     out=ROOT/'slide-displayed.json';tmp=out.with_name('slide-displayed-'+uuid.uuid4().hex+'.tmp')
                     tmp.write_text(json.dumps({'id':shown['id'],'sha256':shown['sha256'],'name':shown['name'],'displayedAt':NOW()})+'\n');os.replace(tmp,out)
                 except OSError as exc:print('Slide display receipt unavailable:',type(exc).__name__,flush=True)
-            return snapshot
+            return {**snapshot,'nowPlaying':self.now_playing.current()}
 def handler(app):
  class Handler(BaseHTTPRequestHandler):
     def log_message(self,*_):pass
@@ -129,6 +172,7 @@ def handler(app):
         if u.path=='/status':
             with app.lock:return self.send(app.snapshot())
         if u.path=='/':return self.file(ROOT/'web'/'index.html','text/html; charset=utf-8')
+        if u.path=='/station-media-presenter.mjs':return self.file(MEDIA_PRESENTER,'text/javascript')
         routes={'/controller.js':('controller.js','text/javascript'),'/art2d':('art2d.html','text/html; charset=utf-8'),'/art2d.js':('art2d.js','text/javascript'),'/art3d':('art3d.html','text/html; charset=utf-8'),'/art3d.js':('art3d.js','text/javascript'),'/artsim':('artsim.html','text/html; charset=utf-8'),'/artsim.js':('artsim.js','text/javascript'),'/artslide':('artslide.html','text/html; charset=utf-8'),'/artslide.js':('artslide.js','text/javascript'),'/music':('music.html','text/html; charset=utf-8'),'/visualizer.js':('visualizer.js','text/javascript')}
         if u.path in routes:
             n,k=routes[u.path];return self.file(ROOT/'web'/n,k)
@@ -251,4 +295,7 @@ def handler(app):
  return Handler
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--port',type=int,default=18776);p.add_argument('--state',type=Path,default=ROOT/'queue.json');a=p.parse_args()
-    app=App(a.state,a.port);server=ThreadingHTTPServer(('127.0.0.1',a.port),handler(app));threading.Thread(target=app.scan,daemon=True).start();server.serve_forever()
+    app=App(a.state,a.port);server=ThreadingHTTPServer(('127.0.0.1',a.port),handler(app));threading.Thread(target=app.scan,daemon=True).start();threading.Thread(target=app.now_playing.listen,daemon=True).start()
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:server.server_close()
