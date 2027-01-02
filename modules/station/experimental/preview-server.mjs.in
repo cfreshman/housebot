@@ -2,6 +2,7 @@ import {readExternalCameraFeed} from './external-camera-preview.mjs'
 import {readLatestSenseQuery} from './station-housebot-sense-read.mjs';
 import {housebotPairingRoute} from './station-housebot-pairing-route.mjs';
 import {housebotIntercomRoute} from './station-housebot-intercom-route.mjs';
+import {housebotGuestFeedRoute} from './station-housebot-guest-feed-route.mjs';
 import {livingStatsRoute} from './living-stats-route.mjs';
 import {readWakeFeedback} from './housebot-wake-feedback.mjs';
 import {preference,setPreference} from '../../messages/native-voice.mjs';
@@ -110,6 +111,7 @@ http.createServer(async(req,res)=>{
  if(req.url?.startsWith('/api/housebot/video/')){await proxyHousebotVideo(req,res,new URL(req.url,'http://127.0.0.1').pathname);return}
  if(req.url?.startsWith('/api/housebot/pairing')&&await housebotPairingRoute(req,res))return;
  if(req.url?.startsWith('/api/housebot/intercom')&&await housebotIntercomRoute(req,res))return;
+ if(req.url?.startsWith('/api/housebot/guest-feeds')&&await housebotGuestFeedRoute(req,res))return;
  if(req.url==='/api/jarvis/control'){
   const reply=(code,value)=>{res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))};
   const pauseMarker=join(here,'../../work/housebot-wake/station-paused');

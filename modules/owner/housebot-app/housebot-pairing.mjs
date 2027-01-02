@@ -51,10 +51,11 @@ export function createPairAuthority({file,origin,publicOrigin=origin,publicPath=
  async function listSensorViewers(){const current=owner();if(!current)throw Error('Owner unavailable');const db=await read();if(owner()!==current)throw Error('Owner changed');return db.grants.filter(x=>x.owner===current&&x.scope==='housebot-sensor').map(x=>x.viewerId)}
  return {status,issue,admit,lookup,listSensorViewers,manageSensor:enrollment.manage}
 }
-export function startPairingLoopback(authority,{port=18784,stationIntercom=null}={}){
+export function startPairingLoopback(authority,{port=18784,stationIntercom=null,stationGuestFeeds=null}={}){
  const server=createServer(async(req,res)=>{
   const reply=(status,data)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'private, no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))}
   if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!=='127.0.0.1:'+port)return reply(404,{error:'Unavailable'})
+  if(req.url==='/guest-feeds'&&stationGuestFeeds){try{if(req.method!=='POST'||!String(req.headers['content-type']).startsWith('application/json'))return reply(405,{error:'Unavailable'});let raw='';for await(const b of req){raw+=b;if(raw.length>2048)return reply(413,{error:'Request too large'})}const input=JSON.parse(raw);if(input?.action!=='list'||Object.keys(input).length!==1)return reply(400,{error:'Invalid request'});return reply(200,await stationGuestFeeds())}catch{return reply(503,{error:'Feed unavailable'})}}
   if(req.url==='/intercom'&&stationIntercom){try{if(req.method!=='POST'||!String(req.headers['content-type']).startsWith('application/json'))return reply(405,{error:'Unavailable'});let raw='';for await(const b of req){raw+=b;if(raw.length>2048)return reply(413,{error:'Request too large'})}return reply(200,await stationIntercom(JSON.parse(raw)))}catch{return reply(503,{error:'Intercom unavailable'})}}
   if(req.url!=='/pairing')return reply(404,{error:'Unavailable'})
   try{if(req.method==='GET')return reply(200,await authority.status())

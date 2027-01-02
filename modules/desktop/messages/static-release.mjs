@@ -13,10 +13,16 @@ export function stampStaticRelease(data,version){if(!format.test(version))throw 
 const readSite=site=>Object.fromEntries(files.map(f=>[f,readFileSync(join(site,f),'utf8')]));
 export async function verifyStaticRelease(origin,expected){const data={};for(const f of files){const url=new URL(f==='shell.html'?'/':'/'+f.slice(7),origin);url.searchParams.set('release-preflight',Date.now());const r=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error(f+' HTTP '+r.status);data[f]=await r.text()}const status=inspectStaticRelease(data);if(expected&&status.marker!==expected)throw Error('Expected '+expected+' but actual '+status.marker);return status}
 // Exact vendor-independent static overlay installer. Payload contains only public assets.
-export function installStaticRelease({stage,root,mode='check'}){
+export function installStaticRelease({stage,root,mode='check',scope='full',manifestSha=null}){
  stage=resolve(stage);root=resolve(root);if(!['check','activate','restore'].includes(mode))throw Error('Invalid install mode');
- const rows=JSON.parse(readFileSync(join(stage,'static-manifest.json'),'utf8')),names=rows.map(r=>r.target);
- if(!Array.isArray(rows)||new Set(names).size!==names.length||files.some(f=>!names.includes('site/'+f)))throw Error('Static manifest must include each release stamp once');
+ const manifest=readFileSync(join(stage,'static-manifest.json')),rows=JSON.parse(manifest),names=Array.isArray(rows)?rows.map(r=>r.target):[];
+ if(!Array.isArray(rows)||!rows.length||new Set(names).size!==names.length)throw Error('Invalid static manifest scope');
+ if(!['full','housebot-existing'].includes(scope))throw Error('Unknown static release scope');
+ const scoped=scope==='housebot-existing';
+ if(scoped){
+  if(!/^[a-f0-9]{64}$/.test(manifestSha||'')||createHash('sha256').update(manifest).digest('hex')!==manifestSha)throw Error('Scoped manifest sha mismatch');
+  if(rows.some(r=>!r.target.startsWith('site/public/housebot/')||r.before===null))throw Error('Scoped Housebot release requires existing Housebot assets only');
+ }else if(files.some(f=>!names.includes('site/'+f)))throw Error('Static manifest must include each release stamp once');
  const valid=/^site\/(?:shell\.html|public\/(?:[\w.-]+\/)*[\w.-]+)$/;
  const hex=/^[a-f0-9]{64}$/;for(const row of rows)if(!valid.test(row.target)||row.target.split('/').some(p=>p==='.'||p==='..')||(row.before!==null&&!hex.test(row.before))||!hex.test(row.after))throw Error('Unsafe static manifest item');
  const hash=f=>createHash('sha256').update(readFileSync(f)).digest('hex');
@@ -25,17 +31,17 @@ export function installStaticRelease({stage,root,mode='check'}){
  for(const row of rows){if(digest(root,row.target,row[restoring?'after':'before'])!==row[restoring?'after':'before']||(row[restoring?'before':'after']!==null&&digest(payload,row.target,row[restoring?'before':'after'])!==row[restoring?'before':'after']))throw Error('Static CAS mismatch '+row.target)}
  // Before normal activation, the actual outgoing release must be coherent.
  // A rollback may restore known pre-existing damage; do not claim it is healthy.
- if(!restoring)inspectStaticRelease(readSite(join(payload,'site')));
+ const stampState=()=>({versions:inspectStaticRelease(readSite(join(root,'site'))),hashes:files.map(f=>hash(safe(root,'site/'+f)))});const stable=scoped?stampState():null;if(!scoped&&!restoring)inspectStaticRelease(readSite(join(payload,'site')));
  if(mode==='check')return {mode,files:names.length};
  const backup=join(stage,'rollback');
  if(!restoring){mkdirSync(backup);for(const row of rows){if(row.before===null)continue;const dest=join(backup,row.target);mkdirSync(dirname(dest),{recursive:true});copyFileSync(safe(root,row.target),dest,constants.COPYFILE_EXCL);if(hash(dest)!==row.before)throw Error('Backup verification failed '+row.target)}}
  const swap=(from,to)=>{const st=existsSync(to)?lstatSync(to):lstatSync(dirname(to)),tmp=to+'.static-release-'+randomUUID();copyFileSync(from,tmp,constants.COPYFILE_EXCL);chmodSync(tmp,existsSync(to)?st.mode&0o777:0o644);if(process.getuid?.()===0)chownSync(tmp,st.uid,st.gid);renameSync(tmp,to)};
  const apply=(row,from,want)=>{const current=safe(root,row.target,true),to=join(root,row.target);if(want===null){if(current)unlinkSync(current)}else swap(safe(from,row.target),to);if(digest(root,row.target,want)!==want)throw Error('Static activation hash mismatch '+row.target)};const changed=[];
- try{for(const row of ordered){changed.push(row);apply(row,payload,row[restoring?'before':'after'])}if(!restoring)inspectStaticRelease(readSite(join(root,'site')))}
+ try{for(const row of ordered){changed.push(row);apply(row,payload,row[restoring?'before':'after'])}if(scoped){const after=stampState();if(JSON.stringify(after)!==JSON.stringify(stable))throw Error('Unrelated release stamps changed')}else if(!restoring)inspectStaticRelease(readSite(join(root,'site')))}
  catch(e){const reverse=restoring?join(stage,'static-payload'):backup;for(const row of changed.filter(r=>r.target!=='site/public/release.json').concat(changed.filter(r=>r.target==='site/public/release.json')))apply(row,reverse,row[restoring?'after':'before']);throw e}
  return {mode,files:names.length};
 }
 
 
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){const [op,arg,version,option]=process.argv.slice(2);if(op==='check'){console.log(JSON.stringify(inspectStaticRelease(readSite(resolve(arg)))))}else if(op==='stamp'){const site=resolve(arg),data=readSite(site);if(option!=='--repair-inconsistent-base')inspectStaticRelease(data);const next=stampStaticRelease(data,version);for(const f of files)writeFileSync(join(site,f),next[f]);console.log(JSON.stringify(inspectStaticRelease(readSite(site))))}else if(op==='install'){console.log(JSON.stringify(installStaticRelease({stage:arg,root:version,mode:option||'check'})))}else if(op==='verify'){console.log(JSON.stringify(await verifyStaticRelease(arg,version)))}else throw Error('Usage: static-release.mjs check SITE | stamp SITE VERSION [--repair-inconsistent-base] | verify ORIGIN [VERSION] | install STAGE ROOT check|activate|restore')}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){const [op,arg,version,option,digest]=process.argv.slice(2);if(op==='check'){console.log(JSON.stringify(inspectStaticRelease(readSite(resolve(arg)))))}else if(op==='stamp'){const site=resolve(arg),data=readSite(site);if(option!=='--repair-inconsistent-base')inspectStaticRelease(data);const next=stampStaticRelease(data,version);for(const f of files)writeFileSync(join(site,f),next[f]);console.log(JSON.stringify(inspectStaticRelease(readSite(site))))}else if(op==='install'){console.log(JSON.stringify(installStaticRelease({stage:arg,root:version,mode:option||'check'})))}else if(op==='install-housebot-scoped'){console.log(JSON.stringify(installStaticRelease({stage:arg,root:version,mode:option||'check',scope:'housebot-existing',manifestSha:digest})))}else if(op==='verify'){console.log(JSON.stringify(await verifyStaticRelease(arg,version)))}else throw Error('Usage: static-release.mjs check SITE | stamp SITE VERSION [--repair-inconsistent-base] | verify ORIGIN [VERSION] | install STAGE ROOT check|activate|restore | install-housebot-scoped STAGE ROOT check|activate|restore MANIFEST_SHA')}
 

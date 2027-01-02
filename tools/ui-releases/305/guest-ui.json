@@ -1,0 +1,77 @@
+{
+  "public/housebot/guest/guest-feed-overlay.mjs": {
+    "before": "7b815c3126e35ac963b28695fc6ff09f9f9b6e05cc1b1f88b0c372b42d474b4e",
+    "after": "965dac837f3e549f2ba09bac312f65fed75495124faa320bae9e81993b4292fe",
+    "patches": [
+      [
+        4528,
+        4528,
+        " const heldTilt=1.85,heldBounds=new THREE.Box3(),mouthLocal=new THREE.Vector3(0,39.5,0);\n jar.rotation.set(.14,.35,heldTilt);jar.updateMatrixWorld(true);heldBounds.setFromObject(jar,true);const gripOffset={x:heldBounds.max.x,y:heldBounds.min.y};\n"
+      ],
+      [
+        4679,
+        4679,
+        " function placeHeld(x,y){place(x-gripOffset.x,y+gripOffset.y,heldTilt);const mouth=mouthLocal.clone().applyEuler(jar.rotation).add(jar.position);return {x:mouth.x,y:-mouth.y};}\n"
+      ],
+      [
+        5459,
+        5480,
+        "-18-Math.random()*45"
+      ],
+      [
+        6722,
+        6955,
+        "Held(e.clientX,e.clientY);render()});\n button.addEventListener('pointermove',e=>{if(held!==e.pointerId)return;const r=visibleRoom();if(!r){release();return}const mouth=placeHeld(e.clientX,e.clientY)"
+      ],
+      [
+        7374,
+        7438,
+        "-20,rest.y+8))return;e.preventDefault();void dispense({x:rest.x-"
+      ]
+    ]
+  },
+  "public/housebot/guest/guest.mjs": {
+    "before": "07001b75b4cb4c58aaba366bcc6ccd731569d2407725e191a92d796662625d6c",
+    "after": "9da650647ca9fa5b8530b5b2c72b27f5d88d54f2e4854c97f4e2abd7888d7b77",
+    "patches": [
+      [
+        354,
+        355,
+        "965dac837f3e549f"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "b0ec5a0a4543a253b636cba143dc48a23c01f7ab1a18dfb13c7c7316d80cf6eb",
+    "after": "99fdf135a4a44d480e0f060659e0e0f006043ff193621a61fbbd952b552af2ff",
+    "patches": [
+      [
+        3840,
+        3854,
+        "9da650647ca9fa5b"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-guest.mjs": {
+    "before": "d9cc081f8cf32949b401c2bd165d5d7c8ef48d1f13fc341437c8b643128e55a8",
+    "after": "910187b7f008ccc693239494f7136ecaf4320dc0c255d6abcf23b22cffc6d840",
+    "patches": [
+      [
+        354,
+        355,
+        "965dac837f3e549f"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "6f56a249107b70cd6c79df0df196e4a155661509064640456aa8d2682493f590",
+    "after": "1ea27cf36a47c8f6882ccd8dc1153a04d473e809ebf8f420348289fc89030ac4",
+    "patches": [
+      [
+        3864,
+        3878,
+        "910187b7f008ccc6"
+      ]
+    ]
+  }
+}

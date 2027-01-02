@@ -1,0 +1,154 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "7d1fe76ba4dd1ca90bab486bdf99a008cc06f7bbc9f7e0105dcd8022b421bb75",
+    "after": "26f9d643088e768053e3ae25a58b27752b6a50f03592baa56347b6670296f1b4",
+    "patches": [
+      [
+        316,
+        330,
+        "a3f04c780ae8b57a"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "987c59377cd7549f80061d05fd376482f38fc3bf3f7f44baf4f80a067e4c8c2c",
+    "after": "912d31dc6b31ca003dd1a1acc5cb2a02bf26a11086dd086a766f7cb1759525d8",
+    "patches": [
+      [
+        1676,
+        1689,
+        "6f9d643088e7680"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "36f22c1c1a86aa17421bc2398ea41645ab60897d81fd51bdfe5a96eea86292bb",
+    "after": "7751b1b98d12d13c8be62590b1bee1007b7dbcbf67517aafb774f4e06c2289d2",
+    "patches": [
+      [
+        316,
+        330,
+        "a3f04c780ae8b57a"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "5f68cd2ec5d3ef3b6161c22e7e451a9a5757e04d1bdbf24f409abb98f981ac4a",
+    "after": "7cd4c4878a24d89e5466c522bc12305b60a5e9fc4b749e92c614910125c371e8",
+    "patches": [
+      [
+        1757,
+        1771,
+        "7751b1b98d12d13c"
+      ]
+    ]
+  },
+  "site/public/housebot/shared-room-camera.mjs": {
+    "before": "8b560bc2cd86815cae1be514ba94079475e53bf34504814aa1892ce600082d8e",
+    "after": "a3f04c780ae8b57aa707afa58ad0eb4bbbef515461ad92f5d0cbdf121afb8c17",
+    "patches": [
+      [
+        18345,
+        18774,
+        ",normalLoading='—',roomStatusOverride=null;const paintRoomStatus=()=>{const value=roomStatusOverride??normalLoading;loading.hidden=roomStatusOverride===null&&roomComplete;if(loading.textContent!==value)loading.textContent=value};box.addEventListener('housebot-room-status-override',event=>{if(event.detail!==null&&typeof event.detail!=='string')return;roomStatusOverride=event.detail;paintRoomStatus()});const showStage=text=>{const t=String(text);if(t==='Room ready'||t==='Original room ready'||t.startsWith('Measured 3D room unavailable:')||baseRoomReady&&roomViewer?.stats()?.bestLodLevel==='full'){roomComplete=true;paintRoomStatus()}};const showProgress=({percent}={})=>{if(roomComplete||!Number.isInteger(percent)||percent<0||percent>99)return;normalLoading=percent+'%';paintRoomStatus()"
+      ]
+    ]
+  },
+  "site/shell.html": {
+    "before": "6dbc033495d45a92ee72e3545250a4726417b175d004694b2fcc2fbcdb6a4f97",
+    "after": "24fd4685d495e75f9a32feb971999a28e25126b5d222ba415eda74210c8743aa",
+    "patches": [
+      [
+        854,
+        1121,
+        "8\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.308\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.308"
+      ],
+      [
+        1389,
+        1390,
+        "8"
+      ]
+    ]
+  },
+  "site/public/app.mjs": {
+    "before": "70bdffb5bcb817023bcf6660adf7062deced8c0068217ac28c2e6a6debd67241",
+    "after": "21d4021c86ac32d1a9f84aeab64f35c0924087a38c3d9972dcf68305766e3564",
+    "patches": [
+      [
+        94,
+        95,
+        "8"
+      ],
+      [
+        3320,
+        3321,
+        "8"
+      ]
+    ]
+  },
+  "site/public/harness-app.mjs": {
+    "before": "83349fbc0209d10416c292a51014bfca58fe3ecf9100ab79563c3a28f3317e52",
+    "after": "e24b59328419937d796a538c0c6e3cc853719481610dcbed8fa7d831a59a5025",
+    "patches": [
+      [
+        94,
+        95,
+        "8"
+      ],
+      [
+        3328,
+        3329,
+        "8"
+      ]
+    ]
+  },
+  "site/public/harness-new-shell.html": {
+    "before": "dd291d64bc5422d15c539dee1672e0fad4365bfd3aecfcdb8368a25671de7525",
+    "after": "d706d48f9f0b5c13adb0a716c68e314a1ea4ff092f6767dc0c15c93128f767a7",
+    "patches": [
+      [
+        870,
+        1137,
+        "8\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.308\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.308"
+      ],
+      [
+        1405,
+        1406,
+        "8"
+      ]
+    ]
+  },
+  "site/public/host-layout-worker.js": {
+    "before": "67eb9d4da1ebd99591f4f005f4e4928ac01078f90ebcaf387721ecac2ec27f51",
+    "after": "1ca821af95be989d54b1576ae2f01bb45c21aae77f695d7969a20c3b94947c14",
+    "patches": [
+      [
+        4893,
+        4894,
+        "8"
+      ]
+    ]
+  },
+  "site/public/release.json": {
+    "before": "8dda6911ee1767925192d00f4396cf31c11c5a345e250c9ce0ce0d47a8027b28",
+    "after": "7823825af2d90a8917b2eb7576ca060254d51fec235ab87aa16e44e9130db4ba",
+    "patches": [
+      [
+        25,
+        26,
+        "8"
+      ]
+    ]
+  },
+  "site/public/worker.js": {
+    "before": "86bbf546492cde431aaac8ecfc3bbfc82cf7a42a3369c91a680146667c0a7503",
+    "after": "24bb785c9810862dda81d15a63a8a99ef16afa4f71e68229e75df59b7eaf7008",
+    "patches": [
+      [
+        4799,
+        4800,
+        "8"
+      ]
+    ]
+  }
+}

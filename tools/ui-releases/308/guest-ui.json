@@ -1,0 +1,72 @@
+{
+  "public/housebot/guest/guest-feed-overlay.mjs": {
+    "before": "bd3f7eeb7f86624cae24d4d017707ad7ed003e555c76dfbb0a701b190b4fe094",
+    "after": "74ce4ae6eef4abb451f6f958d2921f11ef8b2a17d8e02fdef8daa07ab75a93b4",
+    "patches": [
+      [
+        2650,
+        2893,
+        "onst neck=new THREE.Mesh(new THREE.CylinderGeometry(22.5,22.5,5,32,1,true),material(0xe6eef5));neck.position.y=24;jar.add(neck);cylinder(24,24,13,33,material(0xffc836),cap);\n const rim=new THREE.Mesh(new THREE.RingGeometry(15.5,22.5,32),material(0xe6eef5));rim.rotation.x=-Math.PI/2;rim.position.y=26.5;jar.add(rim);\n const interiorWall=new THREE.Mesh(new THREE.CylinderGeometry(15.5,15.5,3.9,32,1,true),material(0x3b4650,{side:THREE.DoubleSide,roughness:.82}));interiorWall.position.y=24.55;jar.add(interiorWall);\n const opening=new THREE.Mesh(new THREE.CircleGeometry(15.5,32),material(0x18212a,{roughness:.82}));opening.rotation.x=-Math.PI/2;opening.position.y=22.6"
+      ],
+      [
+        4451,
+        4451,
+        " // A shallow, physically recessed handful of the same flakes, hidden by the seated lid.\n for(let i=0;i<23;i++){const angle=i*2.399963229728653,r=Math.sqrt((i+.5)/23)*12.4;const piece=new THREE.Mesh(flakeGeo,flakeMats[i%3]);piece.position.set(Math.cos(angle)*r,23.6+(i%3)*.36,Math.sin(angle)*r);piece.rotation.set((i%3-1)*.13,angle,.11*((i%5)-2));piece.scale.setScalar(.86+(i%4)*.08);jar.add(piece);}\n"
+      ],
+      [
+        6022,
+        6022,
+        " const showRoomStatus=text=>room.dispatchEvent(new CustomEvent('housebot-room-status-override',{detail:text}));\n"
+      ],
+      [
+        7190,
+        7725,
+        ";if(held!==null&&burst===record)showRoomStatus('Feeding complete')}else flash('Feed unavailable')}catch{if(!closed)flash('Feed unavailable')}}\n function release(){if(held!==null){try{button.releasePointerCapture(held)}catch{}}held=null;gesture=null;burst=null;showRoomStatus(null);button.style.cursor='grab';if(cap.parent!==jar)jar.add(cap);if(rest)place(rest.x,rest.y,0);render()}\n button.addEventListener('pointerdown',e=>{if(held!==null||!visibleRoom())return;e.preventDefault();held=e.pointerId;button.setPointerCapture(held);button.style.cursor='grabbing';gesture=createShakeGesture({threshold:14});burst={sent:false};showRoomStatus('Shake the flakes')"
+      ]
+    ]
+  },
+  "public/housebot/guest/guest.mjs": {
+    "before": "daa3c3d5f18fdb37c184a34d832233cc468fa5ce86c33d23c48e9df59c7c60cc",
+    "after": "8aada67a21bf25590ed5bbcaa11ae0fc8e41af13d1499ebdf08937a2c40c9138",
+    "patches": [
+      [
+        265,
+        370,
+        "a3f04c780ae8b57a';\r\nimport {mountGuestFeed} from '/housebot/guest/guest-feed-overlay.mjs?v=74ce4ae6eef4abb4"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "f8440555dece318bb87f295a417636f2fd462dd5a678d107f8c6ce549e95bb4f",
+    "after": "b86dfddd76e7184025b5d753c2227e66bcb09f371e1ec25f3c0392260f1fe4d9",
+    "patches": [
+      [
+        3840,
+        3856,
+        "8aada67a21bf2559"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-guest.mjs": {
+    "before": "90ad4ac3097b6daaff35ea7e8a13fc12ad2d21a58ce637c73f0407b836156e80",
+    "after": "e11ba90ca3e187c485fdbe3dc6d3ae6743d6ef666795cedf0393273c1666749b",
+    "patches": [
+      [
+        265,
+        370,
+        "a3f04c780ae8b57a';\r\nimport {mountGuestFeed} from '/housebot/guest/guest-feed-overlay.mjs?v=74ce4ae6eef4abb4"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "bb750410d9a011bfdc16d6a8774f45a0f38c40b14513eae40ee120ceb2878299",
+    "after": "cf4eef5906ce37050f2f1e5a9766bcb439357c9dd7f6dcf2ae6e94dcf6b0230b",
+    "patches": [
+      [
+        3864,
+        3880,
+        "e11ba90ca3e187c4"
+      ]
+    ]
+  }
+}

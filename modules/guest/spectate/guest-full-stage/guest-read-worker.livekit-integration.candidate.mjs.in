@@ -24,6 +24,8 @@ const legacyProvider=createLocalHousebotProvider({origin:'http://127.0.0.1:18773
 const cameraOff=createCameraOffReader({state:'__HB_root_home_slash_7ed55b71a2f211__/state'});
 const reader=scopedReader({provider,media,assets,resolveSource,snapshot:id=>readRegisteredSnapshot(id,provider)});let stopped=false,lastLog=0;
 async function request(path,data,token,device){const r=await fetch(origin+'/v1/housebot-guest/'+path,{method:'POST',headers:{'Content-Type':'application/json','Origin':origin,'x-th-key':token},body:JSON.stringify({...data,device}),signal:AbortSignal.timeout(path==="owner-read-video-lease"?3200:13000),redirect:'error'});if(!r.ok)throw Object.assign(Error('Guest broker unavailable'),{authorityDenied:r.status===401||r.status===403});const x=await r.json();if(!x.ok)throw Object.assign(Error('Guest broker refused'),{authorityDenied:true});return x.result}
+// Same Station preference contract; no storage/other summary fields are sent.
+function readPresentationTheme(state){try{const value=JSON.parse(readFileSync(join(state,'station-theme.json'),'utf8'));if(!value||!['fluctuating','sun','custom'].includes(value.mode)||value.mode==='custom'&&(!Number.isFinite(value.hue)||value.hue<0||value.hue>360))return null;return {mode:value.mode,hue:value.mode==='custom'?Math.round(value.hue):null}}catch(e){return e.code==='ENOENT'?{mode:'fluctuating',hue:null}:null}}
 function close(){stopped=true;reader.close()}process.on('SIGINT',close);process.on('SIGTERM',close);
 while(!stopped){try{
  const desk=await loadDesk(root);if(!desk)throw Error('Owner unavailable');const peer=await post('status',{},desk.token);if(!peer.paired||!peer.code)throw Error('Owner unavailable');
@@ -37,7 +39,7 @@ while(!stopped){try{
  try{while(!stopped){
   if(pool.free<2){await pool.changed();continue}
   let cameraSnapshot;try{cameraSnapshot=await registeredCameraSnapshot({state:catalogState,listSensorViewers:sensorAuthority.listSensorViewers})}catch{}
-  const p=await request('owner-read-poll',cameraSnapshot===undefined?{}:{registeredCameras:cameraSnapshot},desk.token,peer.code);reader.reconcile(p.activeRealGrantIds||[]);if(livekit)await livekit.reconcile(p.activeRealGrantIds||[]);
+  const p=await request('owner-read-poll',{...(cameraSnapshot===undefined?{}:{registeredCameras:cameraSnapshot}),presentationTheme:readPresentationTheme(catalogState)},desk.token,peer.code);reader.reconcile(p.activeRealGrantIds||[]);if(livekit)await livekit.reconcile(p.activeRealGrantIds||[]);
   if(Date.now()-lastLog>30000){lastLog=Date.now();console.log(JSON.stringify({phase:'owner-poll-ready',at:lastLog,activeGrants:(p.activeRealGrantIds||[]).length,inFlight:pool.size}));}
   for(const j of p.jobs||[])pool.dispatch(j);
  }}finally{await pool.drained();if(livekit)await livekit.shutdown()}

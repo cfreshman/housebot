@@ -1,0 +1,67 @@
+{
+  "public/housebot/guest/guest-feed-overlay.mjs": {
+    "before": "dfa0fc2e3f341f09601eb7ebbbdcd72530337b670033060f61ed0457af942c19",
+    "after": "bd3f7eeb7f86624cae24d4d017707ad7ed003e555c76dfbb0a701b190b4fe094",
+    "patches": [
+      [
+        3013,
+        3647,
+        "1024;label.height=256;const ctx=label.getContext('2d');ctx.fillStyle='#f8f1dd';ctx.fillRect(0,0,1024,256);ctx.fillStyle='#0a397e';ctx.fillRect(0,0,1024,45);ctx.fillRect(0,211,1024,45);ctx.save();ctx.translate(256,0);ctx.fillStyle='#143965';ctx.font='bold 51px sans-serif';ctx.textAlign='center';ctx.fillText('FISH FOOD',256,100);ctx.fillStyle='#f49732';ctx.beginPath();ctx.ellipse(256,151,65,25,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(196,151);ctx.lineTo(155,124);ctx.lineTo(155,178);ctx.closePath();ctx.fill();ctx.fillStyle='#17355f';ctx.beginPath();ctx.arc(287,145,5,0,Math.PI*2);ctx.fill();ctx.font='22px sans-serif';ctx.fillText('VIRTUAL FLAKES',256,197);ctx.restore("
+      ],
+      [
+        3738,
+        3927,
+        "// One actual cylindrical UV surface. The seam is on the rear, artwork occupies the front half.\n const wrapGeometry=new THREE.CylinderGeometry(22.3,20.8,44,48,1,false,Math.PI);\n const labelWrap=new THREE.Mesh(wrapGeometry,[material(0xffffff,{map:texture}),material(0xf8f1dd),material(0xf8f1dd)]);labelWrap.position.y=-5;jar.add(labelWrap"
+      ],
+      [
+        8797,
+        8846,
+        "Array.isArray(o.material)){for(const m of o.material)m.dispose()}else o.material?"
+      ]
+    ]
+  },
+  "public/housebot/guest/guest.mjs": {
+    "before": "9e14e3d16b5ad5635e68aeedd98af20fbe4e1f76b563a6612eb6ed6b8ee12fc5",
+    "after": "daa3c3d5f18fdb37c184a34d832233cc468fa5ce86c33d23c48e9df59c7c60cc",
+    "patches": [
+      [
+        354,
+        370,
+        "bd3f7eeb7f86624c"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "1368d889b448a1ec53791cfeb98aba9b44a601326c8823f5c45e932e656e41c2",
+    "after": "f8440555dece318bb87f295a417636f2fd462dd5a678d107f8c6ce549e95bb4f",
+    "patches": [
+      [
+        3840,
+        3856,
+        "daa3c3d5f18fdb37"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-guest.mjs": {
+    "before": "38f703f30b1fa3a3d14e59ea2a71a6e3816ed01dc5d76cf30c72824c612f3e5d",
+    "after": "90ad4ac3097b6daaff35ea7e8a13fc12ad2d21a58ce637c73f0407b836156e80",
+    "patches": [
+      [
+        354,
+        370,
+        "bd3f7eeb7f86624c"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "58bacf18f724e151acce4d6fad11898383c111f2955eea519312d09975fad91b",
+    "after": "bb750410d9a011bfdc16d6a8774f45a0f38c40b14513eae40ee120ceb2878299",
+    "patches": [
+      [
+        3864,
+        3880,
+        "90ad4ac3097b6daa"
+      ]
+    ]
+  }
+}

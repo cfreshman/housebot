@@ -434,3 +434,25 @@ function latLonToVector3(lat, lon, radius) {
 
 // Station cursor idle: reuse existing five-second cursor-idle CSS and input wake behavior.
 (()=>{const root=document.documentElement;if(!matchMedia('(any-pointer: fine)').matches)return;let idleTimer;const dialogOpen=()=>Boolean(document.querySelector('dialog[open]'));function wakeCursor(){root.classList.remove('cursor-idle');clearTimeout(idleTimer);if(!document.hidden&&!dialogOpen())idleTimer=setTimeout(()=>{if(!document.hidden&&!dialogOpen())root.classList.add('cursor-idle')},5000)}addEventListener('pointermove',wakeCursor,{passive:true});addEventListener('pointerdown',wakeCursor,{passive:true});addEventListener('keydown',wakeCursor);document.addEventListener('visibilitychange',wakeCursor);wakeCursor()})();
+
+// Private local Station Main only; newest feed at top, a 15s readable hold.
+(()=>{const card=q('generic-guest-feed'),list=q('generic-guest-feed-items'),viewport=q('generic-guest-feed-viewport');if(!card||!list||!viewport)return;
+ let snapshot=null,snapshotMono=0,busy=false,signature='',known=new Set(),animation=null,duration=0,paintGeneration=0;
+ const stamp=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}),hold=15000,speed=18;
+ function paint(){
+  const now=snapshot?snapshot.asOf+performance.now()-snapshotMono:0,rows=(snapshot?.events.filter(r=>r.at>=now-86400000)||[]).slice().reverse();
+  const next=JSON.stringify(rows);if(next===signature)return;
+  const fresh=rows.some(r=>!known.has(r.id));known=new Set(rows.map(r=>r.id));signature=next;
+  const phase=animation&&Number.isFinite(animation.currentTime)&&duration>0?animation.currentTime%duration:null;
+  animation?.cancel();animation=null;duration=0;list.classList.remove('scrolling');list.style.transform='translateY(0)';
+  const generation=++paintGeneration;card.hidden=!rows.length;list.replaceChildren();if(!rows.length)return;
+  for(const row of rows){const li=document.createElement('li'),name=document.createElement('span'),time=document.createElement('time');name.textContent=row.label+' fed you';time.textContent=stamp.format(new Date(row.at));time.dateTime=new Date(row.at).toISOString();li.append(name,time);list.append(li)}
+  requestAnimationFrame(()=>{if(generation!==paintGeneration)return;const distance=Math.max(0,list.scrollHeight-viewport.clientHeight);if(!distance)return;
+   duration=hold+distance/speed*1000;
+   animation=list.animate([{transform:'translateY(0)',offset:0},{transform:'translateY(0)',offset:hold/duration},{transform:'translateY(-'+distance+'px)',offset:1}],{duration,iterations:Infinity,easing:'linear'});
+   if(!fresh&&phase!==null){const oldPosition=phase<hold?0:(phase-hold)*speed/1000;animation.currentTime=oldPosition<distance?phase:0}
+  });
+ }
+ async function refresh(){if(busy||dashboard.hidden||asleep()||document.hidden)return;busy=true;try{const r=await fetch('/api/housebot/guest-feeds',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"action":"list"}',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const data=await r.json();if(!Number.isSafeInteger(data.asOf)||!Array.isArray(data.events))throw Error();snapshot=data;snapshotMono=performance.now();paint()}catch{paint()}finally{busy=false}}
+ document.addEventListener('station-generic-view',()=>void refresh());document.addEventListener('station-display-power',()=>void refresh());document.addEventListener('visibilitychange',()=>void refresh());setInterval(()=>void refresh(),10000);void refresh();
+})();

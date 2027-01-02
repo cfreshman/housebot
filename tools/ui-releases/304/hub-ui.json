@@ -1,0 +1,163 @@
+{
+  "site/shell.html": {
+    "before": "ddf959e7e91befd26f498883a9ae57446b5ca47c10d07ccabfab3adcf9e405c3",
+    "after": "6dbc033495d45a92ee72e3545250a4726417b175d004694b2fcc2fbcdb6a4f97",
+    "patches": [
+      [
+        854,
+        1121,
+        "4\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.304\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.304"
+      ],
+      [
+        1389,
+        1390,
+        "4"
+      ]
+    ]
+  },
+  "site/public/app.mjs": {
+    "before": "43e339b0f0cedfeeac72fd59a3e06473d2981003d782ef90e57ad320c28ce84a",
+    "after": "70bdffb5bcb817023bcf6660adf7062deced8c0068217ac28c2e6a6debd67241",
+    "patches": [
+      [
+        94,
+        95,
+        "4"
+      ],
+      [
+        3320,
+        3321,
+        "4"
+      ]
+    ]
+  },
+  "site/public/harness-app.mjs": {
+    "before": "9da8febac2d37d19b31408d5035d6d7f1c2403f4a59064897aa6012285501e2c",
+    "after": "83349fbc0209d10416c292a51014bfca58fe3ecf9100ab79563c3a28f3317e52",
+    "patches": [
+      [
+        94,
+        95,
+        "4"
+      ],
+      [
+        3328,
+        3329,
+        "4"
+      ]
+    ]
+  },
+  "site/public/harness-new-shell.html": {
+    "before": "70d9d73fd8f7ae8e0c557eeabbb9e4de498ffe077f5e7a1861830a7cd76629a8",
+    "after": "dd291d64bc5422d15c539dee1672e0fad4365bfd3aecfcdb8368a25671de7525",
+    "patches": [
+      [
+        870,
+        1137,
+        "4\"></script>\n<link rel=\"stylesheet\" href=\"/board.css?v=2027.01.01.304\"><link rel=\"stylesheet\" href=\"/table-pane.css\"><link rel=\"stylesheet\" href=\"/table-compose.css\"><link rel=\"stylesheet\" href=\"/readings.css\"><link rel=\"stylesheet\" href=\"/finish.css?v=2027.01.01.304"
+      ],
+      [
+        1405,
+        1406,
+        "4"
+      ]
+    ]
+  },
+  "site/public/host-layout-worker.js": {
+    "before": "62260e4283564013fa0898ed36a9422006e85abef713de8970c1f05bb83d0ea6",
+    "after": "67eb9d4da1ebd99591f4f005f4e4928ac01078f90ebcaf387721ecac2ec27f51",
+    "patches": [
+      [
+        4893,
+        4894,
+        "4"
+      ]
+    ]
+  },
+  "site/public/release.json": {
+    "before": "912a34d63f0bc5194e605b940396d5473dc0d9a7d0df80e6863b70b297548fe4",
+    "after": "8dda6911ee1767925192d00f4396cf31c11c5a345e250c9ce0ce0d47a8027b28",
+    "patches": [
+      [
+        25,
+        26,
+        "4"
+      ]
+    ]
+  },
+  "site/public/worker.js": {
+    "before": "a68b1b4aa5c2b493d3fbcb6a0c81728780cc5ef5966c9efcd82e7b48fe54fa7d",
+    "after": "86bbf546492cde431aaac8ecfc3bbfc82cf7a42a3369c91a680146667c0a7503",
+    "patches": [
+      [
+        4799,
+        4800,
+        "4"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "ae33d7fb8f47553b08a30993b607fc687badc1be2961aefebd9964802d228d9d",
+    "after": "987c59377cd7549f80061d05fd376482f38fc3bf3f7f44baf4f80a067e4c8c2c",
+    "patches": [
+      [
+        1454,
+        1826,
+        "?v=304\"><link rel=\"stylesheet\" href=\"/housebot/housebot-sun-299.css\"><script src=\"/housebot/housebot-sun-299.js\"></script><script src=\"/housebot/owner-video-startup-276.js\"></script><script type=\"module\" src=\"./app.mjs?v=2027.01.01.304\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.304"
+      ],
+      [
+        3176,
+        3177,
+        "4"
+      ],
+      [
+        4487,
+        6661,
+        " class=\"camera-row-activate\">Tap for video</button><div id=\"hb-first-video-seeds\" aria-hidden=\"true\"></div></div></div></section><section class=\"workspace-pane\" id=\"pane-home\" data-panel=\"home\" hidden></section><section class=\"workspace-pane\" id=\"pane-room\" data-panel=\"room\" hidden></section><section class=\"workspace-pane\" id=\"pane-cameras\" data-panel=\"cameras\" hidden></section><section class=\"workspace-pane\" id=\"pane-stats\" data-panel=\"stats\" hidden></section><section class=\"workspace-pane\" id=\"pane-knowledge\" data-panel=\"knowledge\" hidden></section><section class=\"workspace-pane\" id=\"pane-history\" data-panel=\"history\" hidden></section><section class=\"workspace-pane\" id=\"pane-settings\" data-panel=\"settings\" hidden></section><section class=\"workspace-pane\" id=\"pane-world\" data-panel=\"world\" hidden></section><section class=\"workspace-pane\" id=\"pane-hooks\" data-panel=\"hooks\" hidden></section><section class=\"workspace-pane\" id=\"pane-research\" data-panel=\"research\" hidden></section><section class=\"workspace-pane\" id=\"pane-ipad\" data-panel=\"ipad\" hidden></section></div></main>\n<nav aria-label=\"housebot\"><button data-view=\"home\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><path d=\"M3 10 12 3l9 7v11h-6v-7H9v7H3z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "3c786d2bb12bee986410d39d49f20376707bf073cbb5f90b1649d39f38b44feb",
+    "after": "5f68cd2ec5d3ef3b6161c22e7e451a9a5757e04d1bdbf24f409abb98f981ac4a",
+    "patches": [
+      [
+        1523,
+        1908,
+        "?v=304\"><link rel=\"stylesheet\" href=\"/housebot/housebot-sun-299.css\"><script src=\"/housebot/housebot-sun-299.js\"></script><script src=\"/housebot/owner-video-startup-276.js\"></script><script type=\"module\" src=\"/housebot/root-app.mjs?v=2027.01.01.304\"></script><link rel=\"icon\" type=\"image/svg+xml\" href=\"/housebot/favicon.svg\"><link rel=\"stylesheet\" href=\"/housebot-brand.css?v=2027.01.01.304"
+      ],
+      [
+        3258,
+        3259,
+        "4"
+      ],
+      [
+        4577,
+        6751,
+        " class=\"camera-row-activate\">Tap for video</button><div id=\"hb-first-video-seeds\" aria-hidden=\"true\"></div></div></div></section><section class=\"workspace-pane\" id=\"pane-home\" data-panel=\"home\" hidden></section><section class=\"workspace-pane\" id=\"pane-room\" data-panel=\"room\" hidden></section><section class=\"workspace-pane\" id=\"pane-cameras\" data-panel=\"cameras\" hidden></section><section class=\"workspace-pane\" id=\"pane-stats\" data-panel=\"stats\" hidden></section><section class=\"workspace-pane\" id=\"pane-knowledge\" data-panel=\"knowledge\" hidden></section><section class=\"workspace-pane\" id=\"pane-history\" data-panel=\"history\" hidden></section><section class=\"workspace-pane\" id=\"pane-settings\" data-panel=\"settings\" hidden></section><section class=\"workspace-pane\" id=\"pane-world\" data-panel=\"world\" hidden></section><section class=\"workspace-pane\" id=\"pane-hooks\" data-panel=\"hooks\" hidden></section><section class=\"workspace-pane\" id=\"pane-research\" data-panel=\"research\" hidden></section><section class=\"workspace-pane\" id=\"pane-ipad\" data-panel=\"ipad\" hidden></section></div></main>\n<nav aria-label=\"housebot\"><button data-view=\"home\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><path d=\"M3 10 12 3l9 7v11h-6v-7H9v7H3z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304#house-fill\" width=\"24\" height=\"24\"/></svg>Home</button><button data-view=\"room\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#cube\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304#cube-fill\"/></svg>Room</button><button data-view=\"cameras\"><svg><g data-nav-icon=\"outline\"><use href=\"/icons.svg#desktop\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304#desktop-fill\"/></svg>Cameras</button><button data-view=\"history\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g data-nav-icon=\"outline\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 7v5l4 2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></g><use data-nav-icon=\"filled\" href=\"/icons.svg?v=2027.01.01.304"
+      ]
+    ]
+  },
+  "site/public/housebot/owner-video-startup-255.css": {
+    "before": "3d76c0326d9cd6a44b76ed1ab067185c4ae4026ff1a9dfe6ef9f7f01ea5ef92a",
+    "after": "d2f7e2f036ad2c29e6692d2794e3107e4664dacbc2466f2fdc083ebacdf2ef6d",
+    "patches": [
+      [
+        1335,
+        1528,
+        ":not([hidden]){position:absolute;inset:0;display:flex;justify-content:center;align-items:center;width:100%;height:100%;padding:0;box-sizing:border-box;background:var(--surface,#000);color:var(--ink,#f5f5f5);font:700 13px var(--mono,monospace);white-space:nowrap;border:0;border-radius:var(--card-radius,12px);appearance:none;pointer-events:auto;cursor:pointer;z-index:5"
+      ]
+    ]
+  },
+  "site/public/housebot/housebot-sun-304.js": {
+    "before": null,
+    "after": "462d7bf6db2d9d6b417511823e2d5c8335cd97681d5baa42a2f67a436bfbe572",
+    "patches": [
+      [
+        0,
+        0,
+        "/* The installed Station solar simulation, exact shader and palette/hue functions. */\n(()=>{\nconst SOLAR_HUE_TIME_SCALE=1; // Temporary visual review can use 100; texture clock is separate.\n\nfunction createSolarHueWander(seed=(Math.random()*4294967296)>>>0,{meanWait=240,transitionScale=1,onJump=null}={}){\n\n let rng=seed>>>0;\n\n const random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return (rng+.5)/4294967296};\n\n const wait=()=>-Math.log1p(-random())*meanWait;\n\n const speed=()=>(random()*2-1)*.045,duration=()=>26+18*random();\n\n const quickEase=x=>x*x*x*(x*(x*6-15)+10);\n\n const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));\n\n let azimuth=0,driftStart=0,v0=0,v1=speed(),span=duration(),nextEvent=wait(),jump=null;\n\n function driftAt(t){\n\n  while(t>=driftStart+span){azimuth=wrap(azimuth+span*(v0+v1)*.5);driftStart+=span;v0=v1;v1=speed();span=duration()}\n\n  const x=Math.max(0,Math.min(1,(t-driftStart)/span));\n\n  // Exact integral of smoothstep-interpolated signed velocity, no tether.\n\n  return azimuth+span*(v0*x+(v1-v0)*(x*x*x-.5*x*x*x*x));\n\n }\n\n return seconds=>{\n\n  const t=Math.max(0,seconds);\n\n  for(;;){\n\n   if(jump){\n\n    if(t<jump.end)return jump.from+(jump.to-jump.from)*quickEase(Math.max(0,(t-jump.start)/(jump.end-jump.start)));\n\n    azimuth=wrap(jump.to);driftStart=jump.end;v0=0;v1=speed();span=duration();\n\n    nextEvent=jump.end+wait();jump=null;\n\n   }else if(t<nextEvent)return driftAt(t);\n\n   else{\n\n    const from=driftAt(nextEvent),direction=random()<.5?-1:1;\n\n    const delta=direction*(Math.PI/2+random()*Math.PI/2);\n\n    jump={start:nextEvent,end:nextEvent+(2+random())*transitionScale,from,to:from+delta};\n\n    if(onJump)onJump({...jump});\n\n   }\n\n  }\n\n };\n\n}\n\nconst solarBasePalette=[[.12,.011,.002],[.85,.095,.008],[1.,.43,.026],[1.,.88,.42]];\n\nfunction solarRgbToLab(rgb){\n\n const [r,g,b]=rgb.map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);\n\n const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),\n\n       m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),\n\n       n=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);\n\n return [.2104542553*l+.793617785*m-.0040720468*n,1.9779984951*l-2.428592205*m+.4505937099*n,.0259040371*l+.7827717662*m-.808675766*n];\n\n}\n\nfunction solarLabToLinear(L,a,b){\n\n const l=(L+.3963377774*a+.2158037573*b)**3,\n\n       m=(L-.1055613458*a-.0638541728*b)**3,\n\n       n=(L-.0894841775*a-1.291485548*b)**3;\n\n return [4.0767416621*l-3.3077115913*m+.2309699292*n,-1.2684380046*l+2.6097574011*m-.3413193965*n,-.0041960863*l-.7034186147*m+1.707614701*n];\n\n}\n\nfunction solarMaxChroma(L,x,y){\n\n let low=0,high=.5;\n\n for(let i=0;i<15;i++){\n\n  const c=(low+high)*.5;\n\n  if(solarLabToLinear(L,x*c,y*c).every(v=>v>=0&&v<=1))low=c;else high=c;\n\n }\n\n return low;\n\n}\n\nfunction createSolarPalette(){\n\n const info=solarBasePalette.map(rgb=>{\n\n  const [L,a,b]=solarRgbToLab(rgb),C=Math.hypot(a,b),x=a/C,y=b/C;\n\n  return {L,x,y,relative:Math.min(1,C/solarMaxChroma(L,x,y))};\n\n });\n\n const result=new Float32Array(12);\n\n const encode=v=>{const x=Math.min(1,Math.max(0,v));return x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055};\n\n return angle=>{\n\n  if(Math.abs(angle)<1e-10){result.set(solarBasePalette.flat());return result}\n\n  const cs=Math.cos(angle),sn=Math.sin(angle);\n\n  for(let i=0;i<4;i++){\n\n   const p=info[i],x=p.x*cs-p.y*sn,y=p.x*sn+p.y*cs;\n\n   // Fixed perceptual lightness and same proportion of available sRGB chroma\n\n   // preserve punch without clipping hues that have a narrower gamut.\n\n   const C=p.relative*solarMaxChroma(p.L,x,y),rgb=solarLabToLinear(p.L,x*C,y*C).map(encode);\n\n   result.set(rgb,i*3);\n\n  }\n\n  return result;\n\n };\n\n}\n\n const vs='attribute vec2 position;void main(){gl_Position=vec4(position,0.,1.);}';\n\n const fs=`precision highp float;\n\n uniform vec2 res;uniform float time;uniform vec3 palette[4];\n\n float hash(vec2 q){vec3 p=fract(vec3(q.xyx)*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}\n\n float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}\n\n float fbm(vec2 p){float v=0.,a=.52;mat2 rot=mat2(.86,.51,-.51,.86);for(int k=0;k<5;k++){v+=a*noise(p);p=rot*p*2.03+vec2(11.7,9.2);a*=.51;}return v;}\n\n void main(){\n\n vec2 xy=(gl_FragCoord.xy-.5*res)/res.x;vec2 disk=xy*.66;\n\n float t=time*.0672;vec2 p=xy*13.0+vec2(t*.14,-t*.08);\n\n vec2 flow=vec2(fbm(p*.72+vec2(t*.12,4.)),fbm(p*.77+vec2(7.,-t*.14)));\n\n vec2 q=p+3.2*(flow-.5);\n\n vec2 whorl=vec2(fbm(q*1.47+vec2(t*.08,8.)),fbm(q*1.55+vec2(16.,-t*.10)));\n\n vec2 f=q+3.2*(whorl-.5);\n\n float broad=fbm(f*.62+vec2(t*.035,0.));\n\n float fil=1.-abs(2.*noise(f*3.2+t*.03)-1.);\n\n float fine=fbm(f*6.0+vec2(t*.06,t*.04));\n\n float strands=pow(clamp(fil,0.,1.),5.)*.15;\n\n float density=clamp(.21+broad*.62+strands+(fine-.5)*.27,0.,1.);\n\n vec3 dark=palette[0],red=palette[1],orange=palette[2],hot=palette[3];\n\n vec3 color=mix(dark,red,smoothstep(.18,.55,density));color=mix(color,orange,smoothstep(.47,.74,density));color=mix(color,hot,smoothstep(.76,.92,density));\n\n color*=1.-.10*dot(disk,disk);gl_FragColor=vec4(color,1.);\n\n }`;\n\n// Shared Station and mobile lifecycle. WebGL objects must be rebuilt after context restoration.\nfunction normalizeSolarTheme(value){\n if(!value||!['fluctuating','sun','custom'].includes(value.mode))return null;\n if(value.mode==='custom'&&(!Number.isFinite(value.hue)||value.hue<0||value.hue>360))return null;\n return {mode:value.mode,hue:value.mode==='custom'?Math.round(value.hue):null};\n}\nfunction solarThemeAngle(theme,wanderAngle){\n const value=normalizeSolarTheme(theme);if(!value||value.mode==='fluctuating')return wanderAngle;\n if(value.mode==='sun')return 0;\n const [,a,b]=solarRgbToLab(solarBasePalette[1]);return value.hue*Math.PI/180-Math.atan2(b,a);\n}\n\nfunction createSolarRenderer(c,{active=()=>true,onFallback=()=>{},onReady=()=>{},theme=()=>null}={}){\n let gl,pr,buf,vsObj,fsObj,raf=0,last=-1000,solarStart=null,stopped=false,contextReady=false,needsReady=true,ut,up;\n const wander=createSolarHueWander(undefined,{transitionScale:Math.max(1,SOLAR_HUE_TIME_SCALE*.15)}),palette=createSolarPalette();\n const cancel=()=>{cancelAnimationFrame(raf);raf=0};\n const usable=()=>!stopped&&active()&&!document.hidden&&contextReady&&gl&&!gl.isContextLost();\n const fallback=()=>{if(stopped)return;contextReady=false;cancel();onFallback()};\n const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error('Solar shader failed');return s};\n const resize=()=>{if(!contextReady||stopped||!gl||gl.isContextLost())return;const w=Math.min(960,innerWidth);c.width=w;c.height=Math.round(w*innerHeight/innerWidth);gl.viewport(0,0,c.width,c.height);gl.uniform2f(gl.getUniformLocation(pr,'res'),c.width,c.height)};\n function frame(ms){raf=0;if(!usable())return;raf=requestAnimationFrame(frame);if(ms-last<100)return;last=ms;if(solarStart===null)solarStart=ms;gl.uniform1f(ut,ms/1000);gl.uniform3fv(up,palette(solarThemeAngle(theme(),wander((ms-solarStart)/1000*SOLAR_HUE_TIME_SCALE))));gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(needsReady){needsReady=false;onReady()}}\n function sync(){if(!usable()){cancel();return}if(!raf)raf=requestAnimationFrame(frame)}\n function init(){if(stopped)return;cancel();contextReady=false;try{gl=c.getContext('webgl',{alpha:false,depth:false,antialias:false,powerPreference:'low-power'});if(!gl||gl.isContextLost()){fallback();return}\n  pr=gl.createProgram();vsObj=compile(gl.VERTEX_SHADER,vs);fsObj=compile(gl.FRAGMENT_SHADER,fs);gl.attachShader(pr,vsObj);gl.attachShader(pr,fsObj);gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('Solar shader failed');gl.useProgram(pr);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);ut=gl.getUniformLocation(pr,'time');up=gl.getUniformLocation(pr,'palette[0]');contextReady=true;needsReady=true;resize();sync()\n }catch{fallback()}}\n const lost=e=>{e.preventDefault();fallback()},restored=()=>init();c.addEventListener('webglcontextlost',lost);c.addEventListener('webglcontextrestored',restored);addEventListener('resize',resize,{passive:true});document.addEventListener('visibilitychange',sync);init();\n return {sync,close(){if(stopped)return;stopped=true;cancel();c.removeEventListener('webglcontextlost',lost);c.removeEventListener('webglcontextrestored',restored);removeEventListener('resize',resize);document.removeEventListener('visibilitychange',sync);if(gl&&!gl.isContextLost())try{if(buf)gl.deleteBuffer(buf);if(pr)gl.deleteProgram(pr);if(vsObj)gl.deleteShader(vsObj);if(fsObj)gl.deleteShader(fsObj);gl.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}}\n}\n\nconst root=document.documentElement,key='housebot:owner-sun-background-v1',meta=document.querySelector('meta[name=\"theme-color\"]'),guest=root.classList.contains('hb-visit'),purple=guest?'#130D21':'#1B142D';\nlet enabled=true,layer=null,stopRenderer=null,bodyObserver=null;\nlet selectedSolarTheme={mode:'fluctuating',hue:null};\ntry{enabled=localStorage.getItem(key)!=='false'}catch{}\nfunction paintMode(){root.toggleAttribute('data-hb-owner-sun',enabled);root.toggleAttribute('data-hb-sun-purple',!enabled);const tint=selectedSolarTheme.mode==='fluctuating'?null:selectedSolarTheme.mode==='sun'?'hsl(30 42% 13%)':'hsl('+selectedSolarTheme.hue+' 42% 13%)';root.toggleAttribute('data-hb-owner-shared-color',!!tint);if(tint){root.style.setProperty('--hb-owner-shared-color',tint);root.style.setProperty('--hb-owner-solar-fallback-angle',(solarThemeAngle(selectedSolarTheme,0)*180/Math.PI)+'deg')}else{root.style.removeProperty('--hb-owner-shared-color');root.style.removeProperty('--hb-owner-solar-fallback-angle')}if(meta)meta.content=enabled?'#000000':tint||purple}\nfunction stop(){bodyObserver?.disconnect();bodyObserver=null;stopRenderer?.();stopRenderer=null;layer?.remove();layer=null;root.removeAttribute('data-hb-owner-sun-fallback')}\nfunction start(){\n if(!enabled||layer)return;\n if(!document.body){bodyObserver??=new MutationObserver(()=>{if(document.body){bodyObserver.disconnect();bodyObserver=null;start()}});bodyObserver.observe(root,{childList:true,subtree:true});return}\n const c=document.createElement('canvas');c.id='hb-owner-solar';c.setAttribute('aria-hidden','true');document.body.prepend(c);layer=c;\n let renderer=null,stopped=false,edgeObserver=null,edgeBoot=null,edgeFrame=0;\n const headerNode=()=>document.querySelector(guest?'body>header.housebot-header':'#shell.hb-home header.housebot-header'),navNode=()=>document.querySelector(guest?'#actions':'#shell.hb-home #views>nav');\n const edge=()=>{if(stopped||!enabled)return;const header=headerNode(),nav=navNode();if(!header||!nav)return;const h=header.getBoundingClientRect(),n=nav.getBoundingClientRect();if(!h.height)return;const top=parseFloat(getComputedStyle(root).getPropertyValue('--hb-owner-sun-top-clip'))||0,gutter=h.top-(c.hidden?0:c.getBoundingClientRect().top)-top,gap=gutter>0?gutter:7;const value=gap+'px';if(root.style.getPropertyValue('--hb-owner-sun-edge-gap')!==value){root.style.setProperty('--hb-owner-sun-edge-gap',value);cancelAnimationFrame(edgeFrame);edgeFrame=requestAnimationFrame(edge);return}const bottom=c.hidden?Math.max(innerHeight,root.clientHeight):c.getBoundingClientRect().bottom;if(!n.height){root.style.removeProperty('--hb-owner-sun-mask-bottom');return}const mask=Math.max(0,bottom-(n.bottom+gap))+'px';if(root.style.getPropertyValue('--hb-owner-sun-mask-bottom')!==mask)root.style.setProperty('--hb-owner-sun-mask-bottom',mask)};\n const bindEdge=()=>{const header=headerNode(),nav=navNode(),shell=document.querySelector(guest?'body':'#shell.hb-home'),views=document.querySelector(guest?'#app':'#views');if(!header||!nav||!shell||!views)return;edgeBoot?.disconnect();edgeBoot=null;if(globalThis.ResizeObserver){edgeObserver=new ResizeObserver(edge);for(const e of [root,shell,header,views,nav,c])edgeObserver.observe(e)}edge()};\n edgeBoot=new MutationObserver(bindEdge);edgeBoot.observe(root,{childList:true,subtree:true});bindEdge();addEventListener('resize',edge,{passive:true});\n stopRenderer=()=>{stopped=true;renderer?.close();cancelAnimationFrame(edgeFrame);edgeObserver?.disconnect();edgeBoot?.disconnect();removeEventListener('resize',edge);root.style.removeProperty('--hb-owner-sun-edge-gap');root.style.removeProperty('--hb-owner-sun-mask-bottom')};\n renderer=createSolarRenderer(c,{active:()=>enabled&&!stopped,theme:()=>selectedSolarTheme,onFallback(){if(stopped||!enabled)return;root.setAttribute('data-hb-owner-sun-fallback','');c.hidden=true;edge()},onReady(){if(stopped||!enabled)return;c.hidden=false;root.removeAttribute('data-hb-owner-sun-fallback');edge()}});\n}\nfunction set(value){enabled=value===true;try{localStorage.setItem(key,String(enabled))}catch{}paintMode();if(enabled)start();else stop()}\nfunction mountSetting(parent){const label=document.createElement('label');label.className='settings-row hb-owner-sun-setting';const text=document.createElement('span'),toggle=document.createElement('input');text.textContent='Sun background';toggle.type='checkbox';toggle.checked=enabled;toggle.addEventListener('change',()=>set(toggle.checked));label.append(text,toggle);parent.append(label);return label}\nwindow.HousebotOwnerSun={mountSetting,setTheme(value){const next=normalizeSolarTheme(value)||(guest?{mode:'fluctuating',hue:null}:null);if(next&&(next.mode!==selectedSolarTheme.mode||next.hue!==selectedSolarTheme.hue)){selectedSolarTheme=next;paintMode()}}};paintMode();if(enabled)start();\n})();\n"
+      ]
+    ]
+  }
+}

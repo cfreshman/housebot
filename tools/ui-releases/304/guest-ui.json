@@ -1,0 +1,177 @@
+{
+  "public/housebot/guest/guest.mjs": {
+    "before": "f2bfc73dd29139b03ee153c9db6c8c6e1fe8798c7cd9c48c6e113e1d7c6d1285",
+    "after": "07001b75b4cb4c58aaba366bcc6ccd731569d2407725e191a92d796662625d6c",
+    "patches": [
+      [
+        67,
+        67,
+        "\r"
+      ],
+      [
+        282,
+        282,
+        "import {mountGuestFeed} from '/housebot/guest/guest-feed-overlay.mjs?v=1';\r\n"
+      ],
+      [
+        2927,
+        2927,
+        "let feedOverlay=null;\r\n"
+      ],
+      [
+        5690,
+        5690,
+        "feedOverlay?.close();feedOverlay=null;"
+      ],
+      [
+        6138,
+        6200,
+        "syncVisitTheme(g){window.HousebotOwnerSun?.setTheme(g?.state==='accepted'&&!g.fixture?g.theme??null:null)}\nfunction changeReadPanels(g){const prior=view;clearReadPanels();grant=g;syncVisitTheme(g)"
+      ],
+      [
+        7022,
+        7022,
+        "syncVisitTheme(null);"
+      ],
+      [
+        11095,
+        11095,
+        "syncVisitTheme(null);"
+      ],
+      [
+        14370,
+        14370,
+        "syncVisitTheme(null);"
+      ],
+      [
+        27407,
+        27764,
+        "\r\nconst visitTabs=retainedTabs({\r\n current:()=>view,enter:switchView,\r\n scroll:id=>id==='cameras'?roomView?.host.shadowRoot?.querySelector('.camera-grid'):id==='access'?panels.access:id==='guests'?guestMeetingRoot:null,\r\n refresh:async id=>{\r\n  if(id==='room'||id==='cameras')roomView?.tick()\r\n  if(grant?.state==='accepted'&&!cachedVisit)await checkVisit()\r\n }\r\n})\r"
+      ],
+      [
+        28550,
+        28550,
+        "eedOverlay?.layout();f"
+      ],
+      [
+        30596,
+        31762,
+        "feedOverlay?.close();feedOverlay=null;clear();if(!grant)return;const maps=capList('map.live.read'),cams=feeds();if(grant.fixture)app.append(el('p','Demo · no real home data','fixture-note'));roomView=createRoomCameraView({grant,device,epoch,realRead,roomClient,cameraClient,denied,readDenied,rememberRoomView:true});const layout=panels.layout=roomView.host,access=panels.access=el('section','','full-panel');callButton.hidden=!!inlineRoot||!callCaps().length;const callerOnly=!maps.length&&!cams.length&&callCaps().length>0;const h=el('div','','access-head');if(callerOnly){access.classList.add('caller-landing');h.append(el('h1','Call the host'));access.append(h,accessSummary(grant));const primary=panels.primaryCall=button('',chooseCall,'guest-primary-call');primary.append(callIcon(callCaps().length===1&&callCaps()[0].op==='intercom.video.request'?'video':'audio'),el('span',callCaps().length===1?(callCaps()[0].op==='intercom.video.request'?'Video call':'Audio call'):'Call'));access.append(primary,...showVisitDates(grant))}else{h.append(el('h1','Access'),icon('lock-simple'));access.append(h,accessSummary(grant),...showVisitDates(grant));appendResetLocalCache(access)}app.append(layout,access);if(maps.length&&!grant.fixture&&grant.state==='accepted'){\r\n const bound=device,at=epoch,room=layout.shadowRoot?.querySelector('.map.splat-room');\r\n const feedActive=()=>device===bound&&epoch===at&&grant?.state==='accepted'&&!grant.fixture&&view==='room'&&capList('map.live.read').length>0;\r\n if(room)feedOverlay=mountGuestFeed({room,active:feedActive,feed:async()=>{if(!feedActive())throw Error('Visit unavailable');const c=await req('feed-challenge',{grantId:bound.grantId});if(!feedActive())throw Error('Visit unavailable');const proof=await sign(c,bound.privateKey);return req('feed',proof,{retryNetwork:true})}});roomView.stylesheetReady.then(()=>{if(epoch===at)feedOverlay?.layout()});\r\n }"
+      ],
+      [
+        32197,
+        32786,
+        "yncVisitTheme(g);status(g.fixture?'Demo visit':'Connected',!g.fixture);render();if(eligibleMedia(g)){callButton.disabled=!mediaPageMatches(g);bootstrapMedia(g)}else callButton.disabled=false;syncCallButtons();startVisitTimers()}\r\nfunction startVisitTimers(){clearInterval(dataTimer);clearInterval(poll);dataTimer=setInterval(tick,1200);poll=setInterval(checkVisit,5000)}\r\nasync function checkVisit(){const at=epoch;try{const r=await perform('portal');if(at!==epoch)return;if(r.state!=='accepted'){unavailable('Visit ended.');return}const updated=callReadEnabled(r)&&callScopeLocallyEnded?withoutCallReads(r):r;syncVisitTheme(updated);grant={...grant,theme:updated.theme??null}"
+      ],
+      [
+        34374,
+        36895,
+        "\r\n// and time-limited call reads keep their existing close/remount lifecycle.\r\nlet cachedVisit=null;\r\nfunction hideVisit(event){\r\n const suspended=event.persisted&&device?.grantId&&(grant?.state==='accepted'||cachedVisit);\r\n if(suspended){\r\n  const resume={device,view:cachedVisit?.view??view,ended:callScopeLocallyEnded||!!inlineRoot||!!callBound||cachedVisit?.ended===true};\r\n  if(!resume.ended&&!callReadEnabled(grant)&&!callDialog.open&&roomView&&grant){\r\n   document.body.classList.add('visit-suspended')\r\n   clearInterval(dataTimer);clearInterval(poll)\r\n   roomView.pause()\r\n   cachedVisit={...resume,epoch,keep:true}\r\n   status('Connecting')\r\n   return\r\n  }\r\n  clearData();grant=null;\r\n  cachedVisit={...resume,epoch};\r\n  status('Connecting');\r\n  return;\r\n }\r\n cachedVisit=null;\r\n if(inlineRoot)leaveInlineCall();else if(callBound)resetCall();\r\n roomView?.close();\r\n}\r\nasync function showVisit(){\r\n const prior=cachedVisit;\r\n if(!prior){tick();return}\r\n if(prior.pending||device!==prior.device||epoch!==prior.epoch)return;\r\n prior.pending=true;\r\n const current=()=>cachedVisit===prior&&device===prior.device&&epoch===prior.epoch;\r\n try{\r\n  const g=await perform('portal');\r\n  if(!current())return;\r\n  cachedVisit=null;\r\n  if(g.state!=='accepted'){unavailable('Visit ended.');return}\r\n  if(prior.keep&&grant&&g.grantId===grant.grantId&&g.fixture===grant.fixture&&g.preset===grant.preset&&\r\n      g.accessExpires===grant.accessExpires&&JSON.stringify(g.capabilities)===JSON.stringify(grant.capabilities)){\r\n    grant=g\r\n    syncCallRecordingNotice()\r\n    status(g.fixture?'Demo visit':'Connected',!g.fixture)\r\n    roomView.setView(view)\r\n    document.body.classList.remove('visit-suspended')\r\n    startVisitTimers()\r\n    tick()\r\n    return\r\n  }\r\n  const ended=prior.ended&&callReadEnabled(g);\r\n  portal(ended?withoutCallReads(g):g);\r\n  callScopeLocallyEnded=ended;\r\n  if(navButtons.some(([id])=>id===prior.view)&&prior.view!=='guests')switchView(prior.view);\r\n  tick();\r\n }catch(e){\r\n  if(!current())return;\r\n  prior.pending=false;\r\n  if(denied(e)){cachedVisit=null;unavailable('The resident ended this visit.');return}\r\n  status('Reconnecting');\r\n  setTimeout(()=>{if(current()&&!document.hidden)void showVisit()},1200);\r\n }\r\n}\r\ndocument.addEventListener('visibilitychange',()=>{if(cachedVisit){if(!document.hidden)void showVisit()}else roomView?.visibilityChanged()});\r\nwindow.addEventListener('pageshow',showVisit);\r\nwindow.addEventListener('online',showVisit);\r\nwindow.addEventListener('resize',()=>roomView?.reconcileTiles());\r\nwindow.addEventListener('pagehide',hideVisit);\r"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-guest.mjs": {
+    "before": "531c6f68c5259ee6ab0ca709b331da1ac51969a339e9f71d992d58cd4549293c",
+    "after": "d9cc081f8cf32949b401c2bd165d5d7c8ef48d1f13fc341437c8b643128e55a8",
+    "patches": [
+      [
+        283,
+        283,
+        "import {mountGuestFeed} from '/housebot/guest/guest-feed-overlay.mjs?v=1';\r\n"
+      ],
+      [
+        2928,
+        2928,
+        "let feedOverlay=null;\r\n"
+      ],
+      [
+        5691,
+        5691,
+        "feedOverlay?.close();feedOverlay=null;"
+      ],
+      [
+        6139,
+        6201,
+        "syncVisitTheme(g){window.HousebotOwnerSun?.setTheme(g?.state==='accepted'&&!g.fixture?g.theme??null:null)}\nfunction changeReadPanels(g){const prior=view;clearReadPanels();grant=g;syncVisitTheme(g)"
+      ],
+      [
+        7023,
+        7023,
+        "syncVisitTheme(null);"
+      ],
+      [
+        11096,
+        11096,
+        "syncVisitTheme(null);"
+      ],
+      [
+        14371,
+        14371,
+        "syncVisitTheme(null);"
+      ],
+      [
+        28566,
+        28566,
+        "eedOverlay?.layout();f"
+      ],
+      [
+        30612,
+        31778,
+        "feedOverlay?.close();feedOverlay=null;clear();if(!grant)return;const maps=capList('map.live.read'),cams=feeds();if(grant.fixture)app.append(el('p','Demo · no real home data','fixture-note'));roomView=createRoomCameraView({grant,device,epoch,realRead,roomClient,cameraClient,denied,readDenied,rememberRoomView:true});const layout=panels.layout=roomView.host,access=panels.access=el('section','','full-panel');callButton.hidden=!!inlineRoot||!callCaps().length;const callerOnly=!maps.length&&!cams.length&&callCaps().length>0;const h=el('div','','access-head');if(callerOnly){access.classList.add('caller-landing');h.append(el('h1','Call the host'));access.append(h,accessSummary(grant));const primary=panels.primaryCall=button('',chooseCall,'guest-primary-call');primary.append(callIcon(callCaps().length===1&&callCaps()[0].op==='intercom.video.request'?'video':'audio'),el('span',callCaps().length===1?(callCaps()[0].op==='intercom.video.request'?'Video call':'Audio call'):'Call'));access.append(primary,...showVisitDates(grant))}else{h.append(el('h1','Access'),icon('lock-simple'));access.append(h,accessSummary(grant),...showVisitDates(grant));appendResetLocalCache(access)}app.append(layout,access);if(maps.length&&!grant.fixture&&grant.state==='accepted'){\r\n const bound=device,at=epoch,room=layout.shadowRoot?.querySelector('.map.splat-room');\r\n const feedActive=()=>device===bound&&epoch===at&&grant?.state==='accepted'&&!grant.fixture&&view==='room'&&capList('map.live.read').length>0;\r\n if(room)feedOverlay=mountGuestFeed({room,active:feedActive,feed:async()=>{if(!feedActive())throw Error('Visit unavailable');const c=await req('feed-challenge',{grantId:bound.grantId});if(!feedActive())throw Error('Visit unavailable');const proof=await sign(c,bound.privateKey);return req('feed',proof,{retryNetwork:true})}});roomView.stylesheetReady.then(()=>{if(epoch===at)feedOverlay?.layout()});\r\n }"
+      ],
+      [
+        32213,
+        32213,
+        "yncVisitTheme(g);s"
+      ],
+      [
+        32805,
+        32805,
+        "syncVisitTheme(updated);grant={...grant,theme:updated.theme??null};"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "99e80b15e4626874f5be4aa1b803453a4891575a73dbc27eccf6450918923136",
+    "after": "b0ec5a0a4543a253b636cba143dc48a23c01f7ab1a18dfb13c7c7316d80cf6eb",
+    "patches": [
+      [
+        1887,
+        1934,
+        "99.css\"><script src=\"/housebot/housebot-sun-304"
+      ],
+      [
+        3853,
+        3854,
+        "4"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "b7928a73b4b33fb45dd8e3b3193f66125f8b31b5933193c39dd0366a1a7f0238",
+    "after": "6f56a249107b70cd6c79df0df196e4a155661509064640456aa8d2682493f590",
+    "patches": [
+      [
+        1902,
+        1949,
+        "99.css\"><script src=\"/housebot/housebot-sun-304"
+      ],
+      [
+        3877,
+        3878,
+        "4"
+      ]
+    ]
+  },
+  "public/housebot/guest/guest-feed-overlay.mjs": {
+    "before": null,
+    "after": "7b815c3126e35ac963b28695fc6ff09f9f9b6e05cc1b1f88b0c372b42d474b4e",
+    "patches": [
+      [
+        0,
+        0,
+        "import * as THREE from '/housebot/vendor/three.module.min.js';\n// Transparent viewport-only virtual prop, never part of measured map geometry.\nconst inside=(r,x,y)=>r&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;\nexport function createShakeGesture({threshold}){\n let direction=0,anchor=null,turns=0,done=false;\n return {move(y,over){\n  if(done)return false;\n  if(!over){anchor=null;direction=turns=0;return false}\n  if(anchor===null){anchor=y;return false}\n  const delta=y-anchor;if(Math.abs(delta)<threshold)return false;\n  const sign=Math.sign(delta);anchor=y;\n  if(direction&&sign!==direction)turns++;\n  direction=sign;\n  if(turns<2)return false;done=true;return true;\n }};\n}\nexport function mountGuestFeed({room,feed,active}){\n if(!room||typeof feed!=='function'||typeof active!=='function')return null;\n const layer=document.createElement('div'),button=document.createElement('button'),status=document.createElement('span');\n layer.className='guest-feed-overlay';layer.style.cssText='position:fixed;inset:0;z-index:25;pointer-events:none';\n button.type='button';button.className='guest-feed-grab';button.setAttribute('aria-label','Pick up fish food and shake it over the room');button.style.cssText='position:absolute;width:70px;height:96px;transform:translate(-50%,-50%);background:transparent;border:0;padding:0;pointer-events:auto;touch-action:none;color:transparent;cursor:grab';\n status.setAttribute('role','status');status.style.cssText='position:absolute;left:50%;bottom:12%;transform:translateX(-50%);background:#000c;color:white;border-radius:8px;padding:6px 10px;display:none';\n let renderer;\n try{renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'})}catch{return null}\n const canvas=renderer.domElement;canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';renderer.setClearColor(0,0);renderer.setPixelRatio(window.devicePixelRatio||1);\n layer.append(canvas,button,status);document.body.append(layer);\n const scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(0,1,0,-1,.1,2000);camera.position.z=500;\n scene.add(new THREE.HemisphereLight(0xffffff,0x56637a,2.2));const light=new THREE.DirectionalLight(0xffffff,2.6);light.position.set(-80,120,150);scene.add(light);\n const jar=new THREE.Group();scene.add(jar);\n const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.42,...extra});\n function cylinder(r1,r2,h,y,mat){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,32),mat);mesh.position.y=y;jar.add(mesh);return mesh}\n cylinder(22,20,54,-5,material(0x1a5cac));cylinder(22.5,22.5,5,24,material(0xe6eef5));cylinder(24,24,13,33,material(0xffc836));\n cylinder(21,20,4,-34,material(0x17355f));\n const label=document.createElement('canvas');label.width=512;label.height=256;const ctx=label.getContext('2d');ctx.fillStyle='#f8f1dd';ctx.fillRect(0,0,512,256);ctx.fillStyle='#0a397e';ctx.fillRect(0,0,512,45);ctx.fillRect(0,211,512,45);ctx.fillStyle='#143965';ctx.font='bold 51px sans-serif';ctx.textAlign='center';ctx.fillText('FISH FOOD',256,100);ctx.fillStyle='#f49732';ctx.beginPath();ctx.ellipse(256,151,65,25,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(196,151);ctx.lineTo(155,124);ctx.lineTo(155,178);ctx.closePath();ctx.fill();ctx.fillStyle='#17355f';ctx.beginPath();ctx.arc(287,145,5,0,Math.PI*2);ctx.fill();ctx.font='22px sans-serif';ctx.fillText('VIRTUAL FLAKES',256,197);\n const texture=new THREE.CanvasTexture(label);texture.colorSpace=THREE.SRGBColorSpace;\n cylinder(22.3,20.8,44,-5,material(0xf8f1dd));\n const face=new THREE.Mesh(new THREE.PlaneGeometry(34,34),new THREE.MeshBasicMaterial({map:texture}));face.position.set(0,-5,22.4);jar.add(face);\n for(let i=0;i<24;i++){const rib=new THREE.Mesh(new THREE.BoxGeometry(1.4,10,1.5),material(0xdca623));const a=i/24*Math.PI*2;rib.position.set(Math.cos(a)*24,33,Math.sin(a)*24);rib.rotation.y=-a;jar.add(rib)}\n const flakes=[],flakeGeo=new THREE.BoxGeometry(3,1,4),flakeMats=[0xe2a35e,0xf9d17b,0xb87337].map(c=>material(c));\n let closed=false,held=null,rest=null,frame=0,feedbackTimer=0,w=0,h=0,gesture=null,burst=null;\n const visibleRoom=()=>{if(!active()||!room.isConnected||!room.getClientRects().length||room.closest('[hidden]')||getComputedStyle(room).visibility!=='visible'||document.hidden)return null;const r=room.getBoundingClientRect(),left=Math.max(0,r.left),top=Math.max(0,r.top),right=Math.min(innerWidth,r.right),bottom=Math.min(innerHeight,r.bottom);return right>left&&bottom>top?{left,top,right,bottom}:null};\n function place(x,y,tilt){jar.position.set(x,-y,0);jar.rotation.set(.14, .35,tilt);button.style.left=x+'px';button.style.top=y+'px';jar.visible=true;}\n function render(){if(closed)return;renderer.render(scene,camera)}\n function layout(){if(closed)return;if(w!==innerWidth||h!==innerHeight){w=innerWidth;h=innerHeight;renderer.setSize(w,h,false);camera.right=w;camera.bottom=-h;camera.updateProjectionMatrix()}\n  const r=visibleRoom();if(!r){if(held)release();layer.hidden=true;return}layer.hidden=false;rest={x:r.right-44,y:r.bottom-54};if(!held)place(rest.x,rest.y,0);render();\n }\n function flash(text){clearTimeout(feedbackTimer);status.textContent=text;status.style.display='block';feedbackTimer=setTimeout(()=>status.style.display='none',1500)}\n function particles(pt,r){for(let i=0;i<18;i++){const mesh=new THREE.Mesh(flakeGeo,flakeMats[i%3]);mesh.position.set(pt.x,-pt.y,4);scene.add(mesh);flakes.push({mesh,x:pt.x,y:pt.y,vx:(Math.random()-.5)*60,vy:Math.random()*25+30,age:0,bounds:r})}\n  if(!frame){let last=performance.now();const animate=now=>{frame=0;const dt=Math.min((now-last)/1000,.05);last=now;for(let i=flakes.length-1;i>=0;i--){const f=flakes[i];f.age+=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;f.vy+=100*dt;f.mesh.rotation.x+=dt*4;f.mesh.rotation.z+=dt*3;f.mesh.position.set(f.x,-f.y,4);if(f.age>1.1||!inside(f.bounds,f.x,f.y)){scene.remove(f.mesh);flakes.splice(i,1)}}render();if(flakes.length&&!closed)frame=requestAnimationFrame(animate)};frame=requestAnimationFrame(animate)}\n }\n async function dispense(pt,r,record){if(record.sent||!active())return;record.sent=true;try{const result=await feed();if(closed||!active())return;if(result?.fed===true){particles(pt,r);flash('Fed')}else flash('Feed unavailable')}catch{if(!closed)flash('Feed unavailable')}}\n function release(){if(held!==null){try{button.releasePointerCapture(held)}catch{}}held=null;gesture=null;burst=null;button.style.cursor='grab';if(rest)place(rest.x,rest.y,0);render()}\n button.addEventListener('pointerdown',e=>{if(held!==null||!visibleRoom())return;e.preventDefault();held=e.pointerId;button.setPointerCapture(held);button.style.cursor='grabbing';gesture=createShakeGesture({threshold:14});burst={sent:false};place(e.clientX,e.clientY,-1.85);render()});\n button.addEventListener('pointermove',e=>{if(held!==e.pointerId)return;const r=visibleRoom();if(!r){release();return}place(e.clientX,e.clientY,-1.85);const mouth={x:e.clientX+28,y:e.clientY+8};if(gesture.move(e.clientY,inside(r,e.clientX,e.clientY)&&inside(r,mouth.x,mouth.y)))void dispense(mouth,r,burst);render()});\n for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,e=>{if(held===e.pointerId)release()});\n button.addEventListener('keydown',e=>{if(!['Enter',' '].includes(e.key)||e.repeat||held!==null)return;const r=visibleRoom();if(!r||!rest||!inside(r,rest.x+20,rest.y+8))return;e.preventDefault();void dispense({x:rest.x+20,y:rest.y+8},r,{sent:false})});\n const observer=new ResizeObserver(layout);observer.observe(room);window.addEventListener('resize',layout);window.addEventListener('scroll',layout,true);document.addEventListener('visibilitychange',layout);layout();\n return{layout,close(){if(closed)return;release();closed=true;observer.disconnect();window.removeEventListener('resize',layout);window.removeEventListener('scroll',layout,true);document.removeEventListener('visibilitychange',layout);cancelAnimationFrame(frame);clearTimeout(feedbackTimer);scene.traverse(o=>{o.geometry?.dispose();if(o.material&&!Array.isArray(o.material))o.material.dispose()});flakeGeo.dispose();flakeMats.forEach(m=>m.dispose());texture.dispose();renderer.dispose();renderer.forceContextLoss();layer.remove()}};\n}\n"
+      ]
+    ]
+  }
+}

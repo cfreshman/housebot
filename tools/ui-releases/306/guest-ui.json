@@ -1,0 +1,87 @@
+{
+  "public/housebot/guest/guest-feed-overlay.mjs": {
+    "before": "965dac837f3e549f2ba09bac312f65fed75495124faa320bae9e81993b4292fe",
+    "after": "dfa0fc2e3f341f09601eb7ebbbdcd72530337b670033060f61ed0457af942c19",
+    "patches": [
+      [
+        2294,
+        2308,
+        ",cap=new THREE.Group();scene.add(jar);jar.add(cap"
+      ],
+      [
+        2441,
+        2683,
+        ",parent=jar){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,32),mat);mesh.position.y=y;parent.add(mesh);return mesh}\n cylinder(22,20,54,-5,material(0x1a5cac));cylinder(22.5,22.5,5,24,material(0xe6eef5));cylinder(24,24,13,33,material(0xffc836),cap);\n const opening=new THREE.Mesh(new THREE.CircleGeometry(15.5,32),material(0x18212a,{roughness:.82}));opening.rotation.x=-Math.PI/2;opening.position.y=26.55;jar.add(opening"
+      ],
+      [
+        3898,
+        3901,
+        "cap"
+      ],
+      [
+        4608,
+        4772,
+        "26.8,0);\n jar.remove(cap);jar.rotation.set(.14,.35,heldTilt);jar.updateMatrixWorld(true);heldBounds.setFromObject(jar,true);const gripOffset={x:heldBounds.max.x,y:heldBounds.min.y};jar.add(cap)"
+      ],
+      [
+        4950,
+        4950,
+        "if(cap.parent===jar)jar.remove(cap);"
+      ],
+      [
+        6624,
+        6856,
+        "clearTimeout(feedbackTimer);status.textContent='';status.style.display='none'}else flash('Feed unavailable')}catch{if(!closed)flash('Feed unavailable')}}\n function release(){if(held!==null){try{button.releasePointerCapture(held)}catch{}}held=null;gesture=null;burst=null;button.style.cursor='grab';if(cap.parent!==jar)jar.add(cap)"
+      ],
+      [
+        7761,
+        7837,
+        ",rest.y-26.8))return;e.preventDefault();void dispense({x:rest.x,y:rest.y-26."
+      ]
+    ]
+  },
+  "public/housebot/guest/guest.mjs": {
+    "before": "9da650647ca9fa5b8530b5b2c72b27f5d88d54f2e4854c97f4e2abd7888d7b77",
+    "after": "9e14e3d16b5ad5635e68aeedd98af20fbe4e1f76b563a6612eb6ed6b8ee12fc5",
+    "patches": [
+      [
+        354,
+        370,
+        "dfa0fc2e3f341f09"
+      ]
+    ]
+  },
+  "public/housebot/guest/index.html": {
+    "before": "99fdf135a4a44d480e0f060659e0e0f006043ff193621a61fbbd952b552af2ff",
+    "after": "1368d889b448a1ec53791cfeb98aba9b44a601326c8823f5c45e932e656e41c2",
+    "patches": [
+      [
+        3841,
+        3856,
+        "e14e3d16b5ad563"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-guest.mjs": {
+    "before": "910187b7f008ccc693239494f7136ecaf4320dc0c255d6abcf23b22cffc6d840",
+    "after": "38f703f30b1fa3a3d14e59ea2a71a6e3816ed01dc5d76cf30c72824c612f3e5d",
+    "patches": [
+      [
+        354,
+        370,
+        "dfa0fc2e3f341f09"
+      ]
+    ]
+  },
+  "public/housebot/guest/new-host-index.html": {
+    "before": "1ea27cf36a47c8f6882ccd8dc1153a04d473e809ebf8f420348289fc89030ac4",
+    "after": "58bacf18f724e151acce4d6fad11898383c111f2955eea519312d09975fad91b",
+    "patches": [
+      [
+        3864,
+        3880,
+        "38f703f30b1fa3a3"
+      ]
+    ]
+  }
+}
