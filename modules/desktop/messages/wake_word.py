@@ -469,6 +469,13 @@ def main():
             if len(refs)>1:
                 from aec_multireference_intercom_integrated_candidate import MultiAlignedEcho
                 multi=MultiAlignedEcho(refs,quiet_calibration)
+                # Existing per-source typed clock enrollment, independently of
+                # optional buffered dictation; no device-specific rate constants.
+                rate_cfg=boot_cfg.get("bufferedDictation",{})
+                domains={k:tuple(v) for k,v in rate_cfg.get("clockDomains",{}).items() if k in refs and isinstance(v,list) and len(v)==3}
+                if domains and isinstance(rate_cfg.get("boxClockPeer"),str):
+                    try:multi.configure_reference_rate(aec_config.parents[1]/"dot-linked-speakers"/"status.json",domains,rate_cfg["boxClockPeer"])
+                    except (ImportError,OSError,ValueError,RuntimeError,TypeError):pass
                 if aec:aec.close()
                 aec=multi
         except (ImportError, OSError, RuntimeError):
@@ -713,6 +720,14 @@ def main():
                     if aec is not None:
                         try:
                             aec_started_wall=time.monotonic();aec_started_cpu=time.thread_time()
+                            if hasattr(aec,"set_reference_rate_capture"):
+                                rate_capture={}
+                                if native_capture is not None:
+                                    try:
+                                        z=native_capture.status(capture_clock_anchor)
+                                        rate_capture={**z["captureClock"],"basis":"native WASAPI device position/QPC","processedAnchor":z["processedAnchor"]}
+                                    except (ValueError,RuntimeError,AttributeError,KeyError,TypeError):pass
+                                aec.set_reference_rate_capture(rate_capture)
                             if getattr(aec,"idle_wait_supported",False):
                                 # Raw archive already received this capture. No
                                 # additional wait while accepted intercom or a

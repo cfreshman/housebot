@@ -328,7 +328,16 @@ class MultiAlignedEcho:
         self.banks={}
         from aec_reference_monitor_candidate import ReferenceProjectionMonitor
         self.reference_metrics=ReferenceProjectionMonitor()
+        self.reference_rate=None;self.rate_capture={}
+    def configure_reference_rate(self,hub_file,domains,box_clock_peer):
+        from qualified_reference_rate import QualifiedReferenceRates
+        self.reference_rate=QualifiedReferenceRates({k:a.ref for k,a in self.alignments.items()},hub_file,domains,box_clock_peer)
+    def set_reference_rate_capture(self,capture):
+        self.rate_capture=capture if isinstance(capture,dict) else {}
     def reset_capture(self):
+        if self.reference_rate is not None:self.reference_rate.reset()
+        self.rate_capture={}
+
         self.reference_metrics.gap()
         for a in self.alignments.values():a.reset_capture()
         for e,_sig,_trained in self.banks.values():e.close()
@@ -348,6 +357,14 @@ class MultiAlignedEcho:
                 inf["idleWitness"]=witness.diagnostic()
             inf.update(micSampleCount=a.count,lastAlignmentSample=a.last_estimate,alignmentConfirmations=a.confirmed,heldOffset=a.offset,heldLeadSamples=getattr(a,"_selected_lead",960));sources[k]=inf
             if f is not None:far[k]=f
+        if self.reference_rate is not None:
+            changed=self.reference_rate.prepare(far,sources,self.rate_capture)
+            if changed:
+                # Exact source-stream discontinuity: only affected native banks
+                # require reset. Do not disturb independent renderer banks.
+                for key in tuple(self.banks):
+                    if changed.intersection(key):self.banks.pop(key)[0].close()
+                self.reference_metrics.gap()
         # The wake caller may allow a bounded no-call wait for actual native
         # idle coverage. Immediate/intercom and remote callers never wait.
         if await_idle is not None and await_idle():

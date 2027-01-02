@@ -32,6 +32,7 @@ OWNER_HOME_MUSIC={'H/research/housebot-app-stage/publisher-entry.mjs','H/researc
 OWNER_HOME_HELPER={'H/research/housebot-app-stage/home-music-provider.mjs'}
 OWNER_CAPTURE={'H/research/housebot-app-stage/room-capture-store.mjs','H/research/housebot-app-stage/room-capture-partial.mjs'}
 OWNER_SENSOR_SETTINGS={'H/research/housebot-app-stage/sensor-names.mjs'}
+AEC_RATE={'T/messages/wake_word.py','T/work/aec_multireference_intercom_integrated_candidate.py','T/work/qualified_reference_rate.py'}
 VIEWER='H/src/housebot/interfaces/splat-viewer/'
 K='H/research/khronos-native-provider/'
 INDEX='H/research/room-capture-index-20261231/current_mapping_pipeline.py'
@@ -86,6 +87,7 @@ def viewerSyntax(data,key):
 def syntax(data,key):
     if key in workspace_release.SCOPE|workspace_release.SCORE_RETIRE_SCOPE|workspace_release.JARVIS_OWNER_CONTEXT_SCOPE:
         subprocess.run(['node','--input-type='+('commonjs' if key.endswith('.cjs') else 'module'),'--check'],input=data,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));return
+    if key in AEC_RATE:compile(data,key,'exec');return
     if key in GUEST_CATALOG or key==GUEST_CLOCK or key in GUEST_DIMENSIONS or key in SHARED_MAP or key in OWNER_PAIRING or key in OWNER_HOME_MUSIC or key in OWNER_CAPTURE or key in OWNER_SENSOR_SETTINGS or key in OWNER_GUEST_FEED or key in GUEST_PRESENTATION:
         subprocess.run(['node','--input-type=module','--check'],input=data,check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -206,9 +208,10 @@ def plan():
     if chosen & OWNER_PAIRING and not catalog and chosen not in (OWNER_HOME_MUSIC,OWNER_GUEST_FEED,OWNER_GUEST_ANNOUNCEMENTS) and (chosen!=OWNER_PAIRING or args.owner):raise ValueError('Release exactly the two owner pairing modules together')
     if chosen & OWNER_CAPTURE and (chosen!=OWNER_CAPTURE or args.owner):raise ValueError('Release exactly the two owner capture modules together')
     if chosen & OWNER_SENSOR_SETTINGS and (chosen!=OWNER_SENSOR_SETTINGS or args.owner):raise ValueError('Release exactly the owner sensor settings module separately')
+    if chosen & AEC_RATE and (chosen!=AEC_RATE or args.owner):raise ValueError('Release exactly the reviewed native reference-rate AEC Python scope')
     if not chosen:raise ValueError('Choose one or more canonical Python modules')
     for k in chosen:
-        if not (k in GUEST_CATALOG or k==GUEST_CLOCK or k in GUEST_DIMENSIONS or k in SHARED_MAP or k in OWNER_PAIRING or k in OWNER_HOME_MUSIC or k in OWNER_CAPTURE or k in OWNER_SENSOR_SETTINGS or k in OWNER_GUEST_FEED or k in GUEST_PRESENTATION or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
+        if not (k in AEC_RATE or k in GUEST_CATALOG or k==GUEST_CLOCK or k in GUEST_DIMENSIONS or k in SHARED_MAP or k in OWNER_PAIRING or k in OWNER_HOME_MUSIC or k in OWNER_CAPTURE or k in OWNER_SENSOR_SETTINGS or k in OWNER_GUEST_FEED or k in GUEST_PRESENTATION or (k.startswith(VIEWER) and k.endswith(('.mjs','.html'))) or (k.startswith('H/') and k.endswith('.py')) or (k.startswith('T/') and k.endswith('.cjs'))):
             raise ValueError('Use mapped H/ Python, H/ viewer or T/ CommonJS modules')
     route_khronos=bool(current.get('componentPaths',{}).get(K+'run_job_change.py')) or any(k.startswith(K) and Path(k).name in MAPPING for k in chosen)
     if route_khronos and (any(k.startswith(K) and Path(k).name in MAPPING for k in chosen) or INDEX in chosen):
@@ -244,6 +247,9 @@ def plan():
         if set(data)!=SHARED_MAP or len({digest(v[0]) for v in data.values()})!=1 or len({result['files'][k]['source'] for k in data})!=1:raise ValueError('Review mapped shared map copies together')
     if not data:
         print('All requested components already match the installation. No restart.');return
+    if set(data)&AEC_RATE:
+        if set(data)!=AEC_RATE or jobs:raise ValueError('Incorrect reference-rate AEC scope')
+        result['aecRate']=True
     if INDEX in data:jobs.add(resolve_worker(READER))
     result['workers']=sorted(jobs)
     if catalog:
@@ -289,6 +295,8 @@ def apply(rollback):
     if (set(spec['files'])&(GUEST_CATALOG-OWNER_PAIRING) or spec.get('guestCatalog')) and set(spec['files'])!=GUEST_PRESENTATION and (not catalog or not spec.get('guestCatalog') or spec['workers'] or not spec.get('guest')):raise ValueError('Incorrect guest catalog scope')
     entry_before=spec['files'][GUEST_ENTRY]['after' if rollback else 'before'] if catalog else None
     entry_after=spec['files'][GUEST_ENTRY]['before' if rollback else 'after'] if catalog else None
+    if set(spec['files'])&AEC_RATE or spec.get('aecRate'):
+        if set(spec['files'])!=AEC_RATE or not spec.get('aecRate') or spec['workers'] or spec.get('guest') or spec.get('ownerPairing'):raise ValueError('Incorrect reviewed reference-rate AEC scope')
     shared_map=bool(set(spec['files'])&SHARED_MAP)
     if shared_map and (set(spec['files'])!=SHARED_MAP or spec['workers'] or not spec.get('sharedMap')):raise ValueError('Incorrect shared map scope')
     guest_dimensions=bool(set(spec['files'])&GUEST_DIMENSIONS)

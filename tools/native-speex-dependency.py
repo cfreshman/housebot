@@ -21,7 +21,7 @@ def verify_library(path,expected):
     pe=struct.unpack_from('<I',b,0x3c)[0]
     if b[pe:pe+4]!=b'PE\0\0' or struct.unpack_from('<H',b,pe+4)[0]!=0x8664 or ctypes.sizeof(ctypes.c_void_p)!=8:raise ValueError('Expected x64 process and native library')
     lib=ctypes.CDLL(str(path))
-    for name in ('speex_echo_state_init','speex_echo_state_init_mc','speex_echo_ctl','speex_echo_state_reset','speex_echo_state_destroy','speex_echo_cancellation'):getattr(lib,name)
+    for name in ('speex_echo_state_init','speex_echo_state_init_mc','speex_echo_ctl','speex_echo_state_reset','speex_echo_state_destroy','speex_echo_cancellation','speex_resampler_init_frac','speex_resampler_set_rate_frac','speex_resampler_process_int','speex_resampler_skip_zeros','speex_resampler_destroy'):getattr(lib,name)
     lib.speex_echo_state_init_mc.argtypes=[ctypes.c_int]*4;lib.speex_echo_state_init_mc.restype=ctypes.c_void_p
     lib.speex_echo_ctl.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_void_p];lib.speex_echo_ctl.restype=ctypes.c_int
     lib.speex_echo_state_destroy.argtypes=[ctypes.c_void_p]
