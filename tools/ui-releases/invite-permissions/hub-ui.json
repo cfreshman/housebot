@@ -1,0 +1,78 @@
+{
+  "site/public/housebot/app.mjs": {
+    "before": "26f9d643088e768053e3ae25a58b27752b6a50f03592baa56347b6670296f1b4",
+    "after": "ecc8f15a2129898c9d9bc7d7724371d74c8bb1353cbe972cbb5af28626a01319",
+    "patches": [
+      [
+        1133,
+        1139,
+        "9eef7d13a9989027"
+      ]
+    ]
+  },
+  "site/public/housebot/guest-owner-settings.mjs": {
+    "before": "07b0c8bb3a9b4bfd07d8ad67f8e6c54e0277560e737b74ef71ebbaf59fbbe8f8",
+    "after": "9eef7d13a9989027faccfa2fb8cd5d20b0aef51a4b65f24b7dd96750240af6f8",
+    "patches": [
+      [
+        14545,
+        16556,
+        "permissionEditor(g,pub,d,actions){if(!(pub?['active','exhausted'].includes(g.state):['available','pending','accepted'].includes(g.state))||!Object.hasOwn(pub?publicNames:presetNames,g.preset))return;const edit=button('Edit permissions');actions.append(edit);edit.onclick=()=>{if(busy||closed||d.querySelector('.guest-permission-editor'))return;edit.hidden=true;const editor=el('div',undefined,'guest-permission-editor'),select=el('select'),save=button('Save permissions'),cancel=button('Cancel');select.setAttribute('aria-label','Invitation permissions');for(const x of (pub?publicPresets:presets)){if(x.available===false||!Object.hasOwn(pub?publicNames:presetNames,x.id))continue;const o=el('option',(pub?publicNames:presetNames)[x.id]);o.value=x.id;select.append(o)}if(![...select.options].some(o=>o.value===g.preset)){const o=el('option',(pub?publicNames:presetNames)[g.preset]);o.value=g.preset;select.append(o)}select.value=g.preset;save.disabled=true;select.onchange=()=>{save.disabled=select.value===g.preset};cancel.onclick=()=>{editor.remove();edit.hidden=false};save.onclick=async()=>{if(busy||closed||select.value===g.preset)return;const wanted=select.value,key=pub?'linkId':'inviteId';setBusy(true);try{const result=await request(pub?'guest.owner.public-link-permissions':'guest.owner.invite-permissions',{[key]:g[key],preset:wanted,expectedPreset:g.preset});if(result?.[key]!==g[key]||result.preset!==wanted)throw Error('Unconfirmed');show('Permissions updated.');await listInvites()}catch{show('Could not update invitation permissions.')}finally{setBusy(false)}};editor.append(el('p',pub?'Applies to everyone who has joined or will join using this link.':'Applies to the guest linked to this invitation.','muted'),select,save,cancel);d.append(editor);select.focus()}}\n function showPublicEntry(g){const d=el('details',undefined,'guest-owner-row guest-entry');d.dataset.publicLinkId=g.linkId;guestSummary(d,'public:'+g.linkId,g.label||'Invitation','Public · '+publicNames[g.preset],g.state);d.append(el('p',publicDescriptions[g.preset]||publicNames[g.preset],'guest-owner-subtitle'),el('p',(g.maxUses===null?g.uses+' uses · Unlimited':g.uses+' / '+g.maxUses+' uses')+' · '+(g.expires===null?'No expiry':'Expires '+when(g.expires)),'muted'));if(['active','exhausted'].includes(g.state)&&typeof g.recordingEnabled==='boolean'){const recording=el('label',undefined,'guest-field guest-recording'),toggle=el('input');toggle.type='checkbox';toggle.checked=g.recordingEnabled;recording.append(el('span','Record future call audio'),toggle);d.append(recording);toggle.onchange=async()=>{if(busy||closed){toggle.checked=g.recordingEnabled;return}const wanted=toggle.checked;toggle.disabled=true;setBusy(true);try{const result=await request('guest.owner.public-link-recording-preference',{linkId:g.linkId,recordingEnabled:wanted});if(result?.linkId!==g.linkId||result.recordingEnabled!==wanted)throw Error('Unconfirmed');show(wanted?'Future calls may be recorded. Guests will see a notice.':'Future call recording is off.');await listInvites()}catch{toggle.checked=g.recordingEnabled;show('Could not update call recording preference.')}finally{toggle.disabled=false;setBusy(false)}}}const actions=el('div',undefined,'guest-owner-actions');if(g.state==='active'&&g.copyAvailable===true){const b=button('Copy link');b.onclick=()=>void copyPublic(g);actions.append(b)}if(['active','exhausted'].includes(g.state)){const revoke=button('Revoke access');revoke.dataset.revoke='';revoke.onclick=async()=>{if(busy||closed)return;setBusy(true);try{const r=await request('guest.owner.public-link-revoke',{linkId:g.linkId});if(r?.state!=='revoked')throw Error('Unconfirmed');show('Access revoked.');await listInvites()}catch{show('Could not revoke invitation.')}finally{setBusy(false)}};actions.append(revoke)}permissionEditor(g,true,d,actions);"
+      ],
+      [
+        20148,
+        20148,
+        "permissionEditor(g,false,d,actions);"
+      ]
+    ]
+  },
+  "site/public/housebot/index.html": {
+    "before": "912d31dc6b31ca003dd1a1acc5cb2a02bf26a11086dd086a766f7cb1759525d8",
+    "after": "3239e84d15e89a776c57e1d3e0c186ca282ea181912a73c87ec36e61c6f8970b",
+    "patches": [
+      [
+        1675,
+        1691,
+        "ecc8f15a2129898c"
+      ]
+    ]
+  },
+  "site/public/housebot/root-app.mjs": {
+    "before": "7751b1b98d12d13c8be62590b1bee1007b7dbcbf67517aafb774f4e06c2289d2",
+    "after": "33f148fe373dfcd599d531f7d411ea9c6cb2d7293141a5e2e54fb25573f470b1",
+    "patches": [
+      [
+        1143,
+        1149,
+        "8bb1ffdef637556c"
+      ]
+    ]
+  },
+  "site/public/housebot/root-guest-owner-settings.mjs": {
+    "before": "4027769b0234c4785296e5173f219193c66daab6783de4217876b77bd6110cdd",
+    "after": "8bb1ffdef637556c8f0c924fba1e115995048b69b435915594d45f45775e0ec2",
+    "patches": [
+      [
+        14583,
+        16594,
+        "permissionEditor(g,pub,d,actions){if(!(pub?['active','exhausted'].includes(g.state):['available','pending','accepted'].includes(g.state))||!Object.hasOwn(pub?publicNames:presetNames,g.preset))return;const edit=button('Edit permissions');actions.append(edit);edit.onclick=()=>{if(busy||closed||d.querySelector('.guest-permission-editor'))return;edit.hidden=true;const editor=el('div',undefined,'guest-permission-editor'),select=el('select'),save=button('Save permissions'),cancel=button('Cancel');select.setAttribute('aria-label','Invitation permissions');for(const x of (pub?publicPresets:presets)){if(x.available===false||!Object.hasOwn(pub?publicNames:presetNames,x.id))continue;const o=el('option',(pub?publicNames:presetNames)[x.id]);o.value=x.id;select.append(o)}if(![...select.options].some(o=>o.value===g.preset)){const o=el('option',(pub?publicNames:presetNames)[g.preset]);o.value=g.preset;select.append(o)}select.value=g.preset;save.disabled=true;select.onchange=()=>{save.disabled=select.value===g.preset};cancel.onclick=()=>{editor.remove();edit.hidden=false};save.onclick=async()=>{if(busy||closed||select.value===g.preset)return;const wanted=select.value,key=pub?'linkId':'inviteId';setBusy(true);try{const result=await request(pub?'guest.owner.public-link-permissions':'guest.owner.invite-permissions',{[key]:g[key],preset:wanted,expectedPreset:g.preset});if(result?.[key]!==g[key]||result.preset!==wanted)throw Error('Unconfirmed');show('Permissions updated.');await listInvites()}catch{show('Could not update invitation permissions.')}finally{setBusy(false)}};editor.append(el('p',pub?'Applies to everyone who has joined or will join using this link.':'Applies to the guest linked to this invitation.','muted'),select,save,cancel);d.append(editor);select.focus()}}\r\n function showPublicEntry(g){const d=el('details',undefined,'guest-owner-row guest-entry');d.dataset.publicLinkId=g.linkId;guestSummary(d,'public:'+g.linkId,g.label||'Invitation','Public · '+publicNames[g.preset],g.state);d.append(el('p',publicDescriptions[g.preset]||publicNames[g.preset],'guest-owner-subtitle'),el('p',(g.maxUses===null?g.uses+' uses · Unlimited':g.uses+' / '+g.maxUses+' uses')+' · '+(g.expires===null?'No expiry':'Expires '+when(g.expires)),'muted'));if(['active','exhausted'].includes(g.state)&&typeof g.recordingEnabled==='boolean'){const recording=el('label',undefined,'guest-field guest-recording'),toggle=el('input');toggle.type='checkbox';toggle.checked=g.recordingEnabled;recording.append(el('span','Record future call audio'),toggle);d.append(recording);toggle.onchange=async()=>{if(busy||closed){toggle.checked=g.recordingEnabled;return}const wanted=toggle.checked;toggle.disabled=true;setBusy(true);try{const result=await request('guest.owner.public-link-recording-preference',{linkId:g.linkId,recordingEnabled:wanted});if(result?.linkId!==g.linkId||result.recordingEnabled!==wanted)throw Error('Unconfirmed');show(wanted?'Future calls may be recorded. Guests will see a notice.':'Future call recording is off.');await listInvites()}catch{toggle.checked=g.recordingEnabled;show('Could not update call recording preference.')}finally{toggle.disabled=false;setBusy(false)}}}const actions=el('div',undefined,'guest-owner-actions');if(g.state==='active'&&g.copyAvailable===true){const b=button('Copy link');b.onclick=()=>void copyPublic(g);actions.append(b)}if(['active','exhausted'].includes(g.state)){const revoke=button('Revoke access');revoke.dataset.revoke='';revoke.onclick=async()=>{if(busy||closed)return;setBusy(true);try{const r=await request('guest.owner.public-link-revoke',{linkId:g.linkId});if(r?.state!=='revoked')throw Error('Unconfirmed');show('Access revoked.');await listInvites()}catch{show('Could not revoke invitation.')}finally{setBusy(false)}};actions.append(revoke)}permissionEditor(g,true,d,actions);"
+      ],
+      [
+        20197,
+        20197,
+        "permissionEditor(g,false,d,actions);"
+      ]
+    ]
+  },
+  "site/public/housebot/root.html": {
+    "before": "7cd4c4878a24d89e5466c522bc12305b60a5e9fc4b749e92c614910125c371e8",
+    "after": "2039348c9e7c6e703e38270235442810f6fbe4ea9deb294f9a5c40ca7db450d9",
+    "patches": [
+      [
+        1757,
+        1773,
+        "33f148fe373dfcd5"
+      ]
+    ]
+  }
+}

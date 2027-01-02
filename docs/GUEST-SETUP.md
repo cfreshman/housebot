@@ -22,6 +22,10 @@ With the owner’s approval, deploy that private release on the Linux relay host
 
 The first-release neutral regression builds a real initial signed receiver, imports it on a clean runtime without executing any receiver operation, starts the original relay with temporary SQLite migrations, exercises ordinary generated phone pairing and restart durability, and binds the actual guest server to that same relay database and descriptor for a signed guest claim, an encrypted generated room map through the original read projection/broker, and revoke. The generated test does not provision a real host, open a camera or call, or prove a working physical publisher. The native home provider configuration, actual local/remote owner route, real map/camera/intercom availability, DNS, TLS, and device behavior remain operator acceptance checks. The private source assembly is not itself the running home.
 
+## Edit existing invitation permissions
+
+In the paired owner app, expand an existing individual invitation or public link and choose **Edit permissions**. Saving a new preset updates the guest linked to that individual invitation, or all existing and future guests of the public link. The original link, expiry, label, use count and recording preference are preserved. A guest still needs the normal accepted-call authority where required; editing a preset never accepts or starts a call.
+
 ## Build public assets
 
 From the checkout, with Node 24, create a new directory outside the maintained source:

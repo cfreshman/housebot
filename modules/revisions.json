@@ -52,9 +52,9 @@
   "modules/displays/KioskArchive/LoadingSite/publish.mjs.in": "d55db6578c2af22067d898f4b9adbab88953502eb73245719b4a62d7ec12a90d",
   "modules/guest/guest-progressive-map/real-reader.progressive-candidate.mjs": "7a4ec1d4a5fd23e69729750d11ad7b8d09aff1b8f4b49671379a974a8e338c10",
   "modules/guest/owner-release/server/fixture-server.mjs": "023d76de6f46e7627c4d8cb9015cecb99c04174793759e0e813111daa07986b3",
-  "modules/guest/owner-release/server/guest-handler.mjs": "d3bd8be44887b890cfbbf06e8b95edd5fd3da59fb73d3c6a42ec113a5ccfacce",
+  "modules/guest/owner-release/server/guest-handler.mjs": "27802d6dc120d725b7e9205e7eb6a21203a1d04cb6d6a43ec4f35f476a5d11a0",
   "modules/guest/owner-release/server/guest-owner-policy.mjs": "c22cc0821a2b354ddad1a8a2cf5c3145ddc3e87e9e1b7bffdbbc4aca0f97f708",
-  "modules/guest/owner-release/server/guest-store.mjs": "34f3c27b44c67320bfca43bf3a6d55380b8a6e27ccddc70c6fd79a15a38c7a16",
+  "modules/guest/owner-release/server/guest-store.mjs": "ecbc8c899ce554d66b475ea16b685357c71d1c6158530bae4726f3ee85e407e5",
   "modules/guest/owner-release/server/public/housebot/guest/guest.mjs": "1cbd22c8f2c960ab3172095ffa7d3bedbf1679313369af5a918a448f16abfaef",
   "modules/guest/owner-release/server/real-broker.mjs": "b67ff6b703478ed43ed476630665cd6835ca2fef9e409fa64355ab36f7a0faf8",
   "modules/guest/spectate/guest-full-stage/guest-publishing-support.mjs.in": "b5452ebbe35611292bd0c46a7f2c0b69de4e0eb5052d8a9d4ac36687147be508",
@@ -109,7 +109,7 @@
   "modules/native/dot-box-kiosk-unified-stage/server.py": "8caad6dfa5267fd8f49d8438df236fc3a474246a667ce81f86cb5e8c1547b594",
   "modules/native/dot-box-tv-window/kiosk-presentation-receipt.mjs": "f7a46929e8e5cfeb910077e3f6bad94e530379b3dad505aa501339de107b5731",
   "modules/native/dot-kiosk-archive/server.lifecycle.staged.mjs.in": "43ab55e35b0fb42cd0238179e3d87de1b67878f70172d9ffb5b2d9fd98986dab",
-  "modules/owner/housebot-app/guest-owner-requester.mjs": "42054d1b339e513e982da6be99475c655f9b728f26fc144d7a17797b21a9af48",
+  "modules/owner/housebot-app/guest-owner-requester.mjs": "2735ed3204cf2032726cac5034de606d5c566a960f29e9fcaf1f65e299302510",
   "modules/owner/housebot-app/housebot-pairing.mjs": "c94b5421d6f65b4ce0954e0ffad536b1fa9f7163b9a75b67936d67b46689db6f",
   "modules/owner/housebot-app/housebot-publisher.intercom-integrated.candidate.mjs": "4cc98024b286c2d16530333c1ee02077f9b8dccd26eef8226e890f172177900a",
   "modules/owner/housebot-app/publisher-entry.mjs.in": "f7c1a607bb89b9fa27de2893c8866e3a0bd5be96d9d7d4bb53a1f596f7679834",
@@ -155,5 +155,7 @@
   "modules/world/question-loop/history_sensor.py": "6773ff9dfd4cd685f3c1134f8e90f4a824851b2184f193541032b8acb3b11564",
   "modules/world/question-loop/segment_inference_libre.py": "ebff6d972642d4ffd9e26ac54e3d19f23c8941e41e23916a94e8263145602c48",
   "modules/world/question-loop/yamnet_sound.py": "b33b81e17c49ee126424cf183214ad306412fc4ec4d88ed609c482edceb9a605",
-  "src/housebot/runtime/observation.py": "dc89ae08aca84e6246e82e20c17481c0ec4962c7edd74930d00af29330eb94c6"
+  "src/housebot/runtime/observation.py": "dc89ae08aca84e6246e82e20c17481c0ec4962c7edd74930d00af29330eb94c6",
+  "modules/guest/owner-release/server/public-caller-links.mjs": "f416781d2ad63b95b0082d60f9afe87827fa9cf46c87477f7e5c7c9dc5894f07",
+  "modules/client-home/integration/guest-owner-settings.mjs": "b23a46dc8bea9ac3e97ad7108ab7b7ae7cb7b10749e4c7306e789b10b7d6c88c"
 }

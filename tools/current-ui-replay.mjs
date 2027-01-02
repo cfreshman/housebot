@@ -7,7 +7,7 @@ import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const releases=new Map([[297,['hub']],[298,['hub']],[299,['hub']],[300,['hub','guest']],[302,['hub','guest']],[303,['hub','guest']],[304,['hub','guest']],[305,['guest']],[306,['guest']],[307,['guest']],[308,['hub','guest']]]);
+const releases=new Map([[297,['hub']],[298,['hub']],[299,['hub']],[300,['hub','guest']],[302,['hub','guest']],[303,['hub','guest']],[304,['hub','guest']],[305,['guest']],[306,['guest']],[307,['guest']],[308,['hub','guest']],['invite-permissions',['hub']]]);
 export function replayCurrentUI(base,dest,version,group){
  if(!releases.get(version)?.includes(group))throw Error('Unknown reviewed release');
  if(existsSync(dest))throw Error('Use a fresh output directory');
@@ -28,4 +28,4 @@ export function replayCurrentUI(base,dest,version,group){
  mkdirSync(dest,{recursive:true});for(const [key,output] of outputs){const path=join(dest,key);mkdirSync(dirname(path),{recursive:true});writeFileSync(path,output,{flag:'wx'})}
  return outputs.map(([key])=>key);
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){const [base,dest,version,group]=process.argv.slice(2);console.log(JSON.stringify(replayCurrentUI(resolve(base),resolve(dest),Number(version),group)))}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){const [base,dest,version,group]=process.argv.slice(2);console.log(JSON.stringify(replayCurrentUI(resolve(base),resolve(dest),/^\d+$/.test(version)?Number(version):version,group)))}
